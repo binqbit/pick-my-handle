@@ -75,6 +75,22 @@ function mkUnverified(svc: ServiceDescriptor, name: Handle, reason: string): Ava
  * Run availability checks for `name` across `services` with bounded concurrency
  * and rate-limit politeness. `onResult` streams each result as it completes.
  */
+/** Display priority of a service category (lower = checked sooner). */
+const CATEGORY_PRIORITY: Record<string, number> = {
+  social: 0,
+  developer: 1,
+  content: 2,
+  professional: 3,
+  commerce: 4,
+  gaming: 5,
+  messaging: 6,
+};
+
+/** A unit of work in the priority queue: a catalog service OR a domain TLD. */
+type CheckTask =
+  | { kind: 'service'; descriptor: ServiceDescriptor }
+  | { kind: 'domain'; tld: string };
+
 export async function runAvailabilityCheck(
   name: Handle,
   services: ServiceDescriptor[],
@@ -83,13 +99,30 @@ export async function runAvailabilityCheck(
 ): Promise<AvailabilityReport> {
   const startedAt = Date.now();
   const results: AvailabilityResult[] = [];
-  const queue = [...services];
   let lastStart = 0;
+
+  // Build ONE priority-ordered task list matching the UI's top-to-bottom order:
+  //   1) domains (shown first) → 2) services in display-category order.
+  // A bounded worker pool then dispatches them in this order, so higher-priority
+  // targets start first while still running several in parallel.
+  const domainTasks: CheckTask[] = (opts.domains ?? []).map((tld) => ({ kind: 'domain', tld }));
+  const serviceTasks: CheckTask[] = [...services]
+    .sort(
+      (a, b) =>
+        (CATEGORY_PRIORITY[a.category ?? 'social'] ?? 99) -
+        (CATEGORY_PRIORITY[b.category ?? 'social'] ?? 99),
+    )
+    .map((descriptor) => ({ kind: 'service', descriptor }));
+  const queue: CheckTask[] = [...domainTasks, ...serviceTasks];
+
+  const extraDescriptors: ServiceDescriptor[] = domainTasks.map((t) =>
+    domainDescriptor((t as { tld: string }).tld),
+  );
 
   const worker = async (): Promise<void> => {
     for (;;) {
-      const svc = queue.shift();
-      if (!svc) return;
+      const task = queue.shift();
+      if (!task) return;
 
       // Simple global pacing so we don't hammer hosts.
       const now = Date.now();
@@ -97,7 +130,10 @@ export async function runAvailabilityCheck(
       lastStart = now + wait;
       if (wait > 0) await delay(wait);
 
-      const result = await resolveOne(name, svc, opts);
+      const result =
+        task.kind === 'domain'
+          ? await checkDomain(name, task.tld, opts.timeoutMs)
+          : await resolveOne(name, task.descriptor, opts);
       results.push(result);
       onResult?.(result);
     }
@@ -105,22 +141,6 @@ export async function runAvailabilityCheck(
 
   const workers = Array.from({ length: Math.max(1, opts.concurrency) }, () => worker());
   await Promise.all(workers);
-
-  // Extra descriptors used for the summary (domains + email).
-  const extraDescriptors: ServiceDescriptor[] = [];
-
-  // Domain checks (RDAP), paced the same way.
-  const tlds = opts.domains ?? [];
-  for (const tld of tlds) {
-    const now = Date.now();
-    const wait = Math.max(0, lastStart + opts.minDelayMs - now);
-    lastStart = now + wait;
-    if (wait > 0) await delay(wait);
-    const result = await checkDomain(name, tld, opts.timeoutMs);
-    results.push(result);
-    extraDescriptors.push(domainDescriptor(tld));
-    onResult?.(result);
-  }
 
   const finishedAt = Date.now();
   return {
