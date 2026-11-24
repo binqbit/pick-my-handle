@@ -136,30 +136,41 @@ export function PlanPage() {
 
       {/* Brand description — prefilled from search if it was a description. */}
       <div className="pmh-brief">
-        <label className="pmh-brief-label">🏷️ Brand description</label>
-        <div className="pmh-brief-row">
-          <textarea
-            className="pmh-input pmh-brief-text"
-            rows={2}
-            placeholder="e.g. a cozy coffee roastery with a gothic aesthetic…"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-          />
+        <div className="pmh-brief-head">
+          <span className="pmh-brief-icon">🏷️</span>
+          <div>
+            <div className="pmh-brief-title">Brand description</div>
+            <div className="pmh-brief-hint">
+              Tell us what your brand is — we'll prioritize the services that fit it.
+            </div>
+          </div>
+          <span className={`pmh-rank-badge ${rankEnriched ? 'ai' : ''}`}>
+            {isRanking ? '✨ ranking…' : rankEnriched ? '✨ AI-ranked' : 'popularity'}
+          </span>
+        </div>
+        <textarea
+          className="pmh-brief-text"
+          rows={3}
+          placeholder="e.g. a cozy coffee roastery with a gothic aesthetic…"
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <div className="pmh-brief-actions">
+          <span className="pmh-brief-note">
+            {rankEnriched
+              ? 'Services ranked for your brand.'
+              : status === 'online'
+                ? 'Apply to rank services for your brand.'
+                : 'Agent offline — ranked by general popularity.'}
+          </span>
           <button
-            className="pmh-btn"
+            className="pmh-btn candy sm"
             onClick={() => rankNow(description.trim())}
-            disabled={isRanking}
+            disabled={isRanking || !description.trim()}
           >
-            {isRanking ? '✨ Ranking…' : 'OK'}
+            {isRanking ? '✨ Ranking…' : '✨ Apply'}
           </button>
         </div>
-        <p className="pmh-page-sub" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem' }}>
-          {rankEnriched
-            ? '✨ Services ranked for your brand by the agent.'
-            : status === 'online'
-              ? 'Press OK to rank services for your brand.'
-              : 'Agent offline — ranked by general popularity.'}
-        </p>
       </div>
 
       <div className="pmh-modes">
