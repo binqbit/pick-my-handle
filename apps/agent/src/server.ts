@@ -10,7 +10,11 @@ import { ReportStore } from './checker/reportStore.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'playwright') {
-    return new PlaywrightAgentDriver({ headed: config.headed, dataDir: config.dataDir });
+    return new PlaywrightAgentDriver({
+      headed: config.headed,
+      dataDir: config.dataDir,
+      browserPath: config.browserPath,
+    });
   }
   return new MockAgentDriver();
 }

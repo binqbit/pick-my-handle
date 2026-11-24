@@ -97,6 +97,18 @@ graph LR
     PW --> CtxN
 ```
 
+**Sandbox layer (implemented):** the agent hosts a `SandboxManager` that owns a
+single Playwright `Browser` and creates at most one `BrowserSandbox`
+(= one isolated `BrowserContext`) per service. Each sandbox can navigate, fill
+non-secret fields, run reactive handoff detectors, snapshot/restore
+`storageState`, and bring its window to the foreground for a human handoff. A
+`CheckpointStore` persists each session (cursor + storageState + idempotency key
++ pending-human state) under `<PMH_DATA_DIR>/sessions/`, so a reload resumes the
+same session rather than starting a duplicate. The `PlaywrightAgentDriver` wires
+these together behind the same control-channel contract as the `MockAgent`.
+Set `AGENT_BROWSER_PATH` to use a system browser when the bundled Chromium can't
+load (e.g. NixOS).
+
 **Packaging options:**
 - **Desktop shell (preferred for a product):** Electron or Tauri bundles the UI, the Node
   agent, and a Playwright browser; the control channel is a loopback connection inside one

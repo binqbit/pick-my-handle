@@ -10,8 +10,9 @@ function main(): void {
   console.log(
     [
       '🎃 PickMyHandle agent',
-      `   mode:   ${config.mode}${config.mode === 'playwright' ? ' (coming soon)' : ''}`,
+      `   mode:   ${config.mode}`,
       `   headed: ${config.headed}`,
+      `   browser: ${config.browserPath ?? 'bundled chromium'}`,
       `   listen: ${url}`,
       `   data:   ${config.dataDir}`,
       config.openAiApiKey ? '   openai: key present' : '   openai: offline suggester (no key)',
