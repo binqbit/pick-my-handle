@@ -451,6 +451,41 @@ code {
 /* when a state chip is active, keep the readable pumpkin fill */
 .pmh-chip.active { color: #1a0d04 !important; }
 
+/* ── Compact oval pills (domains / email) ──────────────────────────────── */
+.pmh-pill-row { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.pmh-pill-oval {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.35rem 0.75rem; border-radius: 999px;
+  font-size: 0.85rem; font-weight: 700; white-space: nowrap;
+  border: 1px solid var(--pmh-border);
+  background: var(--pmh-bg-elev);
+  color: var(--pmh-muted);
+  cursor: default;
+  animation: cardIn 0.25s var(--ease) both;
+  transition: transform 0.14s var(--ease), box-shadow 0.14s var(--ease);
+}
+.pmh-pill-oval:hover { transform: translateY(-2px); }
+.pmh-pill-oval .pe { font-size: 0.95rem; line-height: 1; }
+.pmh-pill-oval.available {
+  color: var(--state-available);
+  border-color: rgba(104,227,106,0.5);
+  box-shadow: 0 0 14px rgba(104,227,106,0.16);
+}
+.pmh-pill-oval.taken { color: var(--state-taken); border-color: rgba(255,93,108,0.45); }
+.pmh-pill-oval.invalid { color: var(--state-invalid); border-color: rgba(255,176,46,0.45); }
+.pmh-pill-oval.unverified { color: var(--state-unverified); border-color: var(--pmh-border); }
+
+.pmh-pill-group {
+  padding: 0.85rem 1rem; margin-bottom: 1rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--pmh-bg-card), var(--pmh-bg-card-hi));
+  border: 1px solid var(--pmh-border);
+}
+.pmh-pill-group .pg-title {
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 1px;
+  color: var(--pmh-faint); font-weight: 800; margin: 0 0 0.6rem;
+}
+
 /* ── Suggestions ───────────────────────────────────────────────────────── */
 .pmh-suggest {
   padding: 1rem 1.1rem; margin-bottom: 1.25rem;

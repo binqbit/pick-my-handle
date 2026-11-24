@@ -126,7 +126,7 @@ async function handleCheck(
   const report = await runAvailabilityCheck(
     msg.name,
     services,
-    { ...DEFAULT_RUN_OPTIONS, domains, email: true },
+    { ...DEFAULT_RUN_OPTIONS, domains },
     (result) => send({ type: 'availabilityResult', requestId: msg.requestId, result }),
   );
 

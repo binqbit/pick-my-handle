@@ -13,9 +13,12 @@ import {
 } from '@pmh/core';
 import { useNavigate } from 'react-router-dom';
 import { AvailabilityCard, AvailabilitySkeleton, STATE_EMOJI } from '../components/AvailabilityCard.js';
+import { StatePill } from '../components/StatePill.js';
 import { useAgent } from '../agent/useAgent.js';
 import { useLaunch } from '../state/LaunchContext.js';
 
+// Display group order (domains are rendered first, above these).
+// Messaging (Telegram, Discord) is folded into Social.
 const CATEGORY_ORDER: ServiceCategory[] = [
   'social',
   'developer',
@@ -23,17 +26,22 @@ const CATEGORY_ORDER: ServiceCategory[] = [
   'professional',
   'commerce',
   'gaming',
-  'messaging',
 ];
 const CATEGORY_LABEL: Record<ServiceCategory, string> = {
-  social: '👥 Social',
+  social: '👥 Social & messaging',
   developer: '💻 Developer',
   content: '🎬 Content',
   professional: '💼 Professional',
   commerce: '🛒 Commerce',
   gaming: '🎮 Gaming',
-  messaging: '💬 Messaging',
+  messaging: '👥 Social & messaging',
 };
+
+/** Fold messaging into social for display grouping. */
+function displayCategory(cat: ServiceCategory | undefined): ServiceCategory {
+  if (cat === 'messaging') return 'social';
+  return cat ?? 'social';
+}
 
 type Filter = 'all' | AvailabilityState;
 
@@ -179,22 +187,21 @@ export function SearchPage() {
 
   const matchesFilter = (r: AvailabilityResult) => filter === 'all' || r.state === filter;
 
-  // Group filtered results by category, in catalog order.
+  // Group filtered results by display category (messaging folded into social).
   const grouped = CATEGORY_ORDER.map((cat) => {
-    const items = SERVICE_CATALOG.filter((s) => (s.category ?? 'social') === cat)
+    const items = SERVICE_CATALOG.filter((s) => displayCategory(s.category) === cat)
       .map((s) => results[s.id])
       .filter((r): r is AvailabilityResult => !!r)
       .filter(matchesFilter);
     return { cat, items };
   }).filter((g) => g.items.length > 0);
 
-  // Synthetic groups for results not in the service catalog (domains, email).
+  // Synthetic group for results not in the service catalog (domains).
   const allResults = Object.values(results);
   const domainItems = allResults
     .filter((r) => r.service.startsWith('domain:'))
     .filter(matchesFilter)
     .sort((a, b) => a.service.localeCompare(b.service));
-  const emailItems = allResults.filter((r) => r.service.startsWith('email:')).filter(matchesFilter);
 
   const started = query.length > 0;
 
@@ -311,6 +318,17 @@ export function SearchPage() {
         </div>
       )}
 
+      {domainItems.length > 0 && (
+        <div className="pmh-pill-group">
+          <div className="pg-title">🌐 Domains</div>
+          <div className="pmh-pill-row">
+            {domainItems.map((r) => (
+              <StatePill key={r.service} result={r} label={`.${r.service.slice(7)}`} />
+            ))}
+          </div>
+        </div>
+      )}
+
       {grouped.map((g) => (
         <section key={g.cat}>
           <h3 className="pmh-group-title">{CATEGORY_LABEL[g.cat]}</h3>
@@ -329,38 +347,6 @@ export function SearchPage() {
           </div>
         </section>
       ))}
-
-      {domainItems.length > 0 && (
-        <section>
-          <h3 className="pmh-group-title">🌐 Domains</h3>
-          <div className="pmh-card-grid">
-            {domainItems.map((r) => (
-              <AvailabilityCard
-                key={r.service}
-                result={r}
-                displayName={`${query}${r.service.replace('domain:', '.')}`}
-                category="developer"
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      {emailItems.length > 0 && (
-        <section>
-          <h3 className="pmh-group-title">📧 Email</h3>
-          <div className="pmh-card-grid">
-            {emailItems.map((r) => (
-              <AvailabilityCard
-                key={r.service}
-                result={r}
-                displayName={`${query}@${r.service.replace('email:', '')}.com`}
-                category="professional"
-              />
-            ))}
-          </div>
-        </section>
-      )}
 
       {pending.length > 0 && (
         <section>
