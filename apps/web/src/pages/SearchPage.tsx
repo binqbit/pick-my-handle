@@ -12,7 +12,7 @@ import {
   type ServiceCategory,
 } from '@pmh/core';
 import { useNavigate } from 'react-router-dom';
-import { AvailabilityCard, AvailabilitySkeleton } from '../components/AvailabilityCard.js';
+import { AvailabilityCard, AvailabilitySkeleton, STATE_EMOJI } from '../components/AvailabilityCard.js';
 import { useAgent } from '../agent/useAgent.js';
 import { useLaunch } from '../state/LaunchContext.js';
 
@@ -293,6 +293,7 @@ export function SearchPage() {
               className={`pmh-chip ${f === 'all' ? '' : `state-${f}`} ${filter === f ? 'active' : ''}`}
               onClick={() => setFilter(f)}
             >
+              <span className="chip-emoji">{f === 'all' ? '🗂️' : STATE_EMOJI[f]}</span>
               {f === 'all' ? 'All' : f[0]!.toUpperCase() + f.slice(1)}
               <span className="count">{f === 'all' ? all.length : counts[f]}</span>
             </button>

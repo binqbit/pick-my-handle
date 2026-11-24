@@ -136,7 +136,7 @@ export function LaunchPage() {
       <div className="pmh-queue">
         {queue.length === 0 && (
           <div className="pmh-queue-item">
-            <span className="msg">🕸️ No actions yet. Run the demo task to begin.</span>
+            <span className="msg">🕸️ No actions yet. Press “Start launch” to begin.</span>
           </div>
         )}
         {queue.map((r) => (
@@ -149,7 +149,7 @@ export function LaunchPage() {
               {r.done ? '✅ ' : r.needsHuman ? '🙋 ' : <span className="spin">⏳</span>}{' '}
               {r.message}
             </span>
-            {r.done && <span className="pmh-pill done">done</span>}
+            {r.done && <span className="pmh-pill done">🎃 done</span>}
             {r.needsHuman && (
               <button className="pmh-btn" onClick={() => imDone(r.taskId)}>
                 I'm done

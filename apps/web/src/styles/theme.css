@@ -286,10 +286,34 @@ code {
   position: relative;
   overflow: hidden;
   border-left: 4px solid var(--state-unverified);
+  padding-right: 3.2rem; /* room for the corner emoji */
   animation: cardIn 0.35s var(--ease) both;
   transition: transform 0.18s var(--ease), box-shadow 0.18s var(--ease);
 }
-.pmh-avail:hover { transform: translateY(-3px); box-shadow: var(--shadow-glow); }
+.pmh-avail:hover { transform: translateY(-4px) scale(1.01); box-shadow: var(--shadow-glow); }
+
+/* big state emoji in the top-right corner */
+.pmh-avail-emoji {
+  position: absolute;
+  top: 0.6rem;
+  right: 0.7rem;
+  font-size: 1.5rem;
+  line-height: 1;
+  filter: drop-shadow(0 0 8px rgba(0, 0, 0, 0.4));
+  transition: transform 0.25s var(--ease);
+}
+.pmh-avail:hover .pmh-avail-emoji { transform: scale(1.18) rotate(-6deg); }
+.pmh-avail.available .pmh-avail-emoji { animation: bob 3s var(--ease) infinite; }
+.pmh-avail.taken .pmh-avail-emoji { animation: ghostFloat 3.5s ease-in-out infinite; }
+.pmh-avail.unverified .pmh-avail-emoji { animation: crystalPulse 2.6s ease-in-out infinite; }
+@keyframes ghostFloat {
+  0%, 100% { transform: translateY(0); opacity: 0.85; }
+  50% { transform: translateY(-4px); opacity: 1; }
+}
+@keyframes crystalPulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(143,127,179,0.5)); }
+  50% { filter: drop-shadow(0 0 12px rgba(143,127,179,0.9)); }
+}
 @keyframes cardIn {
   from { opacity: 0; transform: translateY(8px) scale(0.98); }
   to { opacity: 1; transform: translateY(0) scale(1); }
@@ -316,13 +340,18 @@ code {
 .pmh-avail.invalid .state { color: var(--state-invalid); }
 .pmh-avail.unverified { border-left-color: var(--state-unverified); }
 .pmh-avail.unverified .state { color: var(--state-unverified); }
-.pmh-avail.available::after {
-  /* faint glow sweep on available */
+/* a soft corner glow tinted per state */
+.pmh-avail::after {
   content: '';
   position: absolute; inset: 0;
-  background: radial-gradient(120px 60px at 100% 0, rgba(104,227,106,0.12), transparent 70%);
   pointer-events: none;
+  background: radial-gradient(130px 80px at 100% 0, transparent, transparent 70%);
+  transition: background 0.2s var(--ease);
 }
+.pmh-avail.available::after { background: radial-gradient(150px 90px at 100% 0, rgba(104,227,106,0.16), transparent 70%); }
+.pmh-avail.taken::after { background: radial-gradient(150px 90px at 100% 0, rgba(255,93,108,0.12), transparent 70%); }
+.pmh-avail.invalid::after { background: radial-gradient(150px 90px at 100% 0, rgba(255,176,46,0.12), transparent 70%); }
+.pmh-avail.unverified::after { background: radial-gradient(150px 90px at 100% 0, rgba(143,127,179,0.1), transparent 70%); }
 
 .pmh-badge-test {
   font-size: 0.62rem; font-weight: 800; letter-spacing: 0.6px;
@@ -403,6 +432,7 @@ code {
   color: #1a0d04;
   background: linear-gradient(90deg, var(--pmh-pumpkin), var(--pmh-pumpkin-2));
 }
+.pmh-chip .chip-emoji { margin-right: 0.35rem; font-size: 0.95rem; }
 .pmh-chip .count {
   margin-left: 0.45rem;
   font-size: 0.74rem;
