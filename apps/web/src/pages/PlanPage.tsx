@@ -88,13 +88,27 @@ export function PlanPage() {
   const planned: PlannedService[] = useMemo(() => {
     if (!ranking) return [];
     const ids = servicesForMode(ranking, mode);
-    return ids.map((service) => {
+    const serviceRows = ids.map((service) => {
       const r = launch.results[service];
       const availability = r?.state ?? 'unverified';
       const willAttempt =
         !disabled.has(service) && availability !== 'taken' && availability !== 'invalid';
       return { service, availability, willAttempt };
     });
+
+    // Domains checked in search (ids like "domain:com") are selectable too, so
+    // they flow into the plan and trigger the registrar step in Preparation.
+    const domainRows = Object.values(launch.results)
+      .filter((r) => r.service.startsWith('domain:'))
+      .sort((a, b) => a.service.localeCompare(b.service))
+      .map((r) => ({
+        service: r.service,
+        availability: r.state,
+        // Only an available domain can be registered; default on when available.
+        willAttempt: !disabled.has(r.service) && r.state === 'available',
+      }));
+
+    return [...serviceRows, ...domainRows];
   }, [ranking, mode, disabled, launch.results]);
 
   const toggle = (service: ServiceId) =>
@@ -105,6 +119,14 @@ export function PlanPage() {
     });
 
   const attempting = planned.filter((p) => p.willAttempt);
+  const serviceRows = planned.filter((p) => !p.service.startsWith('domain:'));
+  const domainRows = planned.filter((p) => p.service.startsWith('domain:'));
+
+  /** Human label for a plan row (domains show as handle.tld). */
+  const rowLabel = (service: ServiceId): string => {
+    if (service.startsWith('domain:')) return `${launch.handle}.${service.slice(7)}`;
+    return byId.get(service)?.displayName ?? service;
+  };
 
   const confirmAndContinue = () => {
     launch.setPlan({ name: launch.handle, services: planned, confirmed: true });
@@ -196,31 +218,32 @@ export function PlanPage() {
       </div>
 
       <h3 className="pmh-group-title">
-        Services — {attempting.length} of {planned.length} will be attempted
+        🧩 Services — {serviceRows.filter((p) => p.willAttempt).length} of {serviceRows.length} will be attempted
       </h3>
       <div className="pmh-plan-list">
-        {planned.map((p) => {
-          const skippable = p.availability === 'taken' || p.availability === 'invalid';
-          return (
-            <div key={p.service} className={`pmh-plan-row ${p.willAttempt ? '' : 'skip'}`}>
-              <span className="p-name">{byId.get(p.service)?.displayName ?? p.service}</span>
-              <span className={`p-state ${p.availability}`}>{STATE_LABEL[p.availability]}</span>
-              <span className="p-spacer" />
-              {skippable && !p.willAttempt && (
-                <span className="p-note">
-                  {p.availability === 'taken' ? 'already taken' : 'invalid'} — skipped
-                </span>
-              )}
-              <button
-                className={`pmh-toggle ${p.willAttempt ? 'on' : ''}`}
-                onClick={() => toggle(p.service)}
-                aria-label={`toggle ${p.service}`}
-                title={p.willAttempt ? 'Will attempt' : 'Skipped'}
-              />
-            </div>
-          );
-        })}
+        {serviceRows.map((p) => (
+          <PlanRow key={p.service} p={p} label={rowLabel(p.service)} onToggle={() => toggle(p.service)} />
+        ))}
       </div>
+
+      {domainRows.length > 0 && (
+        <>
+          <h3 className="pmh-group-title">
+            🌐 Domains — {domainRows.filter((p) => p.willAttempt).length} of {domainRows.length} to register
+          </h3>
+          <div className="pmh-plan-list">
+            {domainRows.map((p) => (
+              <PlanRow
+                key={p.service}
+                p={p}
+                label={rowLabel(p.service)}
+                onToggle={() => toggle(p.service)}
+                takenNote="already registered"
+              />
+            ))}
+          </div>
+        </>
+      )}
 
       <div className={`pmh-gate ${confirmed ? 'confirmed' : ''}`}>
         <label className="pmh-checkbox">
@@ -240,6 +263,37 @@ export function PlanPage() {
           Confirm & continue →
         </button>
       </div>
+    </div>
+  );
+}
+
+/** One toggleable row in the plan (service or domain). */
+function PlanRow({
+  p,
+  label,
+  onToggle,
+  takenNote = 'already taken',
+}: {
+  p: PlannedService;
+  label: string;
+  onToggle: () => void;
+  takenNote?: string;
+}) {
+  const skippable = p.availability === 'taken' || p.availability === 'invalid';
+  return (
+    <div className={`pmh-plan-row ${p.willAttempt ? '' : 'skip'}`}>
+      <span className="p-name">{label}</span>
+      <span className={`p-state ${p.availability}`}>{STATE_LABEL[p.availability]}</span>
+      <span className="p-spacer" />
+      {skippable && !p.willAttempt && (
+        <span className="p-note">{p.availability === 'taken' ? takenNote : 'invalid'} — skipped</span>
+      )}
+      <button
+        className={`pmh-toggle ${p.willAttempt ? 'on' : ''}`}
+        onClick={onToggle}
+        aria-label={`toggle ${p.service}`}
+        title={p.willAttempt ? 'Will attempt' : 'Skipped'}
+      />
     </div>
   );
 }

@@ -628,6 +628,30 @@ code {
 .pmh-field > span em { font-weight: 500; font-style: normal; color: var(--pmh-faint); }
 .pmh-field .req { color: var(--pmh-pumpkin); }
 .pmh-field-wide { grid-column: 1 / -1; }
+
+/* Dark-theme the native date input so it matches the Halloween style. The
+   browser's popup calendar is a system widget and can't be fully restyled, but
+   we can theme the field, invert its icon, and tint the inner text. */
+.pmh-input[type="date"] {
+  color-scheme: dark;                 /* dark popup + light text in the picker */
+  appearance: none;
+  position: relative;
+}
+.pmh-input[type="date"]::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  /* recolor the default dark icon toward our pumpkin accent */
+  filter: invert(62%) sepia(64%) saturate(1200%) hue-rotate(-18deg) brightness(104%);
+  opacity: 0.85;
+  transition: opacity 0.15s var(--ease);
+}
+.pmh-input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+.pmh-input[type="date"]::-webkit-datetime-edit-fields-wrapper { color: var(--pmh-ghost); }
+.pmh-input[type="date"]::-webkit-datetime-edit-text { color: var(--pmh-faint); padding: 0 0.1em; }
+.pmh-input[type="date"]::-webkit-datetime-edit-month-field,
+.pmh-input[type="date"]::-webkit-datetime-edit-day-field,
+.pmh-input[type="date"]::-webkit-datetime-edit-year-field { color: var(--pmh-ghost); }
+.pmh-input[type="date"]:in-range::-webkit-datetime-edit-year-field,
+.pmh-input[type="date"]::-webkit-datetime-edit { color: var(--pmh-ghost); }
 .pmh-errors {
   list-style: none; margin: 0 0 1rem; padding: 0.8rem 1rem;
   border-radius: var(--radius); border: 1px solid var(--state-taken);
