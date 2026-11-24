@@ -20,7 +20,7 @@ import { useAgent } from '../agent/useAgent.js';
  * A failed/blocked/ambiguous check shows as `unverified` — never `available`.
  */
 export function SearchPage() {
-  const [name, setName] = useState('nightjar');
+  const [name, setName] = useState('kiroween');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Record<string, AvailabilityResult>>({});
   const [running, setRunning] = useState(false);

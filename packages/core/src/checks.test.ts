@@ -57,6 +57,27 @@ describe("interpretProbe — errorMessage detection", () => {
   it("no marker => unverified", () => {
     expect(interpretProbe(probe, res({ body: "something else" })).kind).toBe("unverified");
   });
+
+  it("absenceMeans=available: taken marker present => taken, absent => available", () => {
+    // Telegram-style: `tgme_page_extra` present exactly when taken.
+    const tg: CheckProbe = {
+      urlTemplate: "https://t.me/{handle}",
+      detect: "errorMessage",
+      takenWhenBodyIncludes: "tgme_page_extra",
+      absenceMeans: "available",
+    };
+    expect(interpretProbe(tg, res({ body: '<div class="tgme_page_extra">' })).kind).toBe("taken");
+    expect(interpretProbe(tg, res({ body: '<div class="tgme_page_icon">' })).kind).toBe("available");
+  });
+
+  it("absenceMeans unset still defaults to unverified (safe)", () => {
+    const safe: CheckProbe = {
+      urlTemplate: "https://x.test/{handle}",
+      detect: "errorMessage",
+      takenWhenBodyIncludes: "profile",
+    };
+    expect(interpretProbe(safe, res({ body: "nothing here" })).kind).toBe("unverified");
+  });
 });
 
 describe("interpretProbe — redirect detection", () => {

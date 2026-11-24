@@ -118,8 +118,15 @@ source of truth shared by the agent and the web UI.
 
 ## Next release: authenticated checking
 
-Services marked `auth-required` (X, Instagram, Facebook, Spotify, LinkedIn)
-block anonymous availability probes. Planned for the next release:
+Some services expose a reliable public signal and are now checked without auth:
+**X** (`x.com/{handle}`: 200 taken / 404 free), **Spotify**
+(`open.spotify.com/user/{handle}`: 200 / 404), and **Telegram**
+(`t.me/{handle}`: the `tgme_page_extra` block appears only for a real handle).
+
+Services still marked `auth-required` — **Instagram**, **Facebook**, and
+**LinkedIn** — serve the same login wall (or an anti-bot `999`) for both taken
+and free handles, so an anonymous probe cannot distinguish them without
+producing false positives. For these, planned for the next release:
 
 - Let the user connect an authorized session for a service (via the visible,
   isolated browser agent).

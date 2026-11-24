@@ -143,7 +143,9 @@ export const SERVICE_CATALOG: ServiceDescriptor[] = [
     tier: "mandatory",
     capability: "browser",
     mode: "live",
-    checkMethod: "auth-required",
+    // Public profile route: taken handle => 200, free handle => 404. Verified live.
+    checkMethod: "public-http",
+    checkProbe: { urlTemplate: "https://x.com/{handle}", detect: "status" },
     namingRules: [nonEmpty, maxLength(15), alnumUnderscore],
   },
   {
@@ -324,7 +326,9 @@ export const SERVICE_CATALOG: ServiceDescriptor[] = [
     tier: "optional",
     capability: "browser",
     mode: "live",
-    checkMethod: "auth-required",
+    // Public user page: taken => 200, free => 404. Verified live.
+    checkMethod: "public-http",
+    checkProbe: { urlTemplate: "https://open.spotify.com/user/{handle}", detect: "status" },
     namingRules: [nonEmpty, alnum],
   },
 
@@ -443,7 +447,15 @@ export const SERVICE_CATALOG: ServiceDescriptor[] = [
     tier: "future",
     capability: "manual-app",
     mode: "live",
-    checkMethod: "manual",
+    // Public t.me page: a real public handle renders a "tgme_page_extra" block;
+    // a free handle only shows the generic Telegram logo page. Verified live.
+    checkMethod: "public-http",
+    checkProbe: {
+      urlTemplate: "https://t.me/{handle}",
+      detect: "errorMessage",
+      takenWhenBodyIncludes: "tgme_page_extra",
+      absenceMeans: "available",
+    },
     namingRules: [nonEmpty, minLength(5), maxLength(32), alnumUnderscore],
   },
   {

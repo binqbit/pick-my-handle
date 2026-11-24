@@ -37,6 +37,14 @@ export interface CheckProbe {
   /** For detect="errorMessage". */
   availableWhenBodyIncludes?: string;
   takenWhenBodyIncludes?: string;
+  /**
+   * For detect="errorMessage": what the ABSENCE of all configured markers
+   * means. Default is "unverified" (safe: we only answer when a marker matches).
+   * Set to "available" / "taken" ONLY for sites where a single definitive
+   * marker is present exactly when the handle is taken/free and reliably
+   * absent otherwise (e.g. Telegram's `tgme_page_extra`).
+   */
+  absenceMeans?: "available" | "taken" | "unverified";
   /** Optional headers (e.g. an Accept header for a JSON API). */
   headers?: Record<string, string>;
 }
@@ -101,8 +109,16 @@ export function interpretProbe(probe: CheckProbe, res: ProbeResponse): ProbeVerd
       if (probe.takenWhenBodyIncludes && body.includes(probe.takenWhenBodyIncludes)) {
         return { kind: "taken" };
       }
-      // Neither marker matched -> we cannot be sure.
-      return { kind: "unverified", reason: "no matching body marker" };
+      // Neither marker matched. By default we cannot be sure (safe). A site may
+      // opt in to a definite meaning of absence when its marker is reliable.
+      switch (probe.absenceMeans ?? "unverified") {
+        case "available":
+          return { kind: "available" };
+        case "taken":
+          return { kind: "taken" };
+        default:
+          return { kind: "unverified", reason: "no matching body marker" };
+      }
     }
 
     case "redirect": {
