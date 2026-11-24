@@ -5,6 +5,8 @@ import {
   type ServiceDescriptor,
 } from '@pmh/core';
 import { HttpCheckProvider } from './httpProvider.js';
+import { checkDomain, domainDescriptor } from './domainChecker.js';
+import { checkEmail, emailDescriptor, EMAIL_PROVIDERS } from './emailChecker.js';
 
 export interface CheckRunOptions {
   /** Max concurrent probes. */
@@ -13,6 +15,10 @@ export interface CheckRunOptions {
   timeoutMs: number;
   /** Minimum delay between successive probe starts (rate-limit politeness). */
   minDelayMs: number;
+  /** TLDs to check as domains (RDAP). Empty => no domain checks. */
+  domains?: string[];
+  /** Include email-provider targets (resolved manual/unverified). */
+  email?: boolean;
 }
 
 export const DEFAULT_RUN_OPTIONS: CheckRunOptions = {
@@ -103,13 +109,39 @@ export async function runAvailabilityCheck(
   const workers = Array.from({ length: Math.max(1, opts.concurrency) }, () => worker());
   await Promise.all(workers);
 
+  // Extra descriptors used for the summary (domains + email).
+  const extraDescriptors: ServiceDescriptor[] = [];
+
+  // Domain checks (RDAP), paced the same way.
+  const tlds = opts.domains ?? [];
+  for (const tld of tlds) {
+    const now = Date.now();
+    const wait = Math.max(0, lastStart + opts.minDelayMs - now);
+    lastStart = now + wait;
+    if (wait > 0) await delay(wait);
+    const result = await checkDomain(name, tld, opts.timeoutMs);
+    results.push(result);
+    extraDescriptors.push(domainDescriptor(tld));
+    onResult?.(result);
+  }
+
+  // Email targets (honest unverified/manual — no public check).
+  if (opts.email) {
+    for (const p of EMAIL_PROVIDERS) {
+      const result = checkEmail(name, p.id, p.displayName);
+      results.push(result);
+      extraDescriptors.push(emailDescriptor(p.id, p.displayName));
+      onResult?.(result);
+    }
+  }
+
   const finishedAt = Date.now();
   return {
     name,
     startedAt,
     finishedAt,
     results,
-    summary: summarize(results, services),
+    summary: summarize(results, [...services, ...extraDescriptors]),
   };
 }
 

@@ -24,6 +24,57 @@ export interface SuggesterOptions {
 export class Suggester {
   constructor(private readonly opts: SuggesterOptions) {}
 
+  /**
+   * Pick brand-fit domain TLD extras (without the leading dot) from a provided
+   * pool. LLM-driven when a key is present; otherwise returns a sensible
+   * default slice. The caller merges these with the mandatory TLDs and caps.
+   */
+  async suggestTlds(input: string, pool: readonly string[], max: number): Promise<string[]> {
+    if (!this.opts.openAiApiKey) {
+      return pool.slice(0, max);
+    }
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.opts.openAiApiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.opts.openAiModel,
+          messages: [
+            {
+              role: 'system',
+              content:
+                `Choose up to ${max} domain TLDs (no leading dot) that best fit this brand, ` +
+                `ONLY from this allowed list: ${pool.join(', ')}. ` +
+                'Prefer ones matching the brand\'s industry (e.g. .ai/.dev/.tech for tech, ' +
+                '.shop/.store for commerce). Reply ONLY with a JSON array of strings.',
+            },
+            { role: 'user', content: input },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`openai ${res.status}`);
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const content = data.choices?.[0]?.message?.content ?? '[]';
+      const match = content.match(/\[[\s\S]*\]/);
+      if (!match) return pool.slice(0, max);
+      const arr = JSON.parse(match[0]) as unknown;
+      if (!Array.isArray(arr)) return pool.slice(0, max);
+      const allowed = new Set(pool.map((t) => t.toLowerCase()));
+      const picked = arr
+        .filter((x): x is string => typeof x === 'string')
+        .map((t) => t.trim().toLowerCase().replace(/^\./, ''))
+        .filter((t) => allowed.has(t));
+      return picked.length > 0 ? picked.slice(0, max) : pool.slice(0, max);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('⚠️  LLM TLD pick failed, using default pool:', e instanceof Error ? e.message : e);
+      return pool.slice(0, max);
+    }
+  }
+
   async suggest(input: string): Promise<SuggestResult> {
     // Deterministic baseline — offline fallback and safety net.
     const cls = classifyInput(input);

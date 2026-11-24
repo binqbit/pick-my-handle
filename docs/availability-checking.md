@@ -116,6 +116,21 @@ source of truth shared by the agent and the web UI.
 
 ---
 
+## Domains and email
+
+Beyond social/dev handles, a search also checks:
+
+- **Domains** via **RDAP** (`rdap.org/domain/{name}.{tld}`): `404` → available,
+  `200` → taken, and `429` / no-RDAP-TLD / anything unclear → `unverified`
+  (never a fabricated available). Always checks 3 mandatory TLDs
+  (`.com`, `.io`, `.co`) plus up to ~7 brand-fit extras the agent picks from a
+  curated pool (e.g. `.ai`/`.dev`/`.tech` for tech, `.shop`/`.store` for
+  commerce), capped at 10 total.
+- **Email** (e.g. Gmail): there is **no reliable public availability check** —
+  providers block programmatic probing and SMTP is unreliable. So email targets
+  resolve honestly to `unverified` with a "confirm on the signup form" reason,
+  and are verified later via a browser handoff — never guessed.
+
 ## Next release: authenticated checking
 
 Some services expose a reliable public signal and are now checked without auth:

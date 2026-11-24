@@ -177,14 +177,24 @@ export function SearchPage() {
     ? SERVICE_CATALOG.filter((s) => !results[s.id])
     : [];
 
+  const matchesFilter = (r: AvailabilityResult) => filter === 'all' || r.state === filter;
+
   // Group filtered results by category, in catalog order.
   const grouped = CATEGORY_ORDER.map((cat) => {
     const items = SERVICE_CATALOG.filter((s) => (s.category ?? 'social') === cat)
       .map((s) => results[s.id])
       .filter((r): r is AvailabilityResult => !!r)
-      .filter((r) => filter === 'all' || r.state === filter);
+      .filter(matchesFilter);
     return { cat, items };
   }).filter((g) => g.items.length > 0);
+
+  // Synthetic groups for results not in the service catalog (domains, email).
+  const allResults = Object.values(results);
+  const domainItems = allResults
+    .filter((r) => r.service.startsWith('domain:'))
+    .filter(matchesFilter)
+    .sort((a, b) => a.service.localeCompare(b.service));
+  const emailItems = allResults.filter((r) => r.service.startsWith('email:')).filter(matchesFilter);
 
   const started = query.length > 0;
 
@@ -319,6 +329,38 @@ export function SearchPage() {
           </div>
         </section>
       ))}
+
+      {domainItems.length > 0 && (
+        <section>
+          <h3 className="pmh-group-title">🌐 Domains</h3>
+          <div className="pmh-card-grid">
+            {domainItems.map((r) => (
+              <AvailabilityCard
+                key={r.service}
+                result={r}
+                displayName={`${query}${r.service.replace('domain:', '.')}`}
+                category="developer"
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {emailItems.length > 0 && (
+        <section>
+          <h3 className="pmh-group-title">📧 Email</h3>
+          <div className="pmh-card-grid">
+            {emailItems.map((r) => (
+              <AvailabilityCard
+                key={r.service}
+                result={r}
+                displayName={`${query}@${r.service.replace('email:', '')}.com`}
+                category="professional"
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       {pending.length > 0 && (
         <section>

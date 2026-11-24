@@ -9,6 +9,7 @@ import { SERVICE_CATALOG, findService } from './catalog.js';
 import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.js';
 import { ReportStore } from './checker/reportStore.js';
 import { Suggester } from './suggest/suggester.js';
+import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker/domainChecker.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -63,7 +64,7 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
 
       // Availability checking is handled by the server (not a browser driver).
       if (msg.type === 'checkAvailability') {
-        void handleCheck(msg, send, reportStore).catch((err: unknown) => {
+        void handleCheck(msg, send, reportStore, suggester).catch((err: unknown) => {
           send({
             type: 'error',
             taskId: msg.requestId,
@@ -112,15 +113,20 @@ async function handleCheck(
   msg: Extract<UiToAgent, { type: 'checkAvailability' }>,
   send: (event: AgentToUi) => void,
   reportStore: ReportStore,
+  suggester: Suggester,
 ): Promise<void> {
   const services = msg.serviceIds?.length
     ? msg.serviceIds.map(findService).filter((s): s is NonNullable<typeof s> => !!s)
     : SERVICE_CATALOG;
 
+  // Pick brand-fit domain TLDs (LLM when available), merge with mandatory + cap.
+  const extras = await suggester.suggestTlds(msg.name, EXTRA_TLD_POOL, MAX_TLDS - MANDATORY_TLDS.length);
+  const domains = resolveTlds(extras);
+
   const report = await runAvailabilityCheck(
     msg.name,
     services,
-    DEFAULT_RUN_OPTIONS,
+    { ...DEFAULT_RUN_OPTIONS, domains, email: true },
     (result) => send({ type: 'availabilityResult', requestId: msg.requestId, result }),
   );
 
