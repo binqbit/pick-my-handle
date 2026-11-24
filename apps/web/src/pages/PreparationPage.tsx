@@ -10,6 +10,7 @@ import {
   type RegistrarId,
 } from '@pmh/core';
 import { useLaunch } from '../state/LaunchContext.js';
+import { DatePicker } from '../components/DatePicker.js';
 
 /**
  * Preparation — the step BEFORE registration. Collects the non-secret brand
@@ -119,11 +120,10 @@ export function PreparationPage() {
           </label>
           <label className="pmh-field">
             <span>Birth date <strong className="req">*</strong></span>
-            <input
-              className="pmh-input"
-              type="date"
+            <DatePicker
               value={profile.birthDate}
-              onChange={(e) => set('birthDate', e.target.value)}
+              onChange={(iso) => set('birthDate', iso)}
+              placeholder="Select your birth date"
             />
           </label>
           <label className="pmh-field pmh-field-wide">

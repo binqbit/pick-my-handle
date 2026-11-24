@@ -629,29 +629,64 @@ code {
 .pmh-field .req { color: var(--pmh-pumpkin); }
 .pmh-field-wide { grid-column: 1 / -1; }
 
-/* Dark-theme the native date input so it matches the Halloween style. The
-   browser's popup calendar is a system widget and can't be fully restyled, but
-   we can theme the field, invert its icon, and tint the inner text. */
-.pmh-input[type="date"] {
-  color-scheme: dark;                 /* dark popup + light text in the picker */
-  appearance: none;
-  position: relative;
+/* ── Custom date picker (fully themed; replaces native <input type=date>) ── */
+.pmh-datepicker { position: relative; }
+.pmh-dp-field {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.6rem;
+  width: 100%; cursor: pointer; text-align: left; font-family: inherit;
 }
-.pmh-input[type="date"]::-webkit-calendar-picker-indicator {
+.pmh-dp-field .ph { color: var(--pmh-faint); }
+.pmh-dp-field.open { border-color: var(--pmh-pumpkin); box-shadow: 0 0 0 3px rgba(255,122,26,0.2); }
+.pmh-dp-cal { opacity: 0.85; }
+
+.pmh-dp-pop {
+  position: absolute; z-index: 40; top: calc(100% + 6px); left: 0;
+  width: 290px; max-width: 92vw;
+  padding: 0.75rem;
+  border-radius: var(--radius);
+  background: var(--pmh-bg-elev);
+  border: 1px solid var(--pmh-border-hi);
+  box-shadow: var(--shadow), 0 0 0 1px rgba(0,0,0,0.3);
+  animation: cardIn 0.16s var(--ease) both;
+}
+.pmh-dp-head { display: flex; align-items: center; gap: 0.4rem; margin-bottom: 0.6rem; }
+.pmh-dp-nav {
+  width: 30px; height: 30px; flex: 0 0 auto; border-radius: 8px;
+  border: 1px solid var(--pmh-border); background: var(--pmh-bg-card);
+  color: var(--pmh-ghost); font-size: 1.1rem; line-height: 1; cursor: pointer;
+  transition: all 0.14s var(--ease);
+}
+.pmh-dp-nav:hover { border-color: var(--pmh-pumpkin); color: var(--pmh-pumpkin); }
+.pmh-dp-selects { display: flex; gap: 0.4rem; flex: 1; }
+.pmh-dp-select {
+  flex: 1; padding: 0.35rem 0.4rem; border-radius: 8px;
+  background: var(--pmh-bg-card); color: var(--pmh-ghost);
+  border: 1px solid var(--pmh-border); font-family: inherit; font-size: 0.85rem;
   cursor: pointer;
-  /* recolor the default dark icon toward our pumpkin accent */
-  filter: invert(62%) sepia(64%) saturate(1200%) hue-rotate(-18deg) brightness(104%);
-  opacity: 0.85;
-  transition: opacity 0.15s var(--ease);
 }
-.pmh-input[type="date"]::-webkit-calendar-picker-indicator:hover { opacity: 1; }
-.pmh-input[type="date"]::-webkit-datetime-edit-fields-wrapper { color: var(--pmh-ghost); }
-.pmh-input[type="date"]::-webkit-datetime-edit-text { color: var(--pmh-faint); padding: 0 0.1em; }
-.pmh-input[type="date"]::-webkit-datetime-edit-month-field,
-.pmh-input[type="date"]::-webkit-datetime-edit-day-field,
-.pmh-input[type="date"]::-webkit-datetime-edit-year-field { color: var(--pmh-ghost); }
-.pmh-input[type="date"]:in-range::-webkit-datetime-edit-year-field,
-.pmh-input[type="date"]::-webkit-datetime-edit { color: var(--pmh-ghost); }
+.pmh-dp-select:focus { outline: none; border-color: var(--pmh-pumpkin); }
+
+.pmh-dp-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; }
+.pmh-dp-wd { margin-bottom: 0.25rem; }
+.pmh-dp-wdlabel {
+  text-align: center; font-size: 0.68rem; font-weight: 700;
+  color: var(--pmh-faint); padding: 0.25rem 0;
+}
+.pmh-dp-day {
+  aspect-ratio: 1 / 1; display: grid; place-items: center;
+  border: 1px solid transparent; border-radius: 8px;
+  background: transparent; color: var(--pmh-ghost);
+  font-size: 0.82rem; font-family: inherit; cursor: pointer;
+  transition: all 0.12s var(--ease);
+}
+.pmh-dp-day:hover:not(:disabled) { background: var(--pmh-bg-card); border-color: var(--pmh-border-hi); }
+.pmh-dp-day:disabled { color: var(--pmh-faint); opacity: 0.4; cursor: not-allowed; }
+.pmh-dp-day.today { border-color: var(--pmh-candy); }
+.pmh-dp-day.sel {
+  background: linear-gradient(135deg, var(--pmh-pumpkin), var(--pmh-pumpkin-2));
+  color: #1a0d04; font-weight: 800; border-color: transparent;
+  box-shadow: 0 4px 12px rgba(255,122,26,0.35);
+}
 .pmh-errors {
   list-style: none; margin: 0 0 1rem; padding: 0.8rem 1rem;
   border-radius: var(--radius); border: 1px solid var(--state-taken);
