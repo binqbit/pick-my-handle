@@ -470,6 +470,32 @@ export const SERVICE_CATALOG: ServiceDescriptor[] = [
   },
 ];
 
+/**
+ * General popularity/importance (1–100) used to order services deterministically
+ * when no brand-specific ranking applies. Applied to the catalog on load.
+ */
+const POPULARITY: Record<ServiceId, number> = {
+  // social
+  x: 96, instagram: 98, tiktok: 94, youtube: 97, facebook: 95, reddit: 88,
+  threads: 72, pinterest: 74, bluesky: 60, mastodon: 45,
+  // developer
+  github: 92, gitlab: 70, npm: 68, dockerhub: 66, pypi: 60, hackernews: 58,
+  crates: 40, replit: 52,
+  // content
+  twitch: 82, medium: 70, substack: 72, soundcloud: 64, vimeo: 56, devto: 54,
+  spotify: 90,
+  // professional / commerce
+  linkedin: 93, linktree: 76, producthunt: 62, patreon: 68, gumroad: 55,
+  kofi: 50, aboutme: 44,
+  // gaming
+  steam: 80, itchio: 48,
+  // messaging
+  telegram: 86, discord: 84,
+};
+for (const s of SERVICE_CATALOG) {
+  s.popularity = POPULARITY[s.id] ?? 30;
+}
+
 export function getService(id: ServiceId): ServiceDescriptor | undefined {
   return SERVICE_CATALOG.find((s) => s.id === id);
 }

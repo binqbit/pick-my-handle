@@ -74,6 +74,31 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
         return;
       }
 
+      // Brand-aware service ranking — server-handled.
+      if (msg.type === 'rankServices') {
+        const allowed = SERVICE_CATALOG.map((s) => s.id);
+        void suggester
+          .rankServices(msg.description, allowed)
+          .then((r) =>
+            send({
+              type: 'serviceRanking',
+              requestId: msg.requestId,
+              order: r.order,
+              mandatoryCount: r.mandatoryCount,
+              futureCount: r.futureCount,
+              enriched: r.enriched,
+            }),
+          )
+          .catch((err: unknown) =>
+            send({
+              type: 'error',
+              taskId: msg.requestId,
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        return;
+      }
+
       // Handle suggestions (deterministic + optional LLM) — server-handled too.
       if (msg.type === 'suggestHandles') {
         void suggester

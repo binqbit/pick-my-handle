@@ -1,4 +1,10 @@
-import { classifyInput, generateCandidates, type Handle, type InputKind } from '@pmh/core';
+import {
+  classifyInput,
+  generateCandidates,
+  rankServicesDeterministic,
+  type Handle,
+  type InputKind,
+} from '@pmh/core';
 
 export interface SuggestResult {
   kind: InputKind;
@@ -72,6 +78,78 @@ export class Suggester {
       // eslint-disable-next-line no-console
       console.warn('⚠️  LLM TLD pick failed, using default pool:', e instanceof Error ? e.message : e);
       return pool.slice(0, max);
+    }
+  }
+
+  /**
+   * Rank services for a brand description. LLM-driven when a key is present
+   * (returns best-fit-first order + mandatory/future counts); otherwise the
+   * deterministic popularity ranking. Only ids present in `allowed` are kept,
+   * and any missing catalog ids are appended so the order is always complete.
+   */
+  async rankServices(
+    description: string,
+    allowed: readonly string[],
+  ): Promise<{ order: string[]; mandatoryCount: number; futureCount: number; enriched: boolean }> {
+    const fallback = () => {
+      const det = rankServicesDeterministic();
+      return { order: det.order, mandatoryCount: det.mandatoryCount, futureCount: det.futureCount, enriched: false };
+    };
+
+    if (!this.opts.openAiApiKey || !description.trim()) return fallback();
+
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.opts.openAiApiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.opts.openAiModel,
+          messages: [
+            {
+              role: 'system',
+              content:
+                'You rank social/dev/content services by how well they fit a brand. ' +
+                `Choose ONLY from these service ids: ${allowed.join(', ')}. ` +
+                'Order them best-fit first. Also decide mandatoryCount (the top ~10 most ' +
+                'essential for this brand) and futureCount (mandatory plus nice-to-have, ~15-25). ' +
+                'Reply ONLY with JSON: {"order":["id1","id2",...],"mandatoryCount":N,"futureCount":M}.',
+            },
+            { role: 'user', content: description },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`openai ${res.status}`);
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const content = data.choices?.[0]?.message?.content ?? '{}';
+      const match = content.match(/\{[\s\S]*\}/);
+      if (!match) throw new Error('no JSON');
+      const obj = JSON.parse(match[0]) as { order?: unknown; mandatoryCount?: unknown; futureCount?: unknown };
+
+      const allowedSet = new Set(allowed);
+      const seen = new Set<string>();
+      const order: string[] = [];
+      if (Array.isArray(obj.order)) {
+        for (const x of obj.order) {
+          if (typeof x === 'string' && allowedSet.has(x) && !seen.has(x)) {
+            seen.add(x);
+            order.push(x);
+          }
+        }
+      }
+      // Append any catalog ids the LLM omitted (so the order is complete).
+      for (const id of allowed) if (!seen.has(id)) order.push(id);
+
+      const n = order.length;
+      const mandatoryCount = clampInt(obj.mandatoryCount, 10, 1, n);
+      const futureCount = clampInt(obj.futureCount, 20, mandatoryCount, n);
+      return { order, mandatoryCount, futureCount, enriched: true };
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('⚠️  LLM ranking failed, using deterministic order:', e instanceof Error ? e.message : e);
+      return fallback();
     }
   }
 
@@ -161,6 +239,12 @@ function parseClassifyResponse(content: string): { kind: InputKind; candidates: 
     ? dedupeSanitize(obj.candidates.filter((x): x is string => typeof x === 'string'))
     : [];
   return { kind, candidates };
+}
+
+/** Coerce an unknown to an int within [min, max], with a default. */
+function clampInt(v: unknown, def: number, min: number, max: number): number {
+  const n = typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : def;
+  return Math.max(min, Math.min(max, n));
 }
 
 function dedupeSanitize(handles: string[]): Handle[] {

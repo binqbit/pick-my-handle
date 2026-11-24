@@ -1,26 +1,24 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
-  resolveServices,
-  buildPlan,
   SERVICE_CATALOG,
+  rankServicesDeterministic,
+  servicesForMode,
+  type AgentToUi,
   type AvailabilityState,
   type CoverageMode,
   type PlannedService,
   type ServiceId,
+  type ServiceRanking,
 } from '@pmh/core';
 import { useLaunch } from '../state/LaunchContext.js';
+import { useAgent } from '../agent/useAgent.js';
 
 const MODES: { id: CoverageMode; name: string; emoji: string; desc: string }[] = [
-  { id: 'mandatoryOnly', name: 'Mandatory only', emoji: '🎯', desc: 'Just the services your brand needs right now.' },
-  { id: 'mandatoryPlusFuture', name: 'Mandatory + future', emoji: '🌱', desc: 'The essentials plus a few picked for later.' },
-  { id: 'all', name: 'All supported', emoji: '🛡️', desc: 'Claim the name everywhere to protect the brand.' },
+  { id: 'mandatoryOnly', name: 'Mandatory', emoji: '🎯', desc: 'The top services that fit your brand right now.' },
+  { id: 'mandatoryPlusFuture', name: 'Mandatory + future', emoji: '🌱', desc: 'The essentials plus ones to grow into.' },
+  { id: 'all', name: 'All supported', emoji: '🛡️', desc: 'Claim the name everywhere — priority fit first, then the rest.' },
 ];
-
-const selection = {
-  mandatory: SERVICE_CATALOG.filter((s) => s.tier === 'mandatory').map((s) => s.id),
-  future: SERVICE_CATALOG.filter((s) => s.tier === 'future').map((s) => s.id),
-};
 
 const STATE_LABEL: Record<AvailabilityState, string> = {
   available: 'Available',
@@ -32,37 +30,84 @@ const STATE_LABEL: Record<AvailabilityState, string> = {
 export function PlanPage() {
   const launch = useLaunch();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<CoverageMode>('mandatoryPlusFuture');
-  const [planned, setPlanned] = useState<PlannedService[]>([]);
-  const [confirmed, setConfirmed] = useState(false);
 
-  const displayName = useMemo(
-    () => new Map(SERVICE_CATALOG.map((s) => [s.id, s.displayName])),
-    [],
+  const [description, setDescription] = useState(launch.description);
+  const [ranking, setRanking] = useState<ServiceRanking | null>(null);
+  const [rankEnriched, setRankEnriched] = useState(false);
+  const [isRanking, setRanking_] = useState(false); // in-flight
+  const [mode, setMode] = useState<CoverageMode>('mandatoryOnly');
+  const [disabled, setDisabled] = useState<Set<ServiceId>>(new Set());
+  const [confirmed, setConfirmed] = useState(false);
+  const rankIdRef = useRef('');
+
+  const byId = useMemo(() => new Map(SERVICE_CATALOG.map((s) => [s.id, s])), []);
+  const hasSearch = Boolean(launch.handle);
+
+  const applyRanking = useCallback((r: ServiceRanking, enriched: boolean) => {
+    setRanking(r);
+    setRankEnriched(enriched);
+    setDisabled(new Set());
+    setConfirmed(false);
+  }, []);
+
+  const onEvent = useCallback(
+    (e: AgentToUi) => {
+      if (e.type === 'serviceRanking' && e.requestId === rankIdRef.current) {
+        applyRanking(
+          { order: e.order, mandatoryCount: e.mandatoryCount, futureCount: e.futureCount },
+          e.enriched,
+        );
+        setRanking_(false);
+      }
+    },
+    [applyRanking],
   );
 
-  const hasSearch = launch.handle && Object.keys(launch.results).length > 0;
+  const { status, send } = useAgent(onEvent);
 
-  // Rebuild the planned-service list whenever the mode changes.
+  // Initial ranking on mount: ask the agent if online, else deterministic.
   useEffect(() => {
-    if (!hasSearch) return;
-    const services = resolveServices(mode, selection);
-    const results = Object.values(launch.results);
-    const plan = buildPlan(launch.handle, services, results);
-    setPlanned(plan.services);
-    setConfirmed(false); // changing scope invalidates a prior confirmation
-  }, [mode, hasSearch, launch.handle, launch.results]);
+    if (!hasSearch || ranking) return;
+    rankNow(description);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasSearch]);
+
+  const rankNow = (desc: string) => {
+    launch.setDescription(desc);
+    if (status === 'online') {
+      const requestId = `rank_${Date.now()}`;
+      rankIdRef.current = requestId;
+      setRanking_(true);
+      send({ type: 'rankServices', requestId, description: desc });
+      return;
+    }
+    applyRanking(rankServicesDeterministic(), false);
+  };
+
+  // Build the planned-service list for the current mode + ranking.
+  const planned: PlannedService[] = useMemo(() => {
+    if (!ranking) return [];
+    const ids = servicesForMode(ranking, mode);
+    return ids.map((service) => {
+      const r = launch.results[service];
+      const availability = r?.state ?? 'unverified';
+      const willAttempt =
+        !disabled.has(service) && availability !== 'taken' && availability !== 'invalid';
+      return { service, availability, willAttempt };
+    });
+  }, [ranking, mode, disabled, launch.results]);
 
   const toggle = (service: ServiceId) =>
-    setPlanned((prev) =>
-      prev.map((p) => (p.service === service ? { ...p, willAttempt: !p.willAttempt } : p)),
-    );
+    setDisabled((prev) => {
+      const next = new Set(prev);
+      next.has(service) ? next.delete(service) : next.add(service);
+      return next;
+    });
 
   const attempting = planned.filter((p) => p.willAttempt);
 
   const confirmAndContinue = () => {
-    const plan = { name: launch.handle, services: planned, confirmed: true };
-    launch.setPlan(plan);
+    launch.setPlan({ name: launch.handle, services: planned, confirmed: true });
     navigate('/launch');
   };
 
@@ -71,7 +116,7 @@ export function PlanPage() {
       <div className="pmh-soon">
         <span className="emoji">📜</span>
         <h2>No search yet</h2>
-        <p>Run an availability search first, then come back to build and confirm your launch plan.</p>
+        <p>Run a search first, then come back to build and confirm your launch plan.</p>
         <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/')}>
           ← Go to search
         </button>
@@ -79,34 +124,64 @@ export function PlanPage() {
     );
   }
 
+  const modeCount = (m: CoverageMode) => (ranking ? servicesForMode(ranking, m).length : 0);
+
   return (
     <div>
       <h1 className="pmh-page-title">Plan your launch 📜</h1>
       <p className="pmh-page-sub">
-        Choose how wide to cast the net for <strong>{launch.handle}</strong>, review the
-        exact list, then confirm. <strong>Nothing runs until you confirm.</strong>
+        Describe your brand so we can prioritize the services that fit it best, pick a
+        coverage mode, review the list, then confirm. <strong>Nothing runs until you confirm.</strong>
       </p>
 
+      {/* Brand description — prefilled from search if it was a description. */}
+      <div className="pmh-brief">
+        <label className="pmh-brief-label">🏷️ Brand description</label>
+        <div className="pmh-brief-row">
+          <textarea
+            className="pmh-input pmh-brief-text"
+            rows={2}
+            placeholder="e.g. a cozy coffee roastery with a gothic aesthetic…"
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <button
+            className="pmh-btn"
+            onClick={() => rankNow(description.trim())}
+            disabled={isRanking}
+          >
+            {isRanking ? '✨ Ranking…' : 'OK'}
+          </button>
+        </div>
+        <p className="pmh-page-sub" style={{ margin: '0.5rem 0 0', fontSize: '0.8rem' }}>
+          {rankEnriched
+            ? '✨ Services ranked for your brand by the agent.'
+            : status === 'online'
+              ? 'Press OK to rank services for your brand.'
+              : 'Agent offline — ranked by general popularity.'}
+        </p>
+      </div>
+
       <div className="pmh-modes">
-        {MODES.map((m) => {
-          const count = resolveServices(m.id, selection).length;
-          return (
-            <button
-              key={m.id}
-              className={`pmh-mode ${mode === m.id ? 'active' : ''}`}
-              onClick={() => setMode(m.id)}
-            >
-              <div className="m-top">
-                <span className="m-name">{m.emoji} {m.name}</span>
-                <span className="m-radio" />
-              </div>
-              <div className="m-desc">{m.desc}</div>
-              <div style={{ marginTop: '0.5rem' }}>
-                <span className="m-count">{count} services</span>
-              </div>
-            </button>
-          );
-        })}
+        {MODES.map((m) => (
+          <button
+            key={m.id}
+            className={`pmh-mode ${mode === m.id ? 'active' : ''}`}
+            onClick={() => {
+              setMode(m.id);
+              setConfirmed(false);
+            }}
+          >
+            <div className="m-top">
+              <span className="m-name">{m.emoji} {m.name}</span>
+              <span className="m-radio" />
+            </div>
+            <div className="m-desc">{m.desc}</div>
+            <div style={{ marginTop: '0.5rem' }}>
+              <span className="m-count">{modeCount(m.id)} services</span>
+            </div>
+          </button>
+        ))}
       </div>
 
       <h3 className="pmh-group-title">
@@ -117,12 +192,12 @@ export function PlanPage() {
           const skippable = p.availability === 'taken' || p.availability === 'invalid';
           return (
             <div key={p.service} className={`pmh-plan-row ${p.willAttempt ? '' : 'skip'}`}>
-              <span className="p-name">{displayName.get(p.service) ?? p.service}</span>
+              <span className="p-name">{byId.get(p.service)?.displayName ?? p.service}</span>
               <span className={`p-state ${p.availability}`}>{STATE_LABEL[p.availability]}</span>
               <span className="p-spacer" />
               {skippable && !p.willAttempt && (
                 <span className="p-note">
-                  {p.availability === 'taken' ? 'already taken' : 'invalid name'} — skipped by default
+                  {p.availability === 'taken' ? 'already taken' : 'invalid'} — skipped
                 </span>
               )}
               <button
@@ -138,11 +213,7 @@ export function PlanPage() {
 
       <div className={`pmh-gate ${confirmed ? 'confirmed' : ''}`}>
         <label className="pmh-checkbox">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            onChange={(e) => setConfirmed(e.target.checked)}
-          />
+          <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
           <span className="box">{confirmed ? '✓' : ''}</span>
           I've reviewed the plan
         </label>

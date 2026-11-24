@@ -11,19 +11,22 @@ import type { AvailabilityResult, LaunchPlan } from '@pmh/core';
  */
 interface LaunchState {
   handle: string;
+  /** The brand description, if the search was a description (for the Plan step). */
+  description: string;
   results: Record<string, AvailabilityResult>;
   plan: LaunchPlan | null;
 }
 
 interface LaunchContextValue extends LaunchState {
   setHandle: (h: string) => void;
+  setDescription: (d: string) => void;
   setResults: (r: Record<string, AvailabilityResult>) => void;
   setPlan: (p: LaunchPlan | null) => void;
   reset: () => void;
 }
 
 const STORAGE_KEY = 'pmh.launch.v1';
-const EMPTY: LaunchState = { handle: '', results: {}, plan: null };
+const EMPTY: LaunchState = { handle: '', description: '', results: {}, plan: null };
 
 const LaunchContext = createContext<LaunchContextValue | null>(null);
 
@@ -34,6 +37,7 @@ function load(): LaunchState {
     const parsed = JSON.parse(raw) as Partial<LaunchState>;
     return {
       handle: parsed.handle ?? '',
+      description: parsed.description ?? '',
       results: parsed.results ?? {},
       plan: parsed.plan ?? null,
     };
@@ -58,6 +62,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
     () => ({
       ...state,
       setHandle: (handle) => setState((s) => ({ ...s, handle })),
+      setDescription: (description) => setState((s) => ({ ...s, description })),
       setResults: (results) => setState((s) => ({ ...s, results })),
       setPlan: (plan) => setState((s) => ({ ...s, plan })),
       reset: () => setState(EMPTY),

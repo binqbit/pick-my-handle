@@ -132,6 +132,7 @@ export function SearchPage() {
     const trimmedRaw = raw.trim();
     setLastQuery(trimmedRaw);
     setName(trimmedRaw);
+    launch.setDescription(trimmedRaw); // remember the brand description for Plan
     if (status === 'online') {
       const requestId = `sug_${Date.now()}`;
       suggestIdRef.current = requestId;

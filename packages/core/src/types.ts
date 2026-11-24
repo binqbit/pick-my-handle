@@ -57,6 +57,11 @@ export interface ServiceDescriptor {
   checkMethod?: CheckMethod;
   /** Declarative probe used when checkMethod is public-http/public-api. */
   checkProbe?: CheckProbe;
+  /**
+   * General popularity/importance 1–100 (higher = more important). Used to
+   * order services deterministically when no brand-specific ranking applies.
+   */
+  popularity?: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -233,7 +238,9 @@ export type UiToAgent =
   /** Request an availability check for `name`; optional service id subset. */
   | { type: "checkAvailability"; requestId: string; name: Handle; serviceIds?: ServiceId[] }
   /** Request handle suggestions from raw input (username / brand name / description). */
-  | { type: "suggestHandles"; requestId: string; input: string };
+  | { type: "suggestHandles"; requestId: string; input: string }
+  /** Rank services for a brand description (ordered + mandatory/future counts). */
+  | { type: "rankServices"; requestId: string; description: string };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -260,6 +267,16 @@ export type AgentToUi =
       kind: "username" | "brandName" | "description";
       candidates: Handle[];
       /** True when an LLM enriched the list; false for the deterministic fallback. */
+      enriched: boolean;
+    }
+  /** Brand-aware service ranking in response to a rankServices request. */
+  | {
+      type: "serviceRanking";
+      requestId: string;
+      order: ServiceId[];
+      mandatoryCount: number;
+      futureCount: number;
+      /** True when an LLM produced the ranking; false for the deterministic fallback. */
       enriched: boolean;
     };
 
