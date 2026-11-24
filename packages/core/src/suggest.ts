@@ -141,11 +141,15 @@ export function generateCandidates(input: Classification, raw: string): Handle[]
   const concat = base.join("");
   const dash = base.join("-");
   const underscore = base.join("_");
+
+  // Brand name: ONLY the composition variants, in order — no added words.
+  if (input.kind === "brandName") {
+    return uniq([concat, dash, underscore]).filter(Boolean);
+  }
+
+  // Description: compositions plus a few brandable fallbacks for variety.
   const initials = base.map((t) => t[0] ?? "").join("");
   const firstPlusRest = base[0] + base.slice(1).map((t) => t[0] ?? "").join("");
-
-  // Primary combos in the exact requested order: concat, dash, underscore.
-  // Then a few affix/short fallbacks.
   return uniq([
     concat,
     dash,

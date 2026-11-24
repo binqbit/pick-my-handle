@@ -35,11 +35,10 @@ describe("generateCandidates", () => {
     expect(out.length).toBeGreaterThan(1);
   });
 
-  it("brand name => combos in order concat, dash, underscore", () => {
+  it("brand name => ONLY concat, dash, underscore (no added words)", () => {
     const c = classifyInput("Night Jar");
     const out = generateCandidates(c, "Night Jar");
-    // The first three, in the exact requested order.
-    expect(out.slice(0, 3)).toEqual(["nightjar", "night-jar", "night_jar"]);
+    expect(out).toEqual(["nightjar", "night-jar", "night_jar"]);
   });
 
   it("description => drops stopwords and builds from salient tokens", () => {
