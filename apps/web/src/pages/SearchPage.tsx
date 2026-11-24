@@ -68,10 +68,16 @@ export function SearchPage() {
         setRunning(false);
       }
       if (e.type === 'handleSuggestions' && e.requestId === suggestIdRef.current) {
-        setSuggestions(e.candidates);
+        setSuggesting(false);
         setSuggestKind(e.kind);
         setSuggestEnriched(e.enriched);
-        setSuggesting(false);
+        // The agent decided this is a concrete handle -> check it directly.
+        if (e.kind === 'username' && e.candidates[0]) {
+          setSuggestions([]);
+          void checkHandle(e.candidates[0]);
+        } else {
+          setSuggestions(e.candidates);
+        }
       }
     },
     [launch],
@@ -127,8 +133,14 @@ export function SearchPage() {
   };
 
   /**
-   * Smart primary action. A single-word input is a concrete username -> check
-   * directly. A brand name or description -> propose handle candidates first.
+   * Smart primary action.
+   *
+   * ONLINE: the agent (LLM) is the authoritative classifier — we always ask it
+   * to classify + suggest. The response's `kind` drives what happens next
+   * (handled in onEvent): a "username" intent auto-checks the handle; a
+   * brand name / description shows candidate chips.
+   *
+   * OFFLINE: fall back to the deterministic heuristic locally.
    */
   const onSearch = () => {
     const trimmed = name.trim();
@@ -136,12 +148,14 @@ export function SearchPage() {
     setSuggestions([]);
     setSuggestKind(null);
     setSuggested(true);
-    const cls = classifyInput(trimmed);
-    if (cls.kind === 'username') {
-      void checkHandle(trimmed);
-    } else {
+
+    if (status === 'online') {
       getSuggestions(trimmed);
+      return;
     }
+    const cls = classifyInput(trimmed);
+    if (cls.kind === 'username') void checkHandle(trimmed);
+    else getSuggestions(trimmed);
   };
 
   const all = Object.values(results);

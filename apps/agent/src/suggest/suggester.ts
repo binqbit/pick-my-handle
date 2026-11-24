@@ -3,6 +3,7 @@ import { classifyInput, generateCandidates, type Handle, type InputKind } from '
 export interface SuggestResult {
   kind: InputKind;
   candidates: Handle[];
+  /** True when the LLM classified the intent and proposed handles. */
   enriched: boolean;
 }
 
@@ -14,15 +15,17 @@ export interface SuggesterOptions {
 /**
  * Suggests handle candidates from raw input.
  *
- * Always starts from the deterministic core classifier + generator (works with
- * no network/key). When an OpenAI key is present, it asks the model for extra
- * brand-y, available-sounding handles and merges them in — never replacing the
- * deterministic base, so suggestions are reliable even if the LLM fails.
+ * When an OpenAI key is present, the LLM is the AUTHORITATIVE classifier: it
+ * decides the intent (username / brandName / description) from the query's
+ * meaning — not word count — and proposes handles in the same call. The
+ * deterministic core classifier/generator is only the OFFLINE fallback (and a
+ * safety net if the LLM call fails), so suggestions always work.
  */
 export class Suggester {
   constructor(private readonly opts: SuggesterOptions) {}
 
   async suggest(input: string): Promise<SuggestResult> {
+    // Deterministic baseline — offline fallback and safety net.
     const cls = classifyInput(input);
     const base = generateCandidates(cls, input);
 
@@ -31,19 +34,34 @@ export class Suggester {
     }
 
     try {
-      const extra = await this.llmSuggest(input, cls.kind);
-      const merged = dedupeSanitize([...base, ...extra]);
-      return { kind: cls.kind, candidates: merged, enriched: extra.length > 0 };
+      const llm = await this.llmClassifyAndSuggest(input);
+      // Use the LLM's intent; merge its handles over deterministic variants for
+      // that intent so we always have a few options even if the LLM is terse.
+      const forKind = generateCandidates({ ...cls, kind: llm.kind }, input);
+      const merged = dedupeSanitize([...llm.candidates, ...forKind]);
+      return {
+        kind: llm.kind,
+        candidates: merged.length > 0 ? merged : base,
+        enriched: llm.candidates.length > 0,
+      };
     } catch (e) {
       // LLM failure must never break suggestions — fall back to deterministic.
       // eslint-disable-next-line no-console
-      console.warn('⚠️  LLM suggestion failed, using deterministic candidates:', e instanceof Error ? e.message : e);
+      console.warn(
+        '⚠️  LLM classify/suggest failed, using deterministic fallback:',
+        e instanceof Error ? e.message : e,
+      );
       return { kind: cls.kind, candidates: base, enriched: false };
     }
   }
 
-  private async llmSuggest(input: string, kind: InputKind): Promise<Handle[]> {
-    const prompt = buildPrompt(input, kind);
+  /**
+   * One LLM call that BOTH classifies the intent and proposes handles. This is
+   * the authoritative classifier when a key is present.
+   */
+  private async llmClassifyAndSuggest(
+    input: string,
+  ): Promise<{ kind: InputKind; candidates: Handle[] }> {
     const res = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
@@ -56,44 +74,42 @@ export class Suggester {
           {
             role: 'system',
             content:
-              'You suggest short, brandable social/dev handles. Reply ONLY with a JSON array of lowercase handle strings (letters, digits, underscore or dash; no spaces). 6 items max.',
+              'You classify a brand/handle search query and propose social & dev handles. ' +
+              'Decide the intent:\n' +
+              '- "username": a specific handle the user already wants to claim.\n' +
+              '- "brandName": a ready brand name to turn into handle variants.\n' +
+              '- "description": a description of a brand, or a request to invent brand names.\n' +
+              'Then propose up to 8 short, brandable, ASCII handles (letters, digits, _ or -; ' +
+              'no spaces; romanize non-Latin input). ' +
+              'Reply ONLY with JSON: {"kind":"username|brandName|description","candidates":["h1","h2"]}.',
           },
-          { role: 'user', content: prompt },
+          { role: 'user', content: input },
         ],
-        temperature: 0.7,
+        // Note: some models only accept the default temperature, so we don't set it.
       }),
     });
-    if (!res.ok) throw new Error(`openai ${res.status}`);
-    const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const content = data.choices?.[0]?.message?.content ?? '[]';
-    return parseHandleArray(content);
+    if (!res.ok) {
+      const body = await res.text().catch(() => '');
+      throw new Error(`openai ${res.status}${body ? `: ${body.slice(0, 200)}` : ''}`);
+    }
+    const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+    const content = data.choices?.[0]?.message?.content ?? '{}';
+    return parseClassifyResponse(content);
   }
 }
 
-function buildPrompt(input: string, kind: InputKind): string {
-  switch (kind) {
-    case 'username':
-      return `The user wants the handle "${input}". Suggest a few close alternatives in case it's taken.`;
-    case 'brandName':
-      return `Brand name: "${input}". Suggest handles (concatenated, underscore, dash, or short variants).`;
-    case 'description':
-      return `Brand description: "${input}". Suggest short, catchy handles that capture it.`;
-  }
-}
+const VALID_KINDS: InputKind[] = ['username', 'brandName', 'description'];
 
-/** Extract a JSON array of handles from an LLM response, tolerating code fences. */
-function parseHandleArray(content: string): Handle[] {
-  const match = content.match(/\[[\s\S]*\]/);
-  if (!match) return [];
-  try {
-    const arr = JSON.parse(match[0]) as unknown;
-    if (!Array.isArray(arr)) return [];
-    return dedupeSanitize(arr.filter((x): x is string => typeof x === 'string'));
-  } catch {
-    return [];
-  }
+/** Parse the LLM's {kind, candidates} JSON, tolerating code fences / extra text. */
+function parseClassifyResponse(content: string): { kind: InputKind; candidates: Handle[] } {
+  const match = content.match(/\{[\s\S]*\}/);
+  if (!match) throw new Error('no JSON object in LLM response');
+  const obj = JSON.parse(match[0]) as { kind?: unknown; candidates?: unknown };
+  const kind = VALID_KINDS.includes(obj.kind as InputKind) ? (obj.kind as InputKind) : 'brandName';
+  const candidates = Array.isArray(obj.candidates)
+    ? dedupeSanitize(obj.candidates.filter((x): x is string => typeof x === 'string'))
+    : [];
+  return { kind, candidates };
 }
 
 function dedupeSanitize(handles: string[]): Handle[] {
