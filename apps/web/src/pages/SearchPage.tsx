@@ -49,6 +49,7 @@ export function SearchPage() {
   const [suggestKind, setSuggestKind] = useState<InputKind | null>(null);
   const [suggestEnriched, setSuggestEnriched] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
+  const [suggested, setSuggested] = useState(false);
   const requestIdRef = useRef<string>('');
   const suggestIdRef = useRef<string>('');
 
@@ -119,7 +120,7 @@ export function SearchPage() {
       send({ type: 'suggestHandles', requestId, input: raw });
       return;
     }
-    // Offline: deterministic candidates from core.
+    // Offline: deterministic candidates from core (ASCII only).
     setSuggestions(generateCandidates(cls, raw));
     setSuggestKind(cls.kind);
     setSuggestEnriched(false);
@@ -134,6 +135,7 @@ export function SearchPage() {
     if (!trimmed) return;
     setSuggestions([]);
     setSuggestKind(null);
+    setSuggested(true);
     const cls = classifyInput(trimmed);
     if (cls.kind === 'username') {
       void checkHandle(trimmed);
@@ -206,6 +208,19 @@ export function SearchPage() {
         <p className="pmh-page-sub" style={{ marginTop: '-0.75rem' }}>
           {interpretation}
         </p>
+      )}
+
+      {suggested && !suggesting && suggestKind && suggestKind !== 'username' && suggestions.length === 0 && (
+        <div className="pmh-suggest">
+          <div className="pmh-suggest-head">
+            <span>✨ Couldn't build handle suggestions</span>
+          </div>
+          <p className="pmh-page-sub" style={{ margin: 0 }}>
+            {status === 'online'
+              ? 'No candidates came back. Try rephrasing, or type a specific handle.'
+              : 'For a non-Latin brand, start the agent so it can romanize your description into handles — or type a specific Latin handle to check directly.'}
+          </p>
+        </div>
       )}
 
       {suggestions.length > 0 && (

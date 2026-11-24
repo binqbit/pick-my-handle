@@ -16,9 +16,19 @@ export interface Classification {
   normalized?: string;
 }
 
-/** Split raw input into word tokens (alphanumeric groups). */
+/**
+ * Split raw input into word tokens. Unicode-aware: matches letters of ANY
+ * script (Cyrillic, etc.) and digits — not just Latin — so a non-Latin brand
+ * name/description is tokenized rather than collapsing to zero tokens.
+ */
 function tokenize(raw: string): string[] {
-  return (raw.toLowerCase().match(/[a-z0-9]+/gi) ?? []).map((t) => t.toLowerCase());
+  return (raw.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).map((t) => t.toLowerCase());
+}
+
+/** Count whitespace-separated words in the raw input. */
+function wordCount(raw: string): number {
+  const parts = raw.trim().split(/\s+/).filter(Boolean);
+  return parts.length;
 }
 
 /**
@@ -35,20 +45,24 @@ export function classifyInput(raw: string): Classification {
   const trimmed = raw.trim();
   const tokens = tokenize(trimmed);
 
-  // A single "word" with no whitespace is a concrete handle. Dashes and
+  if (trimmed.length === 0) {
+    return { kind: "username", tokens, normalized: "" };
+  }
+
+  // Decide by the number of whitespace-separated WORDS (script-agnostic), so a
+  // brand name / description in any language is routed correctly.
+  const words = wordCount(trimmed);
+
+  // A single word with no whitespace is a concrete handle. Dashes and
   // underscores are allowed separators within a handle (e.g. "night_jar").
-  const hasSpace = /\s/.test(trimmed);
-  if (!hasSpace && trimmed.length > 0) {
+  if (words <= 1) {
     return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
   }
-  if (tokens.length >= 2 && tokens.length <= 3) {
+  // 2–3 words read as a brand name; 4+ words as a description.
+  if (words <= 3) {
     return { kind: "brandName", tokens };
   }
-  if (tokens.length >= 4) {
-    return { kind: "description", tokens };
-  }
-  // Fallback (e.g. empty or punctuation-only): treat as username.
-  return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
+  return { kind: "description", tokens };
 }
 
 /** Common, short, low-signal words dropped when deriving a handle from a description. */
@@ -81,15 +95,34 @@ function uniq(xs: string[]): string[] {
  *
  * @postcondition returns a non-empty, de-duplicated list of lowercase handles.
  */
+/** Keep only ASCII letters/digits — social handles can't use other scripts. */
+function asciiOnly(token: string): string {
+  return token.replace(/[^a-z0-9]/gi, "").toLowerCase();
+}
+
 export function generateCandidates(input: Classification, raw: string): Handle[] {
-  const base =
+  const salient =
     input.kind === "description"
       ? input.tokens.filter((t) => !STOPWORDS.has(t)).slice(0, 3)
       : input.tokens;
 
+  // Deterministic generation can only build ASCII handles. Non-Latin tokens are
+  // dropped here; the LLM suggester (when available) romanizes them instead.
+  const base = salient.map(asciiOnly).filter(Boolean);
+
+  // Nothing usable deterministically (e.g. a non-Latin brand) -> no local
+  // candidates; the UI should rely on agent/LLM suggestions.
+  if (base.length === 0 && input.kind !== "username") {
+    return [];
+  }
+
   if (input.kind === "username") {
-    // Preserve the user's exact handle (with any - or _), plus safe fallbacks.
-    const one = (input.normalized ?? raw.trim().toLowerCase()).replace(/\s+/g, "");
+    // Preserve the user's exact handle (keeping - and _), plus safe fallbacks.
+    // A username may legitimately contain - or _, so sanitize but keep those.
+    const one = (input.normalized ?? raw.trim().toLowerCase())
+      .replace(/\s+/g, "")
+      .replace(/[^a-z0-9_-]/gi, "");
+    if (!one) return []; // non-ASCII single word -> no deterministic handle
     const concat = base.join("");
     return uniq([one, concat, `${concat}app`, `get${concat}`, `${concat}hq`, `the${concat}`]).filter(Boolean);
   }

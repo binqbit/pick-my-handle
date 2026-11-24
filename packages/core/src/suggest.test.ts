@@ -16,6 +16,15 @@ describe("classifyInput", () => {
   it("four or more words is a description", () => {
     expect(classifyInput("a cozy app for night owls").kind).toBe("description");
   });
+
+  it("classifies by WORD count, not Latin tokens (non-Latin works)", () => {
+    // Cyrillic: a 5-word description must be a description, not a username.
+    expect(classifyInput("мій застосунок для нічних сов").kind).toBe("description");
+    // 2-word Cyrillic brand name.
+    expect(classifyInput("Нічна Сова").kind).toBe("brandName");
+    // single Cyrillic word.
+    expect(classifyInput("сова").kind).toBe("username");
+  });
 });
 
 describe("generateCandidates", () => {
