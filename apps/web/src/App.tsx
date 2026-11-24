@@ -4,6 +4,7 @@ import { Atmosphere } from './components/Atmosphere.js';
 import { Stepper } from './components/Stepper.js';
 import { SearchPage } from './pages/SearchPage.js';
 import { PlanPage } from './pages/PlanPage.js';
+import { PreparationPage } from './pages/PreparationPage.js';
 import { LaunchPage } from './pages/LaunchPage.js';
 import { BrandPage } from './pages/BrandPage.js';
 import { RegistryPage } from './pages/RegistryPage.js';
@@ -12,6 +13,7 @@ import { SecurityPage } from './pages/SecurityPage.js';
 const NAV = [
   { to: '/', label: 'Search', end: true },
   { to: '/plan', label: 'Plan' },
+  { to: '/prepare', label: 'Prepare' },
   { to: '/launch', label: 'Register' },
   { to: '/brand', label: 'Brand' },
   { to: '/security', label: 'Security' },
@@ -51,6 +53,7 @@ export function App() {
           <Routes>
             <Route path="/" element={<SearchPage />} />
             <Route path="/plan" element={<PlanPage />} />
+            <Route path="/prepare" element={<PreparationPage />} />
             <Route path="/launch" element={<LaunchPage />} />
             <Route path="/brand" element={<BrandPage />} />
             <Route path="/security" element={<SecurityPage />} />

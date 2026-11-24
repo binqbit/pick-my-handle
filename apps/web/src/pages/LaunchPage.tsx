@@ -108,6 +108,22 @@ export function LaunchPage() {
     );
   }
 
+  if (!launch.preparation) {
+    return (
+      <div className="pmh-soon">
+        <span className="emoji">🧪</span>
+        <h2>Preparation needed</h2>
+        <p>
+          Before registering, set up the foundations — your brand profile, the primary email,
+          and (if claiming domains) the registrar.
+        </p>
+        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/prepare')}>
+          → Go to preparation
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div>
       <h1 className="pmh-page-title">Register 🪄</h1>

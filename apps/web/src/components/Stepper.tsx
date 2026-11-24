@@ -12,6 +12,7 @@ interface Stage {
 export const STAGES: Stage[] = [
   { to: '/', label: 'Search', icon: '🔍', end: true },
   { to: '/plan', label: 'Plan', icon: '📜' },
+  { to: '/prepare', label: 'Prepare', icon: '🧪' },
   { to: '/launch', label: 'Register', icon: '🪄' },
   { to: '/brand', label: 'Brand', icon: '🎨' },
   { to: '/security', label: 'Security', icon: '🛡️' },

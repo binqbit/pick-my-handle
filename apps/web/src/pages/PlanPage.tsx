@@ -108,7 +108,7 @@ export function PlanPage() {
 
   const confirmAndContinue = () => {
     launch.setPlan({ name: launch.handle, services: planned, confirmed: true });
-    navigate('/launch');
+    navigate('/prepare');
   };
 
   if (!hasSearch) {

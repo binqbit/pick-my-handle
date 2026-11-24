@@ -610,6 +610,36 @@ code {
 }
 .pmh-brief-note { color: var(--pmh-muted); font-size: 0.82rem; }
 
+/* ── Preparation ───────────────────────────────────────────────────────── */
+.pmh-prep-card {
+  padding: 1.1rem 1.2rem; margin-bottom: 1.1rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--pmh-bg-card), var(--pmh-bg-card-hi));
+  border: 1px solid var(--pmh-border);
+  box-shadow: var(--shadow);
+}
+.pmh-prep-title { font-weight: 800; font-size: 1.05rem; margin-bottom: 0.4rem; }
+.pmh-prep-hint { color: var(--pmh-muted); font-size: 0.84rem; line-height: 1.5; margin: 0 0 0.9rem; }
+.pmh-prep-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.8rem 1rem;
+}
+.pmh-field { display: flex; flex-direction: column; gap: 0.35rem; }
+.pmh-field > span { font-size: 0.82rem; font-weight: 700; color: var(--pmh-muted); }
+.pmh-field > span em { font-weight: 500; font-style: normal; color: var(--pmh-faint); }
+.pmh-field .req { color: var(--pmh-pumpkin); }
+.pmh-field-wide { grid-column: 1 / -1; }
+.pmh-errors {
+  list-style: none; margin: 0 0 1rem; padding: 0.8rem 1rem;
+  border-radius: var(--radius); border: 1px solid var(--state-taken);
+  background: rgba(255,93,108,0.08); color: var(--state-taken); font-size: 0.86rem;
+}
+.pmh-errors li { margin: 0.1rem 0; }
+.pmh-prep-actions { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+
+@media (max-width: 560px) {
+  .pmh-prep-grid { grid-template-columns: 1fr; }
+}
+
 /* ── Plan / coverage ───────────────────────────────────────────────────── */
 .pmh-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.9rem; margin-bottom: 1.5rem; }
 .pmh-mode {

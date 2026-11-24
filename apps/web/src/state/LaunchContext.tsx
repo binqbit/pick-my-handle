@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { AvailabilityResult, LaunchPlan } from '@pmh/core';
+import type { AvailabilityResult, LaunchPlan, PreparationConfig } from '@pmh/core';
 
 /**
  * Shared launch state across stages (Search -> Plan -> Register).
@@ -15,6 +15,8 @@ interface LaunchState {
   description: string;
   results: Record<string, AvailabilityResult>;
   plan: LaunchPlan | null;
+  /** Preparation choices (profile, email, registrar) for the Register step. */
+  preparation: PreparationConfig | null;
 }
 
 interface LaunchContextValue extends LaunchState {
@@ -22,11 +24,18 @@ interface LaunchContextValue extends LaunchState {
   setDescription: (d: string) => void;
   setResults: (r: Record<string, AvailabilityResult>) => void;
   setPlan: (p: LaunchPlan | null) => void;
+  setPreparation: (p: PreparationConfig | null) => void;
   reset: () => void;
 }
 
 const STORAGE_KEY = 'pmh.launch.v1';
-const EMPTY: LaunchState = { handle: '', description: '', results: {}, plan: null };
+const EMPTY: LaunchState = {
+  handle: '',
+  description: '',
+  results: {},
+  plan: null,
+  preparation: null,
+};
 
 const LaunchContext = createContext<LaunchContextValue | null>(null);
 
@@ -40,6 +49,7 @@ function load(): LaunchState {
       description: parsed.description ?? '',
       results: parsed.results ?? {},
       plan: parsed.plan ?? null,
+      preparation: parsed.preparation ?? null,
     };
   } catch {
     return EMPTY;
@@ -65,6 +75,7 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       setDescription: (description) => setState((s) => ({ ...s, description })),
       setResults: (results) => setState((s) => ({ ...s, results })),
       setPlan: (plan) => setState((s) => ({ ...s, plan })),
+      setPreparation: (preparation) => setState((s) => ({ ...s, preparation })),
       reset: () => setState(EMPTY),
     }),
     [state],

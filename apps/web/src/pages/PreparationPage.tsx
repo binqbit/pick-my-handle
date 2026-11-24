@@ -1,0 +1,210 @@
+import { useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  EMAIL_PROVIDERS,
+  REGISTRARS,
+  validateProfile,
+  type BrandProfile,
+  type EmailProviderId,
+  type PreparationConfig,
+  type RegistrarId,
+} from '@pmh/core';
+import { useLaunch } from '../state/LaunchContext.js';
+
+/**
+ * Preparation — the step BEFORE registration. Collects the non-secret brand
+ * profile the agent fills on signup forms, the primary email provider (where
+ * every account registers), and — if the plan includes domains — the registrar.
+ * These foundations are set up first in the pipeline.
+ */
+export function PreparationPage() {
+  const launch = useLaunch();
+  const navigate = useNavigate();
+
+  const existing = launch.preparation;
+  const [profile, setProfile] = useState<BrandProfile>(
+    existing?.profile ?? {
+      brandName: launch.handle || '',
+      birthDate: '',
+    },
+  );
+  const [email, setEmail] = useState<EmailProviderId>(existing?.email ?? 'gmail');
+  const [existingEmail, setExistingEmail] = useState(existing?.existingEmail ?? '');
+  const [registrar, setRegistrar] = useState<RegistrarId>(existing?.registrar ?? 'namecheap');
+  const [touched, setTouched] = useState(false);
+
+  const hasDomains = useMemo(
+    () => (launch.plan?.services ?? []).some((s) => s.service.startsWith('domain:') && s.willAttempt),
+    [launch.plan],
+  );
+
+  const hasPlan = Boolean(launch.plan?.confirmed);
+  const errors = validateProfile(profile);
+  const emailError = email === 'custom' && !existingEmail.trim() ? ['Enter your existing email.'] : [];
+  const allErrors = [...errors, ...emailError];
+
+  const set = <K extends keyof BrandProfile>(k: K, v: BrandProfile[K]) =>
+    setProfile((p) => ({ ...p, [k]: v }));
+
+  const save = () => {
+    setTouched(true);
+    if (allErrors.length > 0) return;
+    const prep: PreparationConfig = {
+      email,
+      profile,
+      ...(email === 'custom' ? { existingEmail: existingEmail.trim() } : {}),
+      ...(hasDomains ? { registrar } : {}),
+    };
+    launch.setPreparation(prep);
+    navigate('/launch');
+  };
+
+  if (!hasPlan) {
+    return (
+      <div className="pmh-soon">
+        <span className="emoji">🧪</span>
+        <h2>Confirm a plan first</h2>
+        <p>Preparation sets up the foundations for your confirmed plan. Build and confirm a plan, then come back.</p>
+        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/plan')}>
+          → Go to plan
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <h1 className="pmh-page-title">Preparation 🧪</h1>
+      <p className="pmh-page-sub">
+        Set up the foundations the agent needs before it registers anything — your
+        non-secret profile, the mailbox everything registers to, and (if you're claiming
+        domains) the registrar. <strong>No passwords or codes are stored here.</strong>
+      </p>
+
+      {/* Brand profile */}
+      <div className="pmh-prep-card">
+        <div className="pmh-prep-title">🏷️ Brand profile</div>
+        <p className="pmh-prep-hint">
+          <strong>Brand name</strong> is your single-name identity used on most platforms. On
+          sites that force a first/last split, the agent uses your first name (or falls back to
+          the brand name). Either a brand name or a first name is required.
+        </p>
+        <div className="pmh-prep-grid">
+          <label className="pmh-field">
+            <span>Brand name</span>
+            <input
+              className="pmh-input"
+              value={profile.brandName ?? ''}
+              placeholder="e.g. Nightjar"
+              onChange={(e) => set('brandName', e.target.value)}
+            />
+          </label>
+          <label className="pmh-field">
+            <span>First name <em>(optional)</em></span>
+            <input
+              className="pmh-input"
+              value={profile.firstName ?? ''}
+              placeholder="e.g. Alex"
+              onChange={(e) => set('firstName', e.target.value)}
+            />
+          </label>
+          <label className="pmh-field">
+            <span>Last name <em>(optional)</em></span>
+            <input
+              className="pmh-input"
+              value={profile.lastName ?? ''}
+              placeholder="e.g. Nightingale"
+              onChange={(e) => set('lastName', e.target.value)}
+            />
+          </label>
+          <label className="pmh-field">
+            <span>Birth date <strong className="req">*</strong></span>
+            <input
+              className="pmh-input"
+              type="date"
+              value={profile.birthDate}
+              onChange={(e) => set('birthDate', e.target.value)}
+            />
+          </label>
+          <label className="pmh-field pmh-field-wide">
+            <span>Short description <em>(optional)</em></span>
+            <input
+              className="pmh-input"
+              value={profile.shortDescription ?? ''}
+              placeholder="One line for profile bios"
+              onChange={(e) => set('shortDescription', e.target.value)}
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Primary email */}
+      <div className="pmh-prep-card">
+        <div className="pmh-prep-title">📬 Primary email</div>
+        <p className="pmh-prep-hint">
+          The mailbox every account registers to. The agent can later read verification codes
+          from this session — you enter the password yourself in the visible browser.
+        </p>
+        <div className="pmh-chips">
+          {EMAIL_PROVIDERS.map((p) => (
+            <button
+              key={p.id}
+              className={`pmh-chip ${email === p.id ? 'active' : ''}`}
+              onClick={() => setEmail(p.id)}
+            >
+              {p.displayName}
+            </button>
+          ))}
+        </div>
+        {email === 'custom' && (
+          <input
+            className="pmh-input"
+            style={{ marginTop: '0.5rem' }}
+            placeholder="your-brand@example.com"
+            value={existingEmail}
+            onChange={(e) => setExistingEmail(e.target.value)}
+          />
+        )}
+      </div>
+
+      {/* Registrar (only if domains in the plan) */}
+      {hasDomains && (
+        <div className="pmh-prep-card">
+          <div className="pmh-prep-title">🌐 Domain registrar</div>
+          <p className="pmh-prep-hint">
+            Your plan includes domains. Pick where to authorize domain registration — you log
+            in yourself in the visible browser.
+          </p>
+          <div className="pmh-chips">
+            {REGISTRARS.map((r) => (
+              <button
+                key={r.id}
+                className={`pmh-chip ${registrar === r.id ? 'active' : ''}`}
+                onClick={() => setRegistrar(r.id)}
+              >
+                {r.displayName}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {touched && allErrors.length > 0 && (
+        <ul className="pmh-errors">
+          {allErrors.map((e) => (
+            <li key={e}>⚠️ {e}</li>
+          ))}
+        </ul>
+      )}
+
+      <div className="pmh-prep-actions">
+        <button className="pmh-btn ghost" onClick={() => navigate('/plan')}>
+          ← Back to plan
+        </button>
+        <button className="pmh-btn candy" onClick={save}>
+          Continue to registration →
+        </button>
+      </div>
+    </div>
+  );
+}
