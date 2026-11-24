@@ -127,12 +127,11 @@ export function SearchPage() {
     setRunning(false);
   };
 
-  /** Fetch suggestions (agent LLM when online, deterministic core when offline). */
-  const getSuggestions = (raw: string) => {
+  /** Ask the AGENT for candidates (used only for `description` inputs). */
+  const askAgentForSuggestions = (raw: string) => {
     const trimmedRaw = raw.trim();
-    setLastQuery(trimmedRaw); // remember the original brand query for "More"
-    setName(trimmedRaw); // restore it into the input so it can be edited
-    const cls = classifyInput(trimmedRaw);
+    setLastQuery(trimmedRaw);
+    setName(trimmedRaw);
     if (status === 'online') {
       const requestId = `sug_${Date.now()}`;
       suggestIdRef.current = requestId;
@@ -140,21 +139,20 @@ export function SearchPage() {
       send({ type: 'suggestHandles', requestId, input: trimmedRaw });
       return;
     }
-    // Offline: deterministic candidates from core (ASCII only).
+    // Offline: deterministic candidates (may be empty for non-Latin input).
+    const cls = classifyInput(trimmedRaw);
     setSuggestions(generateCandidates(cls, trimmedRaw));
     setSuggestKind(cls.kind);
     setSuggestEnriched(false);
   };
 
   /**
-   * Smart primary action.
-   *
-   * ONLINE: the agent (LLM) is the authoritative classifier — we always ask it
-   * to classify + suggest. The response's `kind` drives what happens next
-   * (handled in onEvent): a "username" intent auto-checks the handle; a
-   * brand name / description shows candidate chips.
-   *
-   * OFFLINE: fall back to the deterministic heuristic locally.
+   * Smart primary action — classification is LOCAL and deterministic:
+   *   • username            -> check that handle directly.
+   *   • brandName (2–3 EN)  -> auto-check the concat combo; offer dash/underscore
+   *                            variants as chips (no agent needed).
+   *   • description (4+ or  -> ask the agent to derive candidate handles.
+   *     non-English words)
    */
   const onSearch = () => {
     const trimmed = name.trim();
@@ -162,14 +160,29 @@ export function SearchPage() {
     setSuggestions([]);
     setSuggestKind(null);
     setSuggested(true);
+    setLastQuery(trimmed);
 
-    if (status === 'online') {
-      getSuggestions(trimmed);
+    const cls = classifyInput(trimmed);
+
+    if (cls.kind === 'username') {
+      void checkHandle(trimmed);
       return;
     }
-    const cls = classifyInput(trimmed);
-    if (cls.kind === 'username') void checkHandle(trimmed);
-    else getSuggestions(trimmed);
+
+    if (cls.kind === 'brandName') {
+      // Deterministic combos in order: concat, dash, underscore (+ a couple).
+      const combos = generateCandidates(cls, trimmed);
+      setSuggestKind('brandName');
+      setSuggestEnriched(false);
+      // Auto-check the primary (concat); show the rest as one-click chips.
+      const [primary, ...rest] = combos;
+      setSuggestions(rest);
+      if (primary) void checkHandle(primary);
+      return;
+    }
+
+    // description -> agent
+    askAgentForSuggestions(trimmed);
   };
 
   const all = Object.values(results);
@@ -211,8 +224,8 @@ export function SearchPage() {
     if (!t || started) return null;
     const kind = classifyInput(t).kind;
     if (kind === 'username') return `Looks like a username — we'll check “${t}” directly.`;
-    if (kind === 'brandName') return `Looks like a brand name — we'll suggest handle variants.`;
-    return `Looks like a brand description — we'll suggest handles that fit.`;
+    if (kind === 'brandName') return `Looks like a brand name — we'll check combined / dashed / underscored variants.`;
+    return `Looks like a brand description — the agent will suggest handles that fit.`;
   })();
 
   return (
@@ -266,16 +279,18 @@ export function SearchPage() {
             <span>
               {suggestKind === 'description'
                 ? '✨ Suggested handles for your brand'
-                : '✨ Pick a handle to check'}
+                : '🔤 Name variants'}
               {suggestEnriched && <span className="pmh-badge-ai">AI</span>}
             </span>
-            <button
-              className="pmh-btn ghost sm"
-              onClick={() => getSuggestions(name.trim() || lastQuery)}
-              disabled={suggesting}
-            >
-              {suggesting ? '✨ …' : '↻ More'}
-            </button>
+            {suggestKind === 'description' && (
+              <button
+                className="pmh-btn ghost sm"
+                onClick={() => askAgentForSuggestions(name.trim() || lastQuery)}
+                disabled={suggesting}
+              >
+                {suggesting ? '✨ …' : '↻ More'}
+              </button>
+            )}
           </div>
           <div className="pmh-suggest-chips">
             {suggestions.map((h) => (
@@ -285,8 +300,9 @@ export function SearchPage() {
             ))}
           </div>
           <p className="pmh-page-sub" style={{ margin: '0.75rem 0 0', fontSize: '0.8rem' }}>
-            Tip: your request is kept in the box above — tweak or add to it and press{' '}
-            <strong>More</strong> for fresh ideas, or click a handle to check it.
+            {suggestKind === 'description'
+              ? 'Tip: your request is kept in the box above — tweak it and press More for fresh ideas, or click a handle to check it.'
+              : 'Click a variant to check it across all services.'}
           </p>
         </div>
       )}

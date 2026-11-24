@@ -31,6 +31,11 @@ function wordCount(raw: string): number {
   return parts.length;
 }
 
+/** True when every word is plain ASCII (letters/digits, optional -/_), i.e. English-ish. */
+function isAsciiWords(raw: string): boolean {
+  return /^[A-Za-z0-9][A-Za-z0-9 _-]*$/.test(raw.trim());
+}
+
 /**
  * Classify the raw search input into one of three kinds.
  *
@@ -58,8 +63,10 @@ export function classifyInput(raw: string): Classification {
   if (words <= 1) {
     return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
   }
-  // 2–3 words read as a brand name; 4+ words as a description.
-  if (words <= 3) {
+  // 2–3 ENGLISH (ASCII) words read as a brand name — combos are generated
+  // deterministically (concat / dash / underscore). Non-English words, or 4+
+  // words (a description), go to the agent instead.
+  if (words <= 3 && isAsciiWords(trimmed)) {
     return { kind: "brandName", tokens };
   }
   return { kind: "description", tokens };
@@ -132,15 +139,17 @@ export function generateCandidates(input: Classification, raw: string): Handle[]
   }
 
   const concat = base.join("");
-  const underscore = base.join("_");
   const dash = base.join("-");
+  const underscore = base.join("_");
   const initials = base.map((t) => t[0] ?? "").join("");
   const firstPlusRest = base[0] + base.slice(1).map((t) => t[0] ?? "").join("");
 
+  // Primary combos in the exact requested order: concat, dash, underscore.
+  // Then a few affix/short fallbacks.
   return uniq([
     concat,
-    underscore,
     dash,
+    underscore,
     `${concat}app`,
     `${concat}hq`,
     `get${concat}`,
