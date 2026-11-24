@@ -7,6 +7,7 @@ import type {
   ServiceId,
   ServiceSelection,
 } from "./types.js";
+import { SERVICE_CATALOG } from "./catalog/services.js";
 
 /** Remove duplicates while preserving first-seen order. */
 function dedupe(ids: ServiceId[]): ServiceId[] {
@@ -28,13 +29,14 @@ function dedupe(ids: ServiceId[]): ServiceId[] {
  * @postcondition
  *   - "mandatoryOnly"       => mandatory
  *   - "mandatoryPlusFuture" => mandatory ∪ future
- *   - "all"                 => mandatory ∪ future (v1 has no separate optional set;
- *                              callers may pass optional ids within these lists)
- *   Result is duplicate-free and preserves order (mandatory before future).
+ *   - "all"                 => every supported service (to protect the brand),
+ *                              with mandatory and future ordered first
+ *   Result is duplicate-free and preserves order (mandatory, future, then rest).
  */
 export function resolveServices(
   mode: CoverageMode,
   selection: ServiceSelection,
+  allSupported: ServiceId[] = SERVICE_CATALOG.map((s) => s.id),
 ): ServiceId[] {
   switch (mode) {
     case "mandatoryOnly":
@@ -42,7 +44,7 @@ export function resolveServices(
     case "mandatoryPlusFuture":
       return dedupe([...selection.mandatory, ...selection.future]);
     case "all":
-      return dedupe([...selection.mandatory, ...selection.future]);
+      return dedupe([...selection.mandatory, ...selection.future, ...allSupported]);
     default: {
       // Exhaustiveness guard: adding a CoverageMode without handling it is a compile error.
       const _exhaustive: never = mode;

@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
-import type { AgentToUi, HumanReason } from '@pmh/core';
+import { useNavigate } from 'react-router-dom';
+import { SERVICE_CATALOG, type AgentToUi, type HumanReason } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
-import { DEMO_SERVICES } from '../data/services.js';
+import { useLaunch } from '../state/LaunchContext.js';
 
 interface QueueRow {
   taskId: string;
@@ -12,12 +13,16 @@ interface QueueRow {
   done: boolean;
 }
 
+const displayName = new Map(SERVICE_CATALOG.map((s) => [s.id, s.displayName]));
+
 /**
- * Visible action queue wired to the local agent. Demonstrates the full handoff
- * + resume contract against the MockAgent: current action -> NEEDS_HUMAN ->
+ * Visible action queue wired to the local agent, driven by the CONFIRMED plan.
+ * Shows the full handoff + resume contract: current action -> NEEDS_HUMAN ->
  * explicit "I'm done" -> confirmed done.
  */
 export function LaunchPage() {
+  const launch = useLaunch();
+  const navigate = useNavigate();
   const [rows, setRows] = useState<Record<string, QueueRow>>({});
 
   const onEvent = useCallback((e: AgentToUi) => {
@@ -70,33 +75,56 @@ export function LaunchPage() {
 
   const { status, send } = useAgent(onEvent);
 
-  const startDemo = () => {
-    const svc = DEMO_SERVICES[1]!; // a "browser" service to trigger the CAPTCHA handoff
-    const taskId = `task_${svc.id}_${Date.now()}`;
-    send({
-      type: 'start',
-      taskId,
-      service: svc.id,
-      plan: { name: 'nightjar', services: [], confirmed: true },
-    });
+  const plan = launch.plan;
+
+  const startLaunch = () => {
+    if (!plan || !plan.confirmed) return;
+    for (const svc of plan.services) {
+      if (!svc.willAttempt) continue;
+      const taskId = `task_${svc.service}_${Date.now()}`;
+      send({ type: 'start', taskId, service: svc.service, plan });
+    }
   };
 
   const imDone = (taskId: string) => send({ type: 'userCompleted', taskId });
 
   const queue = Object.values(rows);
+  const attempting = plan?.services.filter((s) => s.willAttempt) ?? [];
+
+  // Gate: automation cannot start without a confirmed plan (design Property 2).
+  if (!plan || !plan.confirmed) {
+    return (
+      <div className="pmh-soon">
+        <span className="emoji">🔒</span>
+        <h2>No confirmed plan</h2>
+        <p>
+          The agent only starts after you confirm a launch plan. Head to the Plan stage,
+          pick a coverage mode, review the services, and confirm.
+        </p>
+        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/plan')}>
+          → Go to plan
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>
-      <h1 className="pmh-page-title">Action queue 🪄</h1>
+      <h1 className="pmh-page-title">Register 🪄</h1>
       <p className="pmh-page-sub">
-        Watch the agent work in visible, isolated sessions and step in where a human is
-        needed. It's immediately clear what's done and where you're required. Agent is{' '}
+        Launching <strong>{plan.name}</strong> across {attempting.length} confirmed
+        service{attempting.length === 1 ? '' : 's'}. The agent works in visible, isolated
+        sessions — it's clear what's done and where you're needed. Agent is{' '}
         <strong>{status}</strong>.
       </p>
 
       <div className="pmh-search">
-        <button className="pmh-btn candy" onClick={startDemo} disabled={status !== 'online'}>
-          ▶ Run demo task
+        <button
+          className="pmh-btn candy"
+          onClick={startLaunch}
+          disabled={status !== 'online' || attempting.length === 0}
+        >
+          ▶ Start launch ({attempting.length})
         </button>
         {status !== 'online' && (
           <span className="pmh-page-sub" style={{ margin: 0, alignSelf: 'center' }}>
@@ -116,7 +144,7 @@ export function LaunchPage() {
             key={r.taskId}
             className={`pmh-queue-item ${r.needsHuman ? 'needs-human' : ''} ${r.done ? 'done' : ''}`}
           >
-            <span className="svc">{r.service}</span>
+            <span className="svc">{displayName.get(r.service) ?? r.service}</span>
             <span className="msg">
               {r.done ? '✅ ' : r.needsHuman ? '🙋 ' : <span className="spin">⏳</span>}{' '}
               {r.message}

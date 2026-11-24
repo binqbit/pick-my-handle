@@ -8,8 +8,10 @@ import {
   type AvailabilityState,
   type ServiceCategory,
 } from '@pmh/core';
+import { useNavigate } from 'react-router-dom';
 import { AvailabilityCard, AvailabilitySkeleton } from '../components/AvailabilityCard.js';
 import { useAgent } from '../agent/useAgent.js';
+import { useLaunch } from '../state/LaunchContext.js';
 
 const CATEGORY_ORDER: ServiceCategory[] = [
   'social',
@@ -33,23 +35,32 @@ const CATEGORY_LABEL: Record<ServiceCategory, string> = {
 type Filter = 'all' | AvailabilityState;
 
 export function SearchPage() {
-  const [name, setName] = useState('kiroween');
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<Record<string, AvailabilityResult>>({});
+  const launch = useLaunch();
+  const navigate = useNavigate();
+  const [name, setName] = useState(launch.handle || 'kiroween');
+  const [query, setQuery] = useState(launch.handle);
+  const [results, setResults] = useState<Record<string, AvailabilityResult>>(launch.results);
   const [running, setRunning] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const requestIdRef = useRef<string>('');
 
   const serviceById = useMemo(() => new Map(SERVICE_CATALOG.map((s) => [s.id, s])), []);
 
-  const onEvent = useCallback((e: AgentToUi) => {
-    if (e.type === 'availabilityResult' && e.requestId === requestIdRef.current) {
-      setResults((prev) => ({ ...prev, [e.result.service]: e.result }));
-    }
-    if (e.type === 'availabilityDone' && e.requestId === requestIdRef.current) {
-      setRunning(false);
-    }
-  }, []);
+  const onEvent = useCallback(
+    (e: AgentToUi) => {
+      if (e.type === 'availabilityResult' && e.requestId === requestIdRef.current) {
+        setResults((prev) => {
+          const next = { ...prev, [e.result.service]: e.result };
+          launch.setResults(next);
+          return next;
+        });
+      }
+      if (e.type === 'availabilityDone' && e.requestId === requestIdRef.current) {
+        setRunning(false);
+      }
+    },
+    [launch],
+  );
 
   const { status, send } = useAgent(onEvent);
 
@@ -59,6 +70,9 @@ export function SearchPage() {
     setQuery(trimmed);
     setResults({});
     setFilter('all');
+    launch.setHandle(trimmed);
+    launch.setResults({});
+    launch.setPlan(null); // a new search invalidates any prior plan
 
     if (status === 'online') {
       const requestId = `chk_${Date.now()}`;
@@ -73,7 +87,9 @@ export function SearchPage() {
     const out = await Promise.all(
       SERVICE_CATALOG.map((svc) => resolveAvailability(trimmed, svc, new MockServiceProvider(svc.id))),
     );
-    setResults(Object.fromEntries(out.map((r) => [r.service, r])));
+    const map = Object.fromEntries(out.map((r) => [r.service, r]));
+    setResults(map);
+    launch.setResults(map);
     setRunning(false);
   };
 
@@ -126,6 +142,17 @@ export function SearchPage() {
           {running ? '🔮 Summoning…' : 'Check'}
         </button>
       </div>
+
+      {started && !running && all.length > 0 && (
+        <div className="pmh-cta-row">
+          <span className="pmh-page-sub" style={{ margin: 0 }}>
+            Happy with <strong>{query}</strong>? Build your launch plan.
+          </span>
+          <button className="pmh-btn candy" onClick={() => navigate('/plan')}>
+            Continue to plan →
+          </button>
+        </div>
+      )}
 
       {started && all.length > 0 && (
         <div className="pmh-chips">
