@@ -128,20 +128,11 @@ export function SearchPage() {
       </div>
 
       {started && all.length > 0 && (
-        <div className="pmh-stats">
-          <span className="pmh-stat available"><span className="num">{counts.available}</span> available</span>
-          <span className="pmh-stat taken"><span className="num">{counts.taken}</span> taken</span>
-          <span className="pmh-stat invalid"><span className="num">{counts.invalid}</span> invalid</span>
-          <span className="pmh-stat unverified"><span className="num">{counts.unverified}</span> unverified</span>
-        </div>
-      )}
-
-      {started && all.length > 0 && (
         <div className="pmh-chips">
           {(['all', 'available', 'taken', 'invalid', 'unverified'] as Filter[]).map((f) => (
             <button
               key={f}
-              className={`pmh-chip ${filter === f ? 'active' : ''}`}
+              className={`pmh-chip ${f === 'all' ? '' : `state-${f}`} ${filter === f ? 'active' : ''}`}
               onClick={() => setFilter(f)}
             >
               {f === 'all' ? 'All' : f[0]!.toUpperCase() + f.slice(1)}

@@ -404,10 +404,22 @@ code {
   background: linear-gradient(90deg, var(--pmh-pumpkin), var(--pmh-pumpkin-2));
 }
 .pmh-chip .count {
-  margin-left: 0.4rem;
-  font-size: 0.72rem;
-  opacity: 0.75;
+  margin-left: 0.45rem;
+  font-size: 0.74rem;
+  font-weight: 800;
+  opacity: 0.85;
 }
+/* state-tinted count dot so the chips double as the summary */
+.pmh-chip.state-available { color: var(--state-available); }
+.pmh-chip.state-taken { color: var(--state-taken); }
+.pmh-chip.state-invalid { color: var(--state-invalid); }
+.pmh-chip.state-unverified { color: var(--state-unverified); }
+.pmh-chip.state-available:hover,
+.pmh-chip.state-taken:hover,
+.pmh-chip.state-invalid:hover,
+.pmh-chip.state-unverified:hover { border-color: currentColor; }
+/* when a state chip is active, keep the readable pumpkin fill */
+.pmh-chip.active { color: #1a0d04 !important; }
 
 /* ── Summary stat bar ──────────────────────────────────────────────────── */
 .pmh-stats { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
