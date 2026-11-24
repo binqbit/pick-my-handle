@@ -1,0 +1,33 @@
+# dependencies
+node_modules/
+.pnpm-store/
+
+# build output
+dist/
+build/
+*.tsbuildinfo
+
+# env & secrets (never commit real credentials)
+.env
+.env.*
+!.env.example
+
+# local agent runtime data (checkpoints, session state)
+.pmh/
+*.local.json
+
+# playwright
+/test-results/
+/playwright-report/
+.playwright/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json

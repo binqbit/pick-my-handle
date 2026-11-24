@@ -1,0 +1,235 @@
+/**
+ * PickMyHandle shared domain types.
+ *
+ * These are framework-agnostic (no React, no Playwright) and are the single
+ * source of truth shared by the web UI and the local agent. Names match the
+ * authoritative design in `.kiro/specs/pick-my-handle/design.md` exactly so the
+ * three packages interoperate without translation.
+ */
+
+// ---------------------------------------------------------------------------
+// Handle and Service
+// ---------------------------------------------------------------------------
+
+/** The desired brand name/handle. */
+export type Handle = string;
+
+/** Stable service id, e.g. "github", "telegram". */
+export type ServiceId = string;
+
+/** A naming rule a handle must satisfy for a given service. */
+export interface NamingRule {
+  /** Stable id used in the rejection reason. */
+  id: string;
+  /** Human-readable explanation shown when the rule fails. */
+  description: string;
+  /** Returns true when the handle satisfies the rule. */
+  test: (name: Handle) => boolean;
+}
+
+export interface ServiceDescriptor {
+  id: ServiceId;
+  displayName: string;
+  tier: "mandatory" | "future" | "optional";
+  /** manual-app => e.g. Telegram; never auto-driven. */
+  capability: "api" | "browser" | "manual-app";
+  mode: "live" | "test";
+  namingRules?: NamingRule[];
+}
+
+// ---------------------------------------------------------------------------
+// Availability (four states)
+// ---------------------------------------------------------------------------
+
+export type AvailabilityState = "available" | "taken" | "invalid" | "unverified";
+
+export type ResultSource =
+  | { kind: "platform"; via: "api" | "browser" }
+  | { kind: "manual" } // user asserted
+  | { kind: "test" }; // mock scenario, UI badges as TEST
+
+export interface AvailabilityResult {
+  service: ServiceId;
+  name: Handle;
+  state: AvailabilityState;
+  /** Required for "invalid" and "unverified". */
+  reason?: string;
+  source: ResultSource;
+  checkedAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Coverage and Plan
+// ---------------------------------------------------------------------------
+
+export type CoverageMode = "mandatoryOnly" | "mandatoryPlusFuture" | "all";
+
+export interface ServiceSelection {
+  mandatory: ServiceId[];
+  future: ServiceId[];
+}
+
+export interface PlannedService {
+  service: ServiceId;
+  availability: AvailabilityState;
+  /** e.g. skip when "taken"/"invalid". */
+  willAttempt: boolean;
+}
+
+export interface LaunchPlan {
+  name: Handle;
+  services: PlannedService[];
+  /** Must be true before launch. */
+  confirmed: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// AccountEntry and the three independent statuses
+// ---------------------------------------------------------------------------
+
+export type StatusKind = "registration" | "brandSetup" | "securitySetup";
+export type StatusValue =
+  | "notStarted"
+  | "inProgress"
+  | "needsHuman"
+  | "done"
+  | "failed";
+
+export interface StatusDetail {
+  value: StatusValue;
+  /** platform-confirmed vs manual must be distinguishable. */
+  source: ResultSource;
+  updatedAt: number;
+}
+
+export interface AccountStatus {
+  registration: StatusDetail;
+  brandSetup: StatusDetail;
+  securitySetup: StatusDetail;
+}
+
+export interface AccountEntry {
+  service: ServiceId;
+  handle: Handle;
+  url: string;
+  login: string;
+  statuses: AccountStatus;
+  /** name or link in the user's password manager ONLY — never a secret. */
+  passwordRef?: string;
+}
+
+/** Secret-free registry export shape produced by `exportRegistry`. */
+export interface RegistryExport {
+  version: 1;
+  accounts: Array<{
+    service: ServiceId;
+    handle: Handle;
+    url: string;
+    login: string;
+    statuses: AccountStatus;
+    passwordRef: string | null;
+  }>;
+}
+
+// ---------------------------------------------------------------------------
+// Automation task, step, session, checkpoint
+// ---------------------------------------------------------------------------
+
+export type TaskId = string;
+export type SessionId = string;
+
+export type HumanReason =
+  | "login"
+  | "phone"
+  | "code"
+  | "captcha"
+  | "payment"
+  | "confirmAccount"
+  | "appRequired"
+  | "decision";
+
+export interface AutomationStep {
+  id: string;
+  kind: "fillNonSecret" | "navigate" | "submit" | "humanHandoff";
+  /** Present when kind === "humanHandoff". */
+  humanReason?: HumanReason;
+  completed: boolean;
+  manualConfirmed?: boolean;
+}
+
+export interface AutomationTask {
+  id: TaskId;
+  service: ServiceId;
+  /** stable per (name, service) to prevent duplicates. */
+  idempotencyKey: string;
+  steps: AutomationStep[];
+  /** index of next step to run. */
+  cursor: number;
+}
+
+export interface SessionState {
+  sessionId: SessionId;
+  service: ServiceId;
+  /** Playwright storageState snapshot. */
+  storageState: unknown;
+  taskCursor: number;
+}
+
+export type AutonomyLevel = "AUTO" | "USER_DECISION" | "USER_REQUIRED";
+
+export interface AutomationCheckpoint {
+  taskId: TaskId;
+  service: ServiceId;
+  idempotencyKey: string;
+  cursor: number;
+  /** includes storageState snapshot. */
+  sessionState: SessionState;
+  pendingHuman?: { reason: HumanReason; instructions: string };
+  /** handle/displayName/bio only — never secrets. */
+  capturedNonSecret?: Record<string, string>;
+  /** idempotency guard: registration already created. */
+  createdMarker?: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Control-channel message unions (UI <-> local Node agent)
+// ---------------------------------------------------------------------------
+
+export type UserDecision =
+  | { kind: "pickHandle"; handle: Handle }
+  | { kind: "acceptTos"; accepted: boolean }
+  | { kind: "acceptAvatar"; accepted: boolean }
+  | { kind: "confirmCreate"; confirmed: boolean };
+
+/** UI -> Agent (commands). */
+export type UiToAgent =
+  | { type: "start"; taskId: TaskId; service: ServiceId; plan: LaunchPlan }
+  | { type: "resume"; sessionId: SessionId }
+  | { type: "abort"; taskId: TaskId }
+  | { type: "userCompleted"; taskId: TaskId }
+  | { type: "userDecision"; taskId: TaskId; decision: UserDecision };
+
+/** Agent -> UI (events / streams). */
+export type AgentToUi =
+  | { type: "currentAction"; taskId: TaskId; service: ServiceId; description: string }
+  | { type: "needsHuman"; taskId: TaskId; reason: HumanReason; instructions: string }
+  | {
+      type: "status";
+      service: ServiceId;
+      kind: StatusKind;
+      value: StatusValue;
+      source: ResultSource;
+    }
+  | { type: "checkpointed"; taskId: TaskId; cursor: number }
+  | { type: "error"; taskId: TaskId; reason: string }
+  | { type: "agentReady"; version: string };
+
+/** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
+export interface AgentControlChannel {
+  send(msg: UiToAgent): void;
+  on<T extends AgentToUi["type"]>(
+    type: T,
+    handler: (msg: Extract<AgentToUi, { type: T }>) => void,
+  ): void;
+  close(): void;
+}
