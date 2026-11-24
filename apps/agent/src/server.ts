@@ -4,11 +4,19 @@ import type { AgentConfig } from './config.js';
 import type { AgentDriver } from './drivers/types.js';
 import { MockAgentDriver } from './drivers/mock.js';
 import { PlaywrightAgentDriver } from './drivers/playwright.js';
+import { DebugAgentDriver } from './drivers/debug.js';
 import { SERVICE_CATALOG, findService } from './catalog.js';
 import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.js';
 import { ReportStore } from './checker/reportStore.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
+  if (config.mode === 'debug') {
+    return new DebugAgentDriver({
+      headed: config.headed,
+      dataDir: config.dataDir,
+      browserPath: config.browserPath,
+    });
+  }
   if (config.mode === 'playwright') {
     return new PlaywrightAgentDriver({
       headed: config.headed,

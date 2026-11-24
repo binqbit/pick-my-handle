@@ -1,0 +1,312 @@
+import {
+  deriveIdempotencyKey,
+  getService,
+  type AgentToUi,
+  type AutomationCheckpoint,
+  type HumanReason,
+  type ServiceId,
+  type StatusKind,
+  type TaskId,
+  type UiToAgent,
+} from '@pmh/core';
+import type { AgentDriver } from './types.js';
+import { SandboxManager } from '../sandbox/manager.js';
+import { CheckpointStore } from '../sandbox/checkpointStore.js';
+import { detectHandoff } from '../sandbox/detectors.js';
+import { TraceLogger } from '../debug/trace.js';
+import { reconcileAccount, STAGES, stageIndex } from '../debug/reconcile.js';
+
+interface DebugTask {
+  taskId: TaskId;
+  service: ServiceId;
+  handle: string;
+  idempotencyKey: string;
+  /** Stage the task is currently working on. */
+  stage: StatusKind;
+  /** Set while the task is paused awaiting the user. */
+  awaitingHuman: boolean;
+}
+
+/**
+ * Development-only DEBUG driver (AGENT_MODE=debug).
+ *
+ * - Runs registration tasks STRICTLY SEQUENTIALLY (one at a time).
+ * - Emits a rich, reproducible trace (think / act / observe / handoff /
+ *   user-action / state-change / reconcile / checkpoint) to <dataDir>/debug.
+ * - Reconciles the TRUE account state before acting, so a missed save is
+ *   recovered: if the account already exists, it skips registration and
+ *   continues with brand/security setup (no duplicate registration).
+ * - Resumable per-site via the same CheckpointStore as the real driver.
+ *
+ * Built on the real sandbox mechanics, so it exercises the actual browser path
+ * while producing debug evidence. Not for production use.
+ */
+export class DebugAgentDriver implements AgentDriver {
+  // Reuse the 'playwright' kind so the UI treats it as a real browser driver.
+  readonly kind = 'playwright' as const;
+
+  private readonly manager: SandboxManager;
+  private readonly checkpoints: CheckpointStore;
+  private readonly trace: TraceLogger;
+  private readonly tasks = new Map<TaskId, DebugTask>();
+
+  // Strict sequential execution: a queue + a single in-flight task.
+  private readonly queue: TaskId[] = [];
+  private running: TaskId | null = null;
+
+  constructor(opts: { headed: boolean; dataDir: string; browserPath?: string | null }) {
+    this.manager = new SandboxManager(opts);
+    this.checkpoints = new CheckpointStore(opts.dataDir);
+    const runId = `run_${new Date().toISOString().replace(/[:.]/g, '-')}`;
+    this.trace = new TraceLogger(opts.dataDir, runId);
+    void this.trace.log('run-start', `debug run started (trace: ${this.trace.tracePath()})`);
+  }
+
+  async handle(msg: UiToAgent, send: (event: AgentToUi) => void): Promise<void> {
+    switch (msg.type) {
+      case 'start':
+        await this.enqueue(msg.taskId, msg.service, msg.plan.name, send);
+        break;
+      case 'userCompleted':
+        await this.onUserCompleted(msg.taskId, send);
+        break;
+      case 'userDecision':
+        await this.trace.log('user-action', `user decision: ${msg.decision.kind}`, {
+          taskId: msg.taskId,
+          detail: { decision: msg.decision },
+        });
+        await this.onUserCompleted(msg.taskId, send);
+        break;
+      case 'resume':
+        send({ type: 'agentReady', version: 'pmh-agent/debug' });
+        break;
+      case 'abort':
+        await this.abort(msg.taskId);
+        break;
+    }
+  }
+
+  /** Enqueue a task and kick the sequential pump. */
+  private async enqueue(
+    taskId: TaskId,
+    service: ServiceId,
+    handle: string,
+    send: (e: AgentToUi) => void,
+  ): Promise<void> {
+    const key = deriveIdempotencyKey(handle, service);
+    this.tasks.set(taskId, {
+      taskId,
+      service,
+      handle,
+      idempotencyKey: key,
+      stage: 'registration',
+      awaitingHuman: false,
+    });
+    this.queue.push(taskId);
+    await this.trace.log('task-start', `queued ${service} for "${handle}"`, { taskId, service });
+    await this.pump(send);
+  }
+
+  /** Run queued tasks one at a time; never start a second while one is in-flight. */
+  private async pump(send: (e: AgentToUi) => void): Promise<void> {
+    if (this.running) return; // strict sequential
+    const next = this.queue.shift();
+    if (!next) return;
+    this.running = next;
+    try {
+      await this.runTask(next, send);
+    } finally {
+      // If the task paused for a human, keep it 'running' (blocks the queue)
+      // until the user completes it; otherwise free the slot and continue.
+      const task = this.tasks.get(next);
+      if (!task || !task.awaitingHuman) {
+        this.running = null;
+        await this.pump(send);
+      }
+    }
+  }
+
+  private async runTask(taskId: TaskId, send: (e: AgentToUi) => void): Promise<void> {
+    const task = this.tasks.get(taskId);
+    if (!task) return;
+    const { service, handle } = task;
+
+    const descriptor = getService(service);
+    if (!descriptor) {
+      await this.trace.log('error', `unknown service ${service}`, { taskId, service });
+      send({ type: 'error', taskId, reason: `unknown service: ${service}` });
+      return;
+    }
+
+    await this.trace.think(
+      `Start task for ${descriptor.displayName}. Plan: reconcile -> resume at correct stage -> run non-secret prep -> handoff if needed.`,
+      { handle },
+      service,
+      taskId,
+    );
+    send({ type: 'status', service, kind: 'registration', value: 'inProgress', source: { kind: 'platform', via: 'browser' } });
+
+    // 1) Restore any prior checkpoint (resume the SAME session).
+    const saved = await this.checkpoints.load(service, task.idempotencyKey);
+    if (saved) {
+      await this.trace.observe('found a saved checkpoint; will resume the session', { cursor: saved.cursor }, service, taskId);
+    }
+    send({ type: 'currentAction', taskId, service, description: saved ? 'Resuming saved session…' : `Opening ${descriptor.displayName}…` });
+    const sandbox = await this.manager.getOrCreate(service, saved?.sessionState as never);
+
+    // 2) Open the base/profile URL (non-secret, platform-allowed).
+    const baseUrl = descriptor.checkProbe?.urlTemplate.replace(/\{handle\}.*$/, '') ?? '';
+    if (baseUrl.startsWith('http')) {
+      await this.trace.act(`navigate to ${baseUrl}`, { url: baseUrl }, service, taskId);
+      const res = await sandbox.run({ kind: 'navigate', url: baseUrl });
+      await this.trace.observe(`navigation ${res.ok ? 'ok' : 'failed'}`, { url: res.url, error: res.error }, service, taskId);
+    }
+
+    // 3) Reconcile the TRUE account state (recovers missed saves; no duplicates).
+    await this.trace.think('reconcile account state before acting', undefined, service, taskId);
+    const rec = await reconcileAccount(handle, service, { sandbox });
+    await this.trace.log('reconcile', rec.reason, {
+      taskId,
+      service,
+      detail: {
+        accountExists: rec.accountExists,
+        probeState: rec.probe?.state,
+        loggedInSignal: rec.loggedInSignal,
+        resumeStage: rec.resumeStage,
+      },
+    });
+
+    if (rec.accountExists) {
+      // Registration already done elsewhere/earlier -> mark done, advance stage.
+      send({ type: 'status', service, kind: 'registration', value: 'done', source: { kind: 'platform', via: 'browser' } });
+      await this.trace.log('state-change', 'registration => done (account already exists)', { taskId, service });
+    }
+    task.stage = rec.resumeStage;
+    await this.trace.think(`resume at stage "${task.stage}" (index ${stageIndex(task.stage)} of ${STAGES.length})`, undefined, service, taskId);
+
+    // 4) Checkpoint current progress (storageState persisted for resume).
+    await this.checkpoint(task, sandbox);
+    await this.trace.log('checkpoint', 'progress persisted', { taskId, service });
+    send({ type: 'checkpointed', taskId, cursor: stageIndex(task.stage) });
+
+    // 5) Does the live page need a human right now?
+    const handoff = await detectHandoff(sandbox);
+    if (handoff) {
+      task.awaitingHuman = true;
+      await this.trace.log('handoff', `needs human: ${handoff.reason}`, {
+        taskId,
+        service,
+        humanReason: handoff.reason,
+        detail: { highlight: handoff.highlightSelector },
+      });
+      await sandbox.handToUser({
+        reason: handoff.reason,
+        instructions: humanInstructions(handoff.reason),
+        ...(handoff.highlightSelector ? { highlightSelector: handoff.highlightSelector } : {}),
+      });
+      await this.checkpoint(task, sandbox, handoff.reason);
+      send({ type: 'status', service, kind: 'registration', value: 'needsHuman', source: { kind: 'platform', via: 'browser' } });
+      send({ type: 'needsHuman', taskId, reason: handoff.reason, instructions: humanInstructions(handoff.reason) });
+      return; // queue stays blocked until userCompleted (strict sequential)
+    }
+
+    await this.finishTask(task, send);
+  }
+
+  private async finishTask(task: DebugTask, send: (e: AgentToUi) => void): Promise<void> {
+    await this.trace.observe(
+      `task reached end of implemented steps at stage "${task.stage}" (per-service scripts come next)`,
+      undefined,
+      task.service,
+      task.taskId,
+    );
+    await this.trace.log('task-end', `task complete for ${task.service}`, { taskId: task.taskId, service: task.service });
+    send({ type: 'currentAction', taskId: task.taskId, service: task.service, description: `Debug: reached stage "${task.stage}". Ready for per-service steps.` });
+  }
+
+  private async onUserCompleted(taskId: TaskId, send: (e: AgentToUi) => void): Promise<void> {
+    const task = this.tasks.get(taskId);
+    if (!task) return;
+    await this.trace.log('user-action', 'user clicked "I\'m done"', { taskId, service: task.service });
+
+    const sandbox = this.manager.has(task.service) ? await this.manager.getOrCreate(task.service) : null;
+    if (sandbox) {
+      // Re-reconcile: the user may have just created the account.
+      const rec = await reconcileAccount(task.handle, task.service, { sandbox });
+      await this.trace.log('reconcile', `post-handoff: ${rec.reason}`, {
+        taskId,
+        service: task.service,
+        detail: { accountExists: rec.accountExists, resumeStage: rec.resumeStage },
+      });
+      if (rec.accountExists) {
+        send({ type: 'status', service: task.service, kind: 'registration', value: 'done', source: { kind: 'platform', via: 'browser' } });
+        await this.trace.log('state-change', 'registration => done (confirmed after user action)', { taskId, service: task.service });
+      }
+      task.stage = rec.resumeStage;
+      await this.checkpoint(task, sandbox);
+      await this.trace.log('checkpoint', 'progress persisted after handoff', { taskId, service: task.service });
+    }
+
+    task.awaitingHuman = false;
+    await this.finishTask(task, send);
+
+    // Free the sequential slot and continue with the next queued task.
+    if (this.running === taskId) this.running = null;
+    await this.pump(send);
+  }
+
+  private async abort(taskId: TaskId): Promise<void> {
+    const task = this.tasks.get(taskId);
+    if (!task) return;
+    await this.trace.log('task-end', 'aborted by user', { taskId, service: task.service });
+    await this.manager.closeSandbox(task.service);
+    this.tasks.delete(taskId);
+    if (this.running === taskId) this.running = null;
+  }
+
+  private async checkpoint(
+    task: DebugTask,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+    pendingHumanReason?: HumanReason,
+  ): Promise<void> {
+    const snapshot = await sandbox.snapshot();
+    const cp: AutomationCheckpoint = {
+      taskId: task.taskId,
+      service: task.service,
+      idempotencyKey: task.idempotencyKey,
+      cursor: stageIndex(task.stage),
+      sessionState: {
+        sessionId: snapshot.sessionId,
+        service: task.service,
+        storageState: snapshot.storageState,
+        taskCursor: stageIndex(task.stage),
+      },
+    };
+    if (pendingHumanReason) {
+      cp.pendingHuman = { reason: pendingHumanReason, instructions: humanInstructions(pendingHumanReason) };
+    }
+    await this.checkpoints.save(cp);
+  }
+
+  async dispose(): Promise<void> {
+    await this.trace.log('run-end', 'debug run disposed');
+    await this.manager.dispose();
+  }
+}
+
+function humanInstructions(reason: string): string {
+  switch (reason) {
+    case 'captcha':
+      return 'Solve the CAPTCHA in the visible browser, then click "I\'m done".';
+    case 'login':
+      return 'Log in in the visible browser, then click "I\'m done".';
+    case 'code':
+      return 'Enter the verification code in the visible browser, then click "I\'m done".';
+    case 'phone':
+      return 'Enter your phone number in the visible browser, then click "I\'m done".';
+    case 'payment':
+      return 'Complete payment in the visible browser, then click "I\'m done".';
+    default:
+      return 'Complete the required step in the visible browser, then click "I\'m done".';
+  }
+}

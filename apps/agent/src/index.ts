@@ -10,7 +10,7 @@ function main(): void {
   console.log(
     [
       '🎃 PickMyHandle agent',
-      `   mode:   ${config.mode}`,
+      `   mode:   ${config.mode}${config.mode === 'debug' ? ' (sequential + full trace, dev only)' : ''}`,
       `   headed: ${config.headed}`,
       `   browser: ${config.browserPath ?? 'bundled chromium'}`,
       `   listen: ${url}`,

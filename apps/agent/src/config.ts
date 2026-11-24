@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
   loadDotenv();
 })();
 
-export type AgentMode = 'mock' | 'playwright';
+export type AgentMode = 'mock' | 'playwright' | 'debug';
 
 export interface AgentConfig {
   host: string;
@@ -45,12 +45,14 @@ function envBool(key: string, fallback: boolean): boolean {
 }
 
 export function loadConfig(): AgentConfig {
-  const mode = envStr('AGENT_MODE', 'mock') as AgentMode;
+  const rawMode = envStr('AGENT_MODE', 'mock');
+  const mode: AgentMode =
+    rawMode === 'playwright' || rawMode === 'debug' ? rawMode : 'mock';
   const key = process.env.OPENAI_API_KEY;
   return {
     host: envStr('AGENT_HOST', '127.0.0.1'),
     port: Number(envStr('AGENT_PORT', '6767')),
-    mode: mode === 'playwright' ? 'playwright' : 'mock',
+    mode,
     headed: envBool('AGENT_HEADED', true),
     dataDir: envStr('PMH_DATA_DIR', '.pmh'),
     browserPath: process.env.AGENT_BROWSER_PATH ? process.env.AGENT_BROWSER_PATH : null,

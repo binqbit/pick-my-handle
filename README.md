@@ -84,6 +84,7 @@ React UI talks to it over a loopback control channel. See
 | [docs/concept.md](docs/concept.md) | The idea, the problem, principles, and non-goals |
 | [docs/how-it-works.md](docs/how-it-works.md) | The end-to-end user journey and agent mechanics |
 | [docs/availability-checking.md](docs/availability-checking.md) | The service catalog, check methods, and detection rules |
+| [docs/debug-mode.md](docs/debug-mode.md) | Development-only debug mode: sequential runs, trace, reconciliation |
 | [docs/architecture.md](docs/architecture.md) | System topology, components, data models, and invariants |
 | [.kiro/specs/pick-my-handle/design.md](.kiro/specs/pick-my-handle/design.md) | The full combined high-level + low-level design |
 
