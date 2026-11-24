@@ -8,6 +8,7 @@ import { DebugAgentDriver } from './drivers/debug.js';
 import { SERVICE_CATALOG, findService } from './catalog.js';
 import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.js';
 import { ReportStore } from './checker/reportStore.js';
+import { Suggester } from './suggest/suggester.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -43,6 +44,10 @@ function parseCommand(data: unknown): UiToAgent | null {
 export function startAgentServer(config: AgentConfig): WebSocketServer {
   const driver = makeDriver(config);
   const reportStore = new ReportStore(config.dataDir);
+  const suggester = new Suggester({
+    openAiApiKey: config.openAiApiKey,
+    openAiModel: config.openAiModel,
+  });
   const wss = new WebSocketServer({ host: config.host, port: config.port });
 
   wss.on('connection', (socket: WebSocket) => {
@@ -65,6 +70,29 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
             reason: err instanceof Error ? err.message : String(err),
           });
         });
+        return;
+      }
+
+      // Handle suggestions (deterministic + optional LLM) — server-handled too.
+      if (msg.type === 'suggestHandles') {
+        void suggester
+          .suggest(msg.input)
+          .then((r) =>
+            send({
+              type: 'handleSuggestions',
+              requestId: msg.requestId,
+              kind: r.kind,
+              candidates: r.candidates,
+              enriched: r.enriched,
+            }),
+          )
+          .catch((err: unknown) =>
+            send({
+              type: 'error',
+              taskId: msg.requestId,
+              reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
         return;
       }
 

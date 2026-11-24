@@ -231,7 +231,9 @@ export type UiToAgent =
   | { type: "userCompleted"; taskId: TaskId }
   | { type: "userDecision"; taskId: TaskId; decision: UserDecision }
   /** Request an availability check for `name`; optional service id subset. */
-  | { type: "checkAvailability"; requestId: string; name: Handle; serviceIds?: ServiceId[] };
+  | { type: "checkAvailability"; requestId: string; name: Handle; serviceIds?: ServiceId[] }
+  /** Request handle suggestions from raw input (username / brand name / description). */
+  | { type: "suggestHandles"; requestId: string; input: string };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -250,7 +252,16 @@ export type AgentToUi =
   /** Streamed as each service resolves during a checkAvailability run. */
   | { type: "availabilityResult"; requestId: string; result: AvailabilityResult }
   /** Emitted once a checkAvailability run completes. */
-  | { type: "availabilityDone"; requestId: string; name: Handle; reportPath?: string };
+  | { type: "availabilityDone"; requestId: string; name: Handle; reportPath?: string }
+  /** Handle suggestions in response to a suggestHandles request. */
+  | {
+      type: "handleSuggestions";
+      requestId: string;
+      kind: "username" | "brandName" | "description";
+      candidates: Handle[];
+      /** True when an LLM enriched the list; false for the deterministic fallback. */
+      enriched: boolean;
+    };
 
 /** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
 export interface AgentControlChannel {

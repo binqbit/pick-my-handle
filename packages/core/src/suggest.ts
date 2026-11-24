@@ -1,0 +1,118 @@
+import type { Handle } from "./types.js";
+
+/**
+ * How the user's search input is interpreted.
+ *   username    — a single token; a concrete handle to check directly
+ *   brandName   — a few words that read as a brand; generate handle variants
+ *   description — a longer phrase describing the brand; derive candidate handles
+ */
+export type InputKind = "username" | "brandName" | "description";
+
+export interface Classification {
+  kind: InputKind;
+  /** Word tokens detected in the raw input (letters/digits groups). */
+  tokens: string[];
+  /** Normalized single-token handle when kind === "username". */
+  normalized?: string;
+}
+
+/** Split raw input into word tokens (alphanumeric groups). */
+function tokenize(raw: string): string[] {
+  return (raw.toLowerCase().match(/[a-z0-9]+/gi) ?? []).map((t) => t.toLowerCase());
+}
+
+/**
+ * Classify the raw search input into one of three kinds.
+ *
+ * Heuristics (deterministic):
+ *   - already a single token (possibly with - or _ separators, no spaces) => username
+ *   - 2–3 word tokens => brandName
+ *   - 4+ word tokens  => description
+ *
+ * @postcondition kind is always one of the three; tokens reflect the input.
+ */
+export function classifyInput(raw: string): Classification {
+  const trimmed = raw.trim();
+  const tokens = tokenize(trimmed);
+
+  // A single "word" with no whitespace is a concrete handle. Dashes and
+  // underscores are allowed separators within a handle (e.g. "night_jar").
+  const hasSpace = /\s/.test(trimmed);
+  if (!hasSpace && trimmed.length > 0) {
+    return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
+  }
+  if (tokens.length >= 2 && tokens.length <= 3) {
+    return { kind: "brandName", tokens };
+  }
+  if (tokens.length >= 4) {
+    return { kind: "description", tokens };
+  }
+  // Fallback (e.g. empty or punctuation-only): treat as username.
+  return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
+}
+
+/** Common, short, low-signal words dropped when deriving a handle from a description. */
+const STOPWORDS = new Set([
+  "a", "an", "the", "and", "or", "for", "to", "of", "in", "on", "with", "your",
+  "our", "we", "app", "platform", "service", "company", "brand", "that", "this",
+  "is", "are", "be", "by", "it", "makes", "make", "making", "helps", "help",
+]);
+
+/** Dedupe preserving order. */
+function uniq(xs: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const x of xs) {
+    if (x && !seen.has(x)) {
+      seen.add(x);
+      out.push(x);
+    }
+  }
+  return out;
+}
+
+/**
+ * Generate deterministic handle candidates from classified input.
+ *
+ * - username:    the token itself, plus a couple of safe fallbacks.
+ * - brandName:   joining styles (concat / underscore / dash) + a few affixes.
+ * - description: pick the most "brandable" tokens (drop stopwords), then apply
+ *                the same joining styles.
+ *
+ * @postcondition returns a non-empty, de-duplicated list of lowercase handles.
+ */
+export function generateCandidates(input: Classification, raw: string): Handle[] {
+  const base =
+    input.kind === "description"
+      ? input.tokens.filter((t) => !STOPWORDS.has(t)).slice(0, 3)
+      : input.tokens;
+
+  if (input.kind === "username") {
+    // Preserve the user's exact handle (with any - or _), plus safe fallbacks.
+    const one = (input.normalized ?? raw.trim().toLowerCase()).replace(/\s+/g, "");
+    const concat = base.join("");
+    return uniq([one, concat, `${concat}app`, `get${concat}`, `${concat}hq`, `the${concat}`]).filter(Boolean);
+  }
+  if (base.length <= 1) {
+    const one = (base[0] ?? raw.trim().toLowerCase()).replace(/\s+/g, "");
+    return uniq([one, `${one}app`, `get${one}`, `${one}hq`, `the${one}`]).filter(Boolean);
+  }
+
+  const concat = base.join("");
+  const underscore = base.join("_");
+  const dash = base.join("-");
+  const initials = base.map((t) => t[0] ?? "").join("");
+  const firstPlusRest = base[0] + base.slice(1).map((t) => t[0] ?? "").join("");
+
+  return uniq([
+    concat,
+    underscore,
+    dash,
+    `${concat}app`,
+    `${concat}hq`,
+    `get${concat}`,
+    `the${concat}`,
+    firstPlusRest,
+    initials.length >= 2 ? initials : "",
+  ]).filter(Boolean);
+}

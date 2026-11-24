@@ -3,9 +3,12 @@ import {
   resolveAvailability,
   MockServiceProvider,
   SERVICE_CATALOG,
+  classifyInput,
+  generateCandidates,
   type AgentToUi,
   type AvailabilityResult,
   type AvailabilityState,
+  type InputKind,
   type ServiceCategory,
 } from '@pmh/core';
 import { useNavigate } from 'react-router-dom';
@@ -42,7 +45,12 @@ export function SearchPage() {
   const [results, setResults] = useState<Record<string, AvailabilityResult>>(launch.results);
   const [running, setRunning] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [suggestKind, setSuggestKind] = useState<InputKind | null>(null);
+  const [suggestEnriched, setSuggestEnriched] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const requestIdRef = useRef<string>('');
+  const suggestIdRef = useRef<string>('');
 
   const serviceById = useMemo(() => new Map(SERVICE_CATALOG.map((s) => [s.id, s])), []);
 
@@ -58,15 +66,23 @@ export function SearchPage() {
       if (e.type === 'availabilityDone' && e.requestId === requestIdRef.current) {
         setRunning(false);
       }
+      if (e.type === 'handleSuggestions' && e.requestId === suggestIdRef.current) {
+        setSuggestions(e.candidates);
+        setSuggestKind(e.kind);
+        setSuggestEnriched(e.enriched);
+        setSuggesting(false);
+      }
     },
     [launch],
   );
 
   const { status, send } = useAgent(onEvent);
 
-  const runCheck = async () => {
-    const trimmed = name.trim();
+  /** Run the actual availability check for a concrete handle. */
+  const checkHandle = async (handle: string) => {
+    const trimmed = handle.trim();
     if (!trimmed || running) return;
+    setName(trimmed);
     setQuery(trimmed);
     setResults({});
     setFilter('all');
@@ -93,6 +109,39 @@ export function SearchPage() {
     setRunning(false);
   };
 
+  /** Fetch suggestions (agent LLM when online, deterministic core when offline). */
+  const getSuggestions = (raw: string) => {
+    const cls = classifyInput(raw);
+    if (status === 'online') {
+      const requestId = `sug_${Date.now()}`;
+      suggestIdRef.current = requestId;
+      setSuggesting(true);
+      send({ type: 'suggestHandles', requestId, input: raw });
+      return;
+    }
+    // Offline: deterministic candidates from core.
+    setSuggestions(generateCandidates(cls, raw));
+    setSuggestKind(cls.kind);
+    setSuggestEnriched(false);
+  };
+
+  /**
+   * Smart primary action. A single-word input is a concrete username -> check
+   * directly. A brand name or description -> propose handle candidates first.
+   */
+  const onSearch = () => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    setSuggestions([]);
+    setSuggestKind(null);
+    const cls = classifyInput(trimmed);
+    if (cls.kind === 'username') {
+      void checkHandle(trimmed);
+    } else {
+      getSuggestions(trimmed);
+    }
+  };
+
   const all = Object.values(results);
   const counts: Record<AvailabilityState, number> = {
     available: all.filter((r) => r.state === 'available').length,
@@ -117,6 +166,16 @@ export function SearchPage() {
 
   const started = query.length > 0;
 
+  // A gentle hint describing how the current input is interpreted.
+  const interpretation = (() => {
+    const t = name.trim();
+    if (!t || started) return null;
+    const kind = classifyInput(t).kind;
+    if (kind === 'username') return `Looks like a username — we'll check “${t}” directly.`;
+    if (kind === 'brandName') return `Looks like a brand name — we'll suggest handle variants.`;
+    return `Looks like a brand description — we'll suggest handles that fit.`;
+  })();
+
   return (
     <div>
       <h1 className="pmh-page-title">Find your handle 🔮</h1>
@@ -134,14 +193,43 @@ export function SearchPage() {
         <input
           className="pmh-input"
           value={name}
-          placeholder="your brand name…"
+          placeholder="a username, a brand name, or describe your brand…"
           onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && runCheck()}
+          onKeyDown={(e) => e.key === 'Enter' && onSearch()}
         />
-        <button className="pmh-btn" onClick={runCheck} disabled={running}>
-          {running ? '🔮 Summoning…' : 'Check'}
+        <button className="pmh-btn" onClick={onSearch} disabled={running || suggesting}>
+          {running ? '🔮 Summoning…' : suggesting ? '✨ Thinking…' : 'Search'}
         </button>
       </div>
+
+      {interpretation && (
+        <p className="pmh-page-sub" style={{ marginTop: '-0.75rem' }}>
+          {interpretation}
+        </p>
+      )}
+
+      {suggestions.length > 0 && (
+        <div className="pmh-suggest">
+          <div className="pmh-suggest-head">
+            <span>
+              {suggestKind === 'description'
+                ? '✨ Suggested handles for your brand'
+                : '✨ Pick a handle to check'}
+              {suggestEnriched && <span className="pmh-badge-ai">AI</span>}
+            </span>
+            <button className="pmh-btn ghost sm" onClick={() => getSuggestions(name.trim())} disabled={suggesting}>
+              ↻ More
+            </button>
+          </div>
+          <div className="pmh-suggest-chips">
+            {suggestions.map((h) => (
+              <button key={h} className="pmh-suggest-chip" onClick={() => checkHandle(h)}>
+                {h}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {started && !running && all.length > 0 && (
         <div className="pmh-cta-row">

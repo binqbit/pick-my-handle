@@ -421,6 +421,40 @@ code {
 /* when a state chip is active, keep the readable pumpkin fill */
 .pmh-chip.active { color: #1a0d04 !important; }
 
+/* ── Suggestions ───────────────────────────────────────────────────────── */
+.pmh-suggest {
+  padding: 1rem 1.1rem; margin-bottom: 1.25rem;
+  border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--pmh-bg-card), var(--pmh-bg-card-hi));
+  border: 1px solid var(--pmh-border-hi);
+  animation: cardIn 0.3s var(--ease) both;
+}
+.pmh-suggest-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;
+  font-weight: 700; margin-bottom: 0.75rem;
+}
+.pmh-suggest-head > span { display: inline-flex; align-items: center; gap: 0.5rem; }
+.pmh-badge-ai {
+  font-size: 0.6rem; font-weight: 800; letter-spacing: 0.6px;
+  color: #0e0717;
+  background: linear-gradient(90deg, var(--pmh-ecto), var(--pmh-candy-2));
+  padding: 0.1rem 0.4rem; border-radius: 5px;
+}
+.pmh-suggest-chips { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.pmh-suggest-chip {
+  padding: 0.5rem 0.9rem; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--pmh-border-hi);
+  background: var(--pmh-bg-elev); color: var(--pmh-ghost);
+  font-size: 0.9rem; font-weight: 600; font-family: inherit;
+  transition: all 0.15s var(--ease);
+}
+.pmh-suggest-chip:hover {
+  transform: translateY(-2px);
+  border-color: var(--pmh-pumpkin);
+  box-shadow: 0 6px 16px rgba(255,122,26,0.22);
+}
+.pmh-btn.sm { padding: 0.4rem 0.75rem; font-size: 0.82rem; box-shadow: none; }
+
 /* ── Summary stat bar ──────────────────────────────────────────────────── */
 .pmh-stats { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
 .pmh-stat {
