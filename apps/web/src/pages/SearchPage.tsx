@@ -170,14 +170,14 @@ export function SearchPage() {
     }
 
     if (cls.kind === 'brandName') {
-      // Deterministic combos in order: concat, dash, underscore (+ a couple).
+      // Deterministic combos in order: concat, dash, underscore.
       const combos = generateCandidates(cls, trimmed);
       setSuggestKind('brandName');
       setSuggestEnriched(false);
-      // Auto-check the primary (concat); show the rest as one-click chips.
-      const [primary, ...rest] = combos;
-      setSuggestions(rest);
-      if (primary) void checkHandle(primary);
+      // Show ALL variants as chips (concat included); auto-check the concat one
+      // and mark it active so it's clear which results are on screen.
+      setSuggestions(combos);
+      if (combos[0]) void checkHandle(combos[0]);
       return;
     }
 
@@ -294,7 +294,11 @@ export function SearchPage() {
           </div>
           <div className="pmh-suggest-chips">
             {suggestions.map((h) => (
-              <button key={h} className="pmh-suggest-chip" onClick={() => checkHandle(h)}>
+              <button
+                key={h}
+                className={`pmh-suggest-chip ${h === query ? 'active' : ''}`}
+                onClick={() => checkHandle(h)}
+              >
                 {h}
               </button>
             ))}

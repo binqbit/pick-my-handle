@@ -518,6 +518,12 @@ code {
   border-color: var(--pmh-pumpkin);
   box-shadow: 0 6px 16px rgba(255,122,26,0.22);
 }
+.pmh-suggest-chip.active {
+  border-color: transparent;
+  color: #1a0d04;
+  background: linear-gradient(90deg, var(--pmh-pumpkin), var(--pmh-pumpkin-2));
+  box-shadow: 0 6px 16px rgba(255,122,26,0.3);
+}
 .pmh-btn.sm { padding: 0.4rem 0.75rem; font-size: 0.82rem; box-shadow: none; }
 
 /* ── Summary stat bar ──────────────────────────────────────────────────── */
