@@ -50,6 +50,8 @@ export function SearchPage() {
   const [suggestEnriched, setSuggestEnriched] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [suggested, setSuggested] = useState(false);
+  /** The original brand query that produced the current suggestions. */
+  const [lastQuery, setLastQuery] = useState('');
   const requestIdRef = useRef<string>('');
   const suggestIdRef = useRef<string>('');
 
@@ -89,7 +91,8 @@ export function SearchPage() {
   const checkHandle = async (handle: string) => {
     const trimmed = handle.trim();
     if (!trimmed || running) return;
-    setName(trimmed);
+    // Note: we intentionally do NOT overwrite the input box here, so the user's
+    // original brand query is preserved for "More".
     setQuery(trimmed);
     setResults({});
     setFilter('all');
@@ -118,16 +121,19 @@ export function SearchPage() {
 
   /** Fetch suggestions (agent LLM when online, deterministic core when offline). */
   const getSuggestions = (raw: string) => {
-    const cls = classifyInput(raw);
+    const trimmedRaw = raw.trim();
+    setLastQuery(trimmedRaw); // remember the original brand query for "More"
+    setName(trimmedRaw); // restore it into the input so it can be edited
+    const cls = classifyInput(trimmedRaw);
     if (status === 'online') {
       const requestId = `sug_${Date.now()}`;
       suggestIdRef.current = requestId;
       setSuggesting(true);
-      send({ type: 'suggestHandles', requestId, input: raw });
+      send({ type: 'suggestHandles', requestId, input: trimmedRaw });
       return;
     }
     // Offline: deterministic candidates from core (ASCII only).
-    setSuggestions(generateCandidates(cls, raw));
+    setSuggestions(generateCandidates(cls, trimmedRaw));
     setSuggestKind(cls.kind);
     setSuggestEnriched(false);
   };
@@ -246,8 +252,12 @@ export function SearchPage() {
                 : '✨ Pick a handle to check'}
               {suggestEnriched && <span className="pmh-badge-ai">AI</span>}
             </span>
-            <button className="pmh-btn ghost sm" onClick={() => getSuggestions(name.trim())} disabled={suggesting}>
-              ↻ More
+            <button
+              className="pmh-btn ghost sm"
+              onClick={() => getSuggestions(name.trim() || lastQuery)}
+              disabled={suggesting}
+            >
+              {suggesting ? '✨ …' : '↻ More'}
             </button>
           </div>
           <div className="pmh-suggest-chips">
@@ -257,6 +267,10 @@ export function SearchPage() {
               </button>
             ))}
           </div>
+          <p className="pmh-page-sub" style={{ margin: '0.75rem 0 0', fontSize: '0.8rem' }}>
+            Tip: your request is kept in the box above — tweak or add to it and press{' '}
+            <strong>More</strong> for fresh ideas, or click a handle to check it.
+          </p>
         </div>
       )}
 
