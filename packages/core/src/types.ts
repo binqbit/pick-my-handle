@@ -7,6 +7,8 @@
  * three packages interoperate without translation.
  */
 
+import type { CheckMethod, CheckProbe } from "./checks.js";
+
 // ---------------------------------------------------------------------------
 // Handle and Service
 // ---------------------------------------------------------------------------
@@ -27,6 +29,16 @@ export interface NamingRule {
   test: (name: Handle) => boolean;
 }
 
+/** Broad grouping for the UI's top-lists. */
+export type ServiceCategory =
+  | "social"
+  | "developer"
+  | "content"
+  | "gaming"
+  | "commerce"
+  | "professional"
+  | "messaging";
+
 export interface ServiceDescriptor {
   id: ServiceId;
   displayName: string;
@@ -35,6 +47,16 @@ export interface ServiceDescriptor {
   capability: "api" | "browser" | "manual-app";
   mode: "live" | "test";
   namingRules?: NamingRule[];
+  /** Grouping for top-lists in the UI. */
+  category?: ServiceCategory;
+  /**
+   * How this service's availability is checked. When omitted, treated as
+   * "manual". Only `public-http` / `public-api` are checked automatically in
+   * this release; `auth-required` is planned for the next release.
+   */
+  checkMethod?: CheckMethod;
+  /** Declarative probe used when checkMethod is public-http/public-api. */
+  checkProbe?: CheckProbe;
 }
 
 // ---------------------------------------------------------------------------
@@ -207,7 +229,9 @@ export type UiToAgent =
   | { type: "resume"; sessionId: SessionId }
   | { type: "abort"; taskId: TaskId }
   | { type: "userCompleted"; taskId: TaskId }
-  | { type: "userDecision"; taskId: TaskId; decision: UserDecision };
+  | { type: "userDecision"; taskId: TaskId; decision: UserDecision }
+  /** Request an availability check for `name`; optional service id subset. */
+  | { type: "checkAvailability"; requestId: string; name: Handle; serviceIds?: ServiceId[] };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -222,7 +246,11 @@ export type AgentToUi =
     }
   | { type: "checkpointed"; taskId: TaskId; cursor: number }
   | { type: "error"; taskId: TaskId; reason: string }
-  | { type: "agentReady"; version: string };
+  | { type: "agentReady"; version: string }
+  /** Streamed as each service resolves during a checkAvailability run. */
+  | { type: "availabilityResult"; requestId: string; result: AvailabilityResult }
+  /** Emitted once a checkAvailability run completes. */
+  | { type: "availabilityDone"; requestId: string; name: Handle; reportPath?: string };
 
 /** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
 export interface AgentControlChannel {

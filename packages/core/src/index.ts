@@ -2,6 +2,7 @@
 export * from './types.js';
 
 // Pure domain logic.
+export * from './checks.js';
 export * from './availability.js';
 export * from './planner.js';
 export * from './status.js';

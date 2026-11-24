@@ -4,6 +4,9 @@ import type { AgentConfig } from './config.js';
 import type { AgentDriver } from './drivers/types.js';
 import { MockAgentDriver } from './drivers/mock.js';
 import { PlaywrightAgentDriver } from './drivers/playwright.js';
+import { SERVICE_CATALOG, findService } from './catalog.js';
+import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.js';
+import { ReportStore } from './checker/reportStore.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'playwright') {
@@ -27,6 +30,7 @@ function parseCommand(data: unknown): UiToAgent | null {
 
 export function startAgentServer(config: AgentConfig): WebSocketServer {
   const driver = makeDriver(config);
+  const reportStore = new ReportStore(config.dataDir);
   const wss = new WebSocketServer({ host: config.host, port: config.port });
 
   wss.on('connection', (socket: WebSocket) => {
@@ -34,12 +38,24 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
     };
 
-    // Greet the UI so it knows the agent is up and which driver is active.
     send({ type: 'agentReady', version: `pmh-agent/${driver.kind}` });
 
     socket.on('message', (raw) => {
       const msg = parseCommand(raw.toString());
       if (!msg) return;
+
+      // Availability checking is handled by the server (not a browser driver).
+      if (msg.type === 'checkAvailability') {
+        void handleCheck(msg, send, reportStore).catch((err: unknown) => {
+          send({
+            type: 'error',
+            taskId: msg.requestId,
+            reason: err instanceof Error ? err.message : String(err),
+          });
+        });
+        return;
+      }
+
       void driver.handle(msg, send).catch((err: unknown) => {
         const taskId = 'taskId' in msg ? (msg as { taskId: string }).taskId : 'unknown';
         send({ type: 'error', taskId, reason: err instanceof Error ? err.message : String(err) });
@@ -50,4 +66,30 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
   wss.on('close', () => void driver.dispose());
 
   return wss;
+}
+
+async function handleCheck(
+  msg: Extract<UiToAgent, { type: 'checkAvailability' }>,
+  send: (event: AgentToUi) => void,
+  reportStore: ReportStore,
+): Promise<void> {
+  const services = msg.serviceIds?.length
+    ? msg.serviceIds.map(findService).filter((s): s is NonNullable<typeof s> => !!s)
+    : SERVICE_CATALOG;
+
+  const report = await runAvailabilityCheck(
+    msg.name,
+    services,
+    DEFAULT_RUN_OPTIONS,
+    (result) => send({ type: 'availabilityResult', requestId: msg.requestId, result }),
+  );
+
+  let reportPath: string | undefined;
+  try {
+    reportPath = await reportStore.save(report);
+  } catch {
+    // Persisting is best-effort; the UI already has the streamed results.
+  }
+
+  send({ type: 'availabilityDone', requestId: msg.requestId, name: msg.name, ...(reportPath ? { reportPath } : {}) });
 }
