@@ -17,6 +17,8 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
   const frameSize = useRef<{ w: number; h: number }>({ w: 1280, h: 800 });
   const dragging = useRef(false);
   const [connected, setConnected] = useState(false);
+  const connectedRef = useRef(false);
+  const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   /** In-page expanded mode: a large centered overlay (not OS fullscreen). */
   const [expanded, setExpanded] = useState(false);
@@ -24,6 +26,11 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
   const onEvent = useCallback(
     (e: AgentToUi) => {
       if (e.type === 'screencastFrame' && e.service === service) {
+        // A frame means we're live — flip connected even if the open-ack was
+        // missed or raced. This prevents "connecting…" from spinning forever.
+        connectedRef.current = true;
+        setConnected(true);
+        setError(null);
         frameSize.current = { w: e.width, h: e.height };
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -36,16 +43,40 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
         };
         img.src = `data:image/jpeg;base64,${e.data}`;
       }
-      if (e.type === 'sandboxViewOpened' && e.service === service) setConnected(e.ok);
+      if (e.type === 'sandboxViewOpened' && e.service === service) {
+        if (e.ok) {
+          connectedRef.current = true;
+          setConnected(true);
+          setError(null);
+        } else {
+          setError(e.reason ?? 'could not open the live session');
+        }
+      }
     },
     [service],
   );
 
   const { send } = useAgent(onEvent);
 
+  // Open the view, and RETRY if nothing arrives (the session may still be
+  // opening, or an open request raced the agent). Stops retrying once a frame
+  // or ack flips `connected`.
   useEffect(() => {
-    send({ type: 'openSandboxView', service });
-    return () => send({ type: 'closeSandboxView', service });
+    let tries = 0;
+    const open = () => send({ type: 'openSandboxView', service });
+    open();
+    const retry = setInterval(() => {
+      tries += 1;
+      if (connectedRef.current || tries > 6) {
+        clearInterval(retry);
+        return;
+      }
+      open();
+    }, 2500);
+    return () => {
+      clearInterval(retry);
+      send({ type: 'closeSandboxView', service });
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service]);
 
@@ -126,8 +157,20 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
       <div className="pmh-sv-scroll">
         {!connected && (
           <div className="pmh-sv-loading">
-            <span className="pmh-sv-spinner" aria-hidden />
-            <span>Connecting to the live session…</span>
+            {error ? (
+              <>
+                <span style={{ fontSize: '1.6rem' }}>🕸️</span>
+                <span>{error}</span>
+                <button className="pmh-btn ghost sm" onClick={() => send({ type: 'openSandboxView', service })}>
+                  ↻ Retry
+                </button>
+              </>
+            ) : (
+              <>
+                <span className="pmh-sv-spinner" aria-hidden />
+                <span>Connecting to the live session…</span>
+              </>
+            )}
           </div>
         )}
         <canvas

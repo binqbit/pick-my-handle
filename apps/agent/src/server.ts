@@ -77,20 +77,33 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
       // Live sandbox view: stream the backend (headless) session to the UI and
       // proxy user input back — manual control INSIDE the app (no OS window).
       if (msg.type === 'openSandboxView') {
+        const service = msg.service;
         const mgr = driver.getSandboxManager?.();
-        const sandbox = mgr?.get(msg.service);
-        if (!mgr || !sandbox) {
-          send({ type: 'sandboxViewOpened', service: msg.service, ok: false, reason: 'no active session' });
+        if (!mgr) {
+          send({ type: 'sandboxViewOpened', service, ok: false, reason: 'no sandbox manager' });
           return;
         }
-        void screencasts
-          .open(msg.service, sandbox, (f) =>
-            send({ type: 'screencastFrame', service: msg.service, data: f.data, width: f.width, height: f.height }),
-          )
-          .then(() => send({ type: 'sandboxViewOpened', service: msg.service, ok: true }))
-          .catch((err: unknown) =>
-            send({ type: 'sandboxViewOpened', service: msg.service, ok: false, reason: err instanceof Error ? err.message : String(err) }),
-          );
+        // The sandbox may still be opening (the node just started), so wait a
+        // short while for it to appear instead of failing immediately.
+        void (async () => {
+          let sandbox = mgr.get(service);
+          for (let i = 0; i < 20 && !sandbox; i++) {
+            await new Promise((r) => setTimeout(r, 250));
+            sandbox = mgr.get(service);
+          }
+          if (!sandbox) {
+            send({ type: 'sandboxViewOpened', service, ok: false, reason: 'no active session' });
+            return;
+          }
+          try {
+            await screencasts.open(service, sandbox, (f) =>
+              send({ type: 'screencastFrame', service, data: f.data, width: f.width, height: f.height }),
+            );
+            send({ type: 'sandboxViewOpened', service, ok: true });
+          } catch (err) {
+            send({ type: 'sandboxViewOpened', service, ok: false, reason: err instanceof Error ? err.message : String(err) });
+          }
+        })();
         return;
       }
       if (msg.type === 'closeSandboxView') {

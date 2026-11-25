@@ -45,13 +45,25 @@ export class Screencast {
       this.cdp?.send('Page.screencastFrameAck', { sessionId: p.sessionId }).catch(() => undefined);
     });
 
-    await this.cdp.send('Page.startScreencast', {
-      format: 'jpeg',
-      quality: 60,
-      maxWidth: 1280,
-      maxHeight: 800,
-      everyNthFrame: 1,
+    const begin = () =>
+      this.cdp
+        ?.send('Page.startScreencast', {
+          format: 'jpeg',
+          quality: 60,
+          maxWidth: 1280,
+          maxHeight: 800,
+          everyNthFrame: 1,
+        })
+        .catch(() => undefined);
+    await begin();
+
+    // When the FormAgent navigates the page (clicks Next → new document), CDP
+    // can pause the screencast; re-arm it so the live view keeps streaming
+    // instead of freezing on the old frame.
+    this.cdp.on('Page.frameNavigated', () => {
+      void begin();
     });
+    page.on('load', () => void begin());
 
     // CDP screencast is change-driven: a fully static page yields only the
     // initial frame. Keep the view live by nudging a repaint on a timer when
