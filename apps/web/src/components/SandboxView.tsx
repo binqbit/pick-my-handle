@@ -10,7 +10,20 @@ import { useAgent } from '../agent/useAgent.js';
  * text, and editing/navigation keys (Backspace, Delete, arrows, Enter, Tab) with
  * modifiers (Ctrl/Cmd+A/C/V/X/Z). Supports zoom and fullscreen.
  */
-export function SandboxView({ service, onClose }: { service: ServiceId; onClose: () => void }) {
+export function SandboxView({
+  service,
+  onClose,
+  stopped,
+  onStop,
+  onContinue,
+}: {
+  service: ServiceId;
+  onClose: () => void;
+  /** Agent run controls, shown inside the live-view bar when provided. */
+  stopped?: boolean;
+  onStop?: () => void;
+  onContinue?: () => void;
+}) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
@@ -149,6 +162,13 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
           <button className="pmh-btn ghost sm" onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))} title="Zoom in">+</button>
           <button className="pmh-btn ghost sm" onClick={() => setZoom(1)} title="Reset zoom">1:1</button>
         </div>
+        {onStop && onContinue && (
+          stopped ? (
+            <button className="pmh-btn candy sm" onClick={onContinue} title="Resume the agent">▶ Continue</button>
+          ) : (
+            <button className="pmh-btn ghost sm" onClick={onStop} title="Stop the agent">⏸ Stop</button>
+          )
+        )}
         <button className="pmh-btn ghost sm" onClick={() => setExpanded((v) => !v)}>
           {expanded ? '🗕 Shrink' : '🗖 Expand'}
         </button>

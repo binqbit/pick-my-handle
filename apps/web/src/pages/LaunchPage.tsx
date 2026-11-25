@@ -136,21 +136,6 @@ export function LaunchPage() {
           )}
         </div>
       ) : (
-        <>
-        <div className="pmh-run-controls">
-          {stopped ? (
-            <button className="pmh-btn candy" onClick={continueAgent} disabled={status !== 'online'}>
-              ▶ Continue
-            </button>
-          ) : (
-            <button className="pmh-btn ghost" onClick={stopAgent} disabled={status !== 'online'}>
-              ⏸ Stop agent
-            </button>
-          )}
-          <span className="pmh-page-sub" style={{ margin: 0, alignSelf: 'center' }}>
-            {stopped ? 'Agent is paused — press Continue to resume.' : 'Agent is working. Press Stop to pause it anytime.'}
-          </span>
-        </div>
         <div className="pmh-pipe-grid">
           {nodes.map((n) => (
             <div
@@ -179,6 +164,19 @@ export function LaunchPage() {
                 >
                   {viewing === n.viewKey ? 'Hide' : '🖥️ View'}
                 </button>
+                {/* Stop / Continue right where you're looking — on the card of
+                    the node the agent is working on (or any live node). */}
+                {n.status !== 'done' && n.status !== 'failed' && n.status !== 'queued' && (
+                  stopped ? (
+                    <button className="pmh-btn candy sm" onClick={continueAgent} disabled={status !== 'online'}>
+                      ▶ Continue
+                    </button>
+                  ) : (
+                    <button className="pmh-btn ghost sm" onClick={stopAgent} disabled={status !== 'online'}>
+                      ⏸ Stop
+                    </button>
+                  )
+                )}
                 {n.status === 'needsHuman' && (
                   <>
                     <button
@@ -200,13 +198,18 @@ export function LaunchPage() {
               </div>
               {viewing === n.viewKey && (
                 <div style={{ marginTop: '0.6rem' }}>
-                  <SandboxView service={n.viewKey} onClose={() => setViewing(null)} />
+                  <SandboxView
+                    service={n.viewKey}
+                    onClose={() => setViewing(null)}
+                    stopped={stopped}
+                    onStop={stopAgent}
+                    onContinue={continueAgent}
+                  />
                 </div>
               )}
             </div>
           ))}
         </div>
-        </>
       )}
     </div>
   );
