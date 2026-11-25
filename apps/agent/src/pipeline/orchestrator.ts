@@ -35,6 +35,8 @@ export class PipelineOrchestrator {
   private cursor = 0;
   private running = false;
   private waiting: string | null = null; // nodeId currently awaiting the human
+  /** Email provider id for this run (used to pick the readiness-probe URL). */
+  private emailId: string | undefined;
 
   private readonly registry: SessionRegistry;
 
@@ -109,6 +111,7 @@ export class PipelineOrchestrator {
     services: ServiceId[],
     domains: string[],
   ): Promise<void> {
+    this.emailId = prep.email;
     const names: Record<ServiceId, string> = {};
     for (const s of services) names[s] = getService(s)?.displayName ?? s;
 
@@ -377,24 +380,85 @@ export class PipelineOrchestrator {
       return true;
     }
 
-    // A node is DONE only when the account is actually USABLE — there is a
-    // positive signal that registration finished (signed in / account exists /
-    // a clear success page). This is REQUIRED for every node, regardless of how
-    // the form loop ended. Running out of steps, reaching an unknown page, or
-    // any pending/required verification is NOT done — it's handed to the user.
-    const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
-    if (!confirmed) {
+    // A node is DONE only after an ACTIVE verification that the account is
+    // usable — the agent navigates to a known logged-in destination and checks
+    // it actually loads (not bounced to a login/signup/verify page). Passive
+    // "I don't see a problem on the current page" is NOT enough: a slow or
+    // unexpected page must never be mistaken for success.
+    this.setStatus(node, 'working', 'checking the account is really ready…');
+    const ready = await this.verifyAccountReady(node, handle, sandbox);
+    if (!ready.ok) {
       const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
       this.sayToChat(
-        `I've done what I can on ${node.displayName}, but the account isn't usable yet — there's still a required step (likely a verification). Please finish it in the live view, then confirm.`,
+        `I've done what I can on ${node.displayName}, but I couldn't confirm the account actually works yet (${ready.reason}). There's likely a required verification — please finish it in the live view, then confirm.`,
         viewKey,
       );
       this.pauseForHuman(node, viewKey, reason, false);
       return true;
     }
 
-    this.setStatus(node, 'done', 'account is ready to use');
+    this.sayToChat(`✅ Confirmed: your ${node.displayName} account is ready to use.`, viewKey);
+    this.setStatus(node, 'done', 'account verified — ready to use');
     return false;
+  }
+
+  /**
+   * ACTIVELY confirm an account is usable: navigate to a known signed-in
+   * destination for the service and verify the page loads a real logged-in area
+   * instead of bouncing to login/signup/verify. Returns ok only on a positive,
+   * post-navigation signal — so a pending verification, an unknown page, or a
+   * redirect back to auth all count as NOT ready.
+   */
+  private async verifyAccountReady(
+    node: PipelineNode,
+    handle: Handle,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<{ ok: boolean; reason: string }> {
+    // Never "ready" while an error or verification is on the current page.
+    if ((await sandbox.hasErrorState()).error) return { ok: false, reason: 'the page shows an error' };
+    if ((await sandbox.pendingVerification()).pending) return { ok: false, reason: 'a verification step is required' };
+
+    // The logged-in destination to probe per node.
+    const probeUrl = this.readyProbeUrl(node, handle);
+    if (probeUrl) {
+      try {
+        await sandbox.run({ kind: 'navigate', url: probeUrl });
+        await sandbox.waitReady();
+      } catch {
+        /* navigation issues handled by the signal checks below */
+      }
+      // If probing bounced us to an auth/verify page, it's not ready.
+      const url = sandbox.currentUrl().toLowerCase();
+      if (/login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url)) {
+        return { ok: false, reason: 'it redirected back to sign-in / verification' };
+      }
+      if ((await sandbox.pendingVerification()).pending) return { ok: false, reason: 'a verification step is required' };
+      if ((await sandbox.hasErrorState()).error) return { ok: false, reason: 'the account area shows an error' };
+    }
+
+    // Positive signal on the (post-navigation) page.
+    const complete = await this.nodeLooksComplete(node, handle, sandbox);
+    return complete
+      ? { ok: true, reason: 'signed-in / account area loaded' }
+      : { ok: false, reason: "I couldn't confirm you're signed in" };
+  }
+
+  /** A known logged-in URL to probe for readiness, per node. */
+  private readyProbeUrl(node: PipelineNode, handle: Handle): string | null {
+    if (node.kind === 'email') {
+      const email = EMAIL_PROVIDERS.find((e) => e.id === this.emailId);
+      // Mail inbox / account home only loads when signed in.
+      if (email?.id === 'gmail') return 'https://mail.google.com/mail/u/0/';
+      if (email?.id === 'microsoft') return 'https://outlook.live.com/mail/';
+      if (email?.id === 'proton') return 'https://mail.proton.me/u/0/inbox';
+      return null;
+    }
+    if (node.kind === 'registrar') return null; // registrar dashboards vary; rely on signals
+    // Service profile page: loads for a real account, 404/redirects otherwise.
+    const svc = node.service ? getService(node.service) : undefined;
+    const tmpl = svc?.checkProbe?.urlTemplate;
+    if (tmpl && tmpl.includes('{handle}')) return tmpl.replace('{handle}', handle);
+    return null;
   }
 
   /**
@@ -425,7 +489,6 @@ export class PipelineOrchestrator {
         (await sandbox.hasSelector("a[href*='signout' i]")) ||
         (await sandbox.hasSelector("a[href*='sign-out' i]")) ||
         (await sandbox.hasSelector("button[aria-label*='sign out' i]")) ||
-        (await sandbox.hasSelector("[aria-label*='Google Account' i]")) ||
         (await sandbox.hasSelector("[data-testid='UserAvatar'], [data-testid*='account-switcher' i]"));
     } catch {
       /* ignore */
