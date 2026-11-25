@@ -29,6 +29,35 @@ const EMAIL_SIGNIN_URL: Record<string, string> = {
 };
 
 /**
+ * The real human SIGN-UP / SIGN-IN pages per service. The service catalog's
+ * checkProbe.urlTemplate is an API/profile URL (e.g. api.github.com/users/…),
+ * which is NOT a page to register on — using it gave "Not Found". These are the
+ * correct pages for the agent to open per goal.
+ */
+const SERVICE_URLS: Record<string, { signup: string; signin: string }> = {
+  github: { signup: 'https://github.com/signup', signin: 'https://github.com/login' },
+  gitlab: { signup: 'https://gitlab.com/users/sign_up', signin: 'https://gitlab.com/users/sign_in' },
+  x: { signup: 'https://x.com/i/flow/signup', signin: 'https://x.com/i/flow/login' },
+  telegram: { signup: 'https://my.telegram.org/auth', signin: 'https://my.telegram.org/auth' },
+  reddit: { signup: 'https://www.reddit.com/register/', signin: 'https://www.reddit.com/login/' },
+  instagram: { signup: 'https://www.instagram.com/accounts/emailsignup/', signin: 'https://www.instagram.com/accounts/login/' },
+  facebook: { signup: 'https://www.facebook.com/r.php', signin: 'https://www.facebook.com/login/' },
+  linkedin: { signup: 'https://www.linkedin.com/signup', signin: 'https://www.linkedin.com/login' },
+  tiktok: { signup: 'https://www.tiktok.com/signup', signin: 'https://www.tiktok.com/login' },
+  youtube: { signup: 'https://accounts.google.com/signup', signin: 'https://accounts.google.com/signin' },
+  spotify: { signup: 'https://www.spotify.com/signup', signin: 'https://accounts.spotify.com/en/login' },
+  twitch: { signup: 'https://www.twitch.tv/signup', signin: 'https://www.twitch.tv/login' },
+  discord: { signup: 'https://discord.com/register', signin: 'https://discord.com/login' },
+  pinterest: { signup: 'https://www.pinterest.com/', signin: 'https://www.pinterest.com/login/' },
+  npm: { signup: 'https://www.npmjs.com/signup', signin: 'https://www.npmjs.com/login' },
+  dockerhub: { signup: 'https://hub.docker.com/signup', signin: 'https://hub.docker.com/login' },
+  pypi: { signup: 'https://pypi.org/account/register/', signin: 'https://pypi.org/account/login/' },
+  medium: { signup: 'https://medium.com/m/signin', signin: 'https://medium.com/m/signin' },
+  devto: { signup: 'https://dev.to/enter', signin: 'https://dev.to/enter' },
+  producthunt: { signup: 'https://www.producthunt.com/', signin: 'https://www.producthunt.com/' },
+};
+
+/**
  * Orchestrates the foundation-first registration pipeline:
  *   email  ->  registrar (if domains)  ->  services (priority order)
  *
@@ -94,8 +123,16 @@ export class PipelineOrchestrator {
     if (node.kind === 'registrar') {
       return REGISTRARS.find((r) => r.id === prep.registrar)?.url || 'about:blank';
     }
+    // Service node: open the real signup/signin PAGE (not the API/profile URL
+    // from the check probe, which is "Not Found" as a page).
+    if (node.service && SERVICE_URLS[node.service]) {
+      const urls = SERVICE_URLS[node.service]!;
+      return loggingIn ? urls.signin : urls.signup;
+    }
+    // Fallback: derive the site origin from the probe URL (never the API host).
     const svc = node.service ? getService(node.service) : undefined;
-    const base = svc?.checkProbe?.urlTemplate.replace(/\{handle\}.*$/, '') ?? '';
+    const tmpl = svc?.checkProbe?.urlTemplate ?? '';
+    const base = tmpl.replace(/\{handle\}.*$/, '').replace('api.', 'www.');
     return base.startsWith('http') ? base : 'about:blank';
   }
 
