@@ -72,12 +72,15 @@ export class PipelineOrchestrator {
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
-    // Mirror meaningful transitions into the debug chat as status notes.
-    if (status === 'working' || status === 'done' || status === 'failed') {
+    // Mirror only MEANINGFUL transitions into the debug chat — not every
+    // per-field working update (that would flood the chat with low-level noise;
+    // the live per-action detail stays on the Register card). Pauses are mirrored
+    // separately in pauseForHuman.
+    if (status === 'done' || status === 'failed') {
       this.send({
         type: 'agentMessage',
         role: 'status',
-        text: `${node.displayName}: ${detail}`,
+        text: status === 'done' ? `✅ ${node.displayName}: ${detail}` : `💀 ${node.displayName}: ${detail}`,
         viewKey: this.viewKey(node),
         at: Date.now(),
       });

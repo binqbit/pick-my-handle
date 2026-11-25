@@ -71,6 +71,44 @@ export class FormAgent {
   }
 
   /**
+   * Fill date-of-birth fields directly from the known facts — month, day, year
+   * (handles native inputs, custom dropdowns, and segmented fields). The LLM is
+   * NOT allowed to choose date values (it tended to transcribe the current date
+   * instead of the user's DOB). Returns true if it set at least one empty DOB
+   * field this pass. Never overwrites a field that already has a value.
+   */
+  private async fillDobDeterministically(
+    sandbox: BrowserSandbox,
+    snap: InteractableSnapshot,
+    facts: Record<string, string>,
+  ): Promise<boolean> {
+    if (!facts.birthYear || !facts.birthDay || !facts.birthMonth) return false;
+    let changed = false;
+
+    for (const it of snap.items) {
+      if (it.kind === 'button' || it.disabled) continue;
+      if ((it.value ?? '').trim()) continue; // already set
+      const label = it.label.toLowerCase();
+      // Only act on clearly date-of-birth-related fields.
+      const isMonth = /month|\bmm\b/.test(label);
+      const isDay = /\bday\b|\bdd\b/.test(label);
+      const isYear = /year|\byyyy\b/.test(label);
+      if (!isMonth && !isDay && !isYear) continue;
+
+      let value = '';
+      if (isMonth) value = it.kind === 'select' ? facts.birthMonthName || facts.birthMonth : facts.birthMonth;
+      else if (isDay) value = facts.birthDay;
+      else if (isYear) value = facts.birthYear;
+      if (!value) continue;
+
+      const action = it.kind === 'select' ? ('select' as const) : ('fill' as const);
+      const res = await sandbox.applyFormAction({ kind: action, ref: it.ref, value });
+      if (res.ok) changed = true;
+    }
+    return changed;
+  }
+
+  /**
    * Run the smart fill/advance loop on the current page until the step is done,
    * a real blocker appears, or we exhaust the turn budget. Returns the final
    * outcome so the orchestrator can either advance or pause for the human.
@@ -94,6 +132,16 @@ export class FormAgent {
         return { status: 'needsHuman', reason: blocker };
       }
 
+      // Date of birth is filled DETERMINISTICALLY (never by the LLM) so the agent
+      // can't transcribe a wrong/current date. If we set anything, re-snapshot so
+      // the planner sees the updated values and moves on.
+      const dob = await this.fillDobDeterministically(sandbox, snap, facts);
+      if (dob) {
+        this.report('filled date of birth');
+        await sandbox.waitReady(3_000);
+        continue;
+      }
+
       const plan = await this.plan(snap, facts);
       if (plan.needsHuman) {
         this.report(`needs you: ${plan.needsHuman.reason}${plan.needsHuman.note ? ` — ${plan.needsHuman.note}` : ''}`);
@@ -110,8 +158,12 @@ export class FormAgent {
       let clickedAdvance = false;
       for (const action of plan.actions) {
         const res = await sandbox.applyFormAction(action);
-        const target = action.ref ?? action.kind;
-        this.report(`${action.kind} ${action.value ? `"${truncate(action.value)}" ` : ''}→ ${res.ok ? 'ok' : `failed (${res.message})`}`);
+        const what = action.value ? `"${truncate(action.value)}" ` : '';
+        this.report(
+          res.ok
+            ? `${action.kind} ${what}→ ok`
+            : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
+        );
         if (action.kind === 'click' && res.ok) clickedAdvance = true;
       }
 
@@ -179,8 +231,9 @@ const SYSTEM_PROMPT =
   'Once every field you can fill has a value, CLICK the advance button instead.\n' +
   '- Fill empty fields you have a fact for. Map intelligently by label (e.g. a field ' +
   'labelled "Year" gets birthYear; a "Month" select gets the option matching birthMonth; ' +
-  '"Day" gets birthDay). For a Month dropdown, use the month NAME (birthMonthName, ' +
-  'e.g. "July") as the value, since options are usually names not numbers.\n' +
+  '"Day" gets birthDay).\n' +
+  '- IMPORTANT: Do NOT fill or select any date-of-birth fields (Month/Day/Year/' +
+  'birthday) — those are handled separately. Skip them entirely.\n' +
   '- For a <select> or custom dropdown (role=combobox/listbox), use kind:"select" with ' +
   'value set to the exact visible OPTION text you want (choose the closest option).\n' +
   '- For gender, if there is a gender field, pick the option matching the gender fact; if ' +
@@ -253,18 +306,15 @@ function heuristicPlan(snap: InteractableSnapshot, facts: Record<string, string>
     if (it.isOtp) continue; // never
 
     const label = it.label;
+    // Date-of-birth fields are handled deterministically elsewhere — skip here.
+    if (match(label, /month|\bmm\b|\bday\b|\bdd\b|year|yyyy|birth/)) continue;
+
     if (it.kind === 'select') {
-      if (match(label, /month/)) pushSelect(actions, it.ref, facts.birthMonthName || facts.birthMonth);
-      else if (match(label, /day/)) pushSelect(actions, it.ref, facts.birthDay);
-      else if (match(label, /year/)) pushSelect(actions, it.ref, facts.birthYear);
-      else if (match(label, /gender|sex/)) pushSelect(actions, it.ref, genderOption(facts.gender));
+      if (match(label, /gender|sex/)) pushSelect(actions, it.ref, genderOption(facts.gender));
       continue;
     }
     // text/number inputs
-    if (match(label, /year|yyyy/)) pushFill(actions, it.ref, facts.birthYear);
-    else if (match(label, /month|mm/)) pushFill(actions, it.ref, facts.birthMonth);
-    else if (match(label, /day|dd/)) pushFill(actions, it.ref, facts.birthDay);
-    else if (match(label, /user|handle|login/)) pushFill(actions, it.ref, facts.username);
+    if (match(label, /user|handle|login/)) pushFill(actions, it.ref, facts.username);
     else if (match(label, /first/)) pushFill(actions, it.ref, facts.firstName);
     else if (match(label, /last|surname|family/)) pushFill(actions, it.ref, facts.lastName);
     else if (match(label, /e.?mail/)) pushFill(actions, it.ref, facts.email);
@@ -299,4 +349,17 @@ function pushSelect(actions: FormActionCmd[], ref: string, value?: string): void
 
 function truncate(s: string, n = 24): string {
   return s.length > n ? `${s.slice(0, n)}…` : s;
+}
+
+/**
+ * Condense a Playwright error (which can be a huge multi-line "Call log") into a
+ * single short clause suitable for the chat/status line.
+ */
+function shortError(msg: string | undefined): string {
+  if (!msg) return 'failed';
+  const firstLine = msg.split('\n')[0]!.trim();
+  if (/timeout/i.test(firstLine)) return 'timed out';
+  if (/not found/i.test(firstLine)) return 'element not found';
+  if (/not visible|detached/i.test(firstLine)) return 'element not ready';
+  return truncate(firstLine, 60);
 }
