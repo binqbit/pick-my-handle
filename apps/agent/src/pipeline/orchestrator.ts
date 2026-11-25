@@ -79,19 +79,24 @@ export class PipelineOrchestrator {
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
-    // Mirror only MEANINGFUL transitions into the debug chat — not every
-    // per-field working update (that would flood the chat with low-level noise;
-    // the live per-action detail stays on the Register card). Pauses are mirrored
-    // separately in pauseForHuman.
-    if (status === 'done' || status === 'failed') {
-      this.send({
-        type: 'agentMessage',
-        role: 'status',
-        text: status === 'done' ? `✅ ${node.displayName}: ${detail}` : `💀 ${node.displayName}: ${detail}`,
-        viewKey: this.viewKey(node),
-        at: Date.now(),
-      });
+    // Completion milestones get a friendly human line in the chat; per-field
+    // working updates stay on the card only (no low-level noise in chat).
+    if (status === 'done') {
+      this.sayToChat(`✅ Finished with ${node.displayName}.`, this.viewKey(node));
+    } else if (status === 'failed') {
+      this.sayToChat(`⚠️ I hit a problem with ${node.displayName}: ${detail}`, this.viewKey(node));
     }
+  }
+
+  /** Send a human, first-person message to the chat sidebar. */
+  private sayToChat(message: string, viewKey?: string): void {
+    this.send({
+      type: 'agentMessage',
+      role: 'status',
+      text: message,
+      ...(viewKey ? { viewKey } : {}),
+      at: Date.now(),
+    });
   }
 
   private snapshot(): void {
@@ -160,6 +165,13 @@ export class PipelineOrchestrator {
       const viewKey = this.viewKey(node);
 
       this.setStatus(node, 'opening', 'opening isolated session…');
+      const label =
+        node.kind === 'email'
+          ? `Setting up your mailbox (${node.displayName})`
+          : node.kind === 'registrar'
+            ? `Opening your domain registrar (${node.displayName})`
+            : `Registering on ${node.displayName}`;
+      this.sayToChat(`${label}…`, this.viewKey(node));
 
       // Restore a saved session (cookies/storageState) if we have one on disk,
       // so a restart/crash resumes the SAME authenticated session.
@@ -311,7 +323,9 @@ export class PipelineOrchestrator {
     const agent = new FormAgent({
       openAiApiKey: this.llm.openAiApiKey,
       openAiModel: this.llm.openAiModel,
+      // Technical detail → card only. Human sentences → chat.
       onProgress: (line) => this.setStatus(node, 'working', line),
+      onSay: (message) => this.sayToChat(message, this.viewKey(node)),
     });
 
     const outcome = await agent.drive(
@@ -320,6 +334,8 @@ export class PipelineOrchestrator {
       {
         password,
         decisive,
+        serviceName: node.displayName,
+        resuming: decisive,
         ...(node.kind === 'service' ? { username: handle } : {}),
         ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
       },
@@ -327,7 +343,8 @@ export class PipelineOrchestrator {
 
     if (outcome.status === 'needsHuman') {
       const reason = mapReason(outcome.reason, node.kind);
-      this.pauseForHuman(node, viewKey, reason);
+      // The FormAgent already posted a friendly explanation via onSay.
+      this.pauseForHuman(node, viewKey, reason, false);
       return true;
     }
 
@@ -342,15 +359,18 @@ export class PipelineOrchestrator {
     //  4) A service node that only ran out of turns must also look complete.
     const verify = await sandbox.pendingVerification();
     if (verify.pending) {
-      this.setStatus(node, 'working', `needs you: ${verify.message ?? 'verification step'}`);
-      this.pauseForHuman(node, viewKey, verify.reason ?? 'confirmAccount');
+      this.sayToChat(
+        `I've entered everything on ${node.displayName}. Now it needs you to verify (${verify.message ?? 'confirm it\'s you'}). Please do that in the live view, then confirm.`,
+        viewKey,
+      );
+      this.pauseForHuman(node, viewKey, verify.reason ?? 'confirmAccount', false);
       return true;
     }
 
     const err = await sandbox.hasErrorState();
     if (err.error) {
-      this.setStatus(node, 'working', `the site reported a problem: ${err.message ?? 'error'}`);
-      this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login');
+      this.sayToChat(`${node.displayName} reported a problem: "${err.message ?? 'error'}". Could you take a look in the live view?`, viewKey);
+      this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login', false);
       return true;
     }
 
@@ -361,8 +381,11 @@ export class PipelineOrchestrator {
       const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
       if (!confirmed) {
         const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
-        this.setStatus(node, 'working', "I couldn't confirm this is finished — it needs you.");
-        this.pauseForHuman(node, viewKey, reason);
+        this.sayToChat(
+          `I've done what I can on ${node.displayName}, but I can't confirm it's fully finished. Could you check it in the live view and finish the last step?`,
+          viewKey,
+        );
+        this.pauseForHuman(node, viewKey, reason, false);
         return true;
       }
     }
@@ -411,7 +434,7 @@ export class PipelineOrchestrator {
     return authenticated;
   }
 
-  private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason): void {
+  private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason, announce = true): void {
     const view: PipelineNodeView = {
       nodeId: node.id,
       kind: node.kind,
@@ -423,13 +446,9 @@ export class PipelineOrchestrator {
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
-    this.send({
-      type: 'agentMessage',
-      role: 'status',
-      text: `⏸ Paused on ${node.displayName}: ${view.detail}`,
-      viewKey,
-      at: Date.now(),
-    });
+    // Only announce in chat when the caller hasn't already said something human
+    // (the FormAgent emits its own friendly explanation before pausing).
+    if (announce) this.sayToChat(`⏸ I've paused on ${node.displayName}. ${view.detail}`, viewKey);
     this.waiting = node.id;
   }
 

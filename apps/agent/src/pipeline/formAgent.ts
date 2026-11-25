@@ -4,8 +4,14 @@ import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../san
 export interface FormAgentOptions {
   openAiApiKey: string | null;
   openAiModel: string;
-  /** Optional progress reporter (surfaced to the UI as the node "detail"). */
+  /** Technical progress line, shown as the node "detail" on the card. */
   onProgress?: (line: string) => void;
+  /**
+   * A human, first-person message for the CHAT — what the agent is doing or
+   * needs, in plain language ("Starting the Gmail signup…", "I've entered your
+   * name and date of birth.", "Please scan the QR code on your phone.").
+   */
+  onSay?: (message: string) => void;
 }
 
 /** What the planner decided for one turn. */
@@ -18,6 +24,11 @@ export interface PlanTurn {
   done?: boolean;
   /** Short human note for the trace/UI. */
   note?: string;
+  /**
+   * A first-person, human sentence for the chat describing what the agent is
+   * about to do or just did on this step (not technical selector spam).
+   */
+  say?: string;
 }
 
 /**
@@ -35,6 +46,15 @@ export class FormAgent {
 
   private report(line: string): void {
     this.opts.onProgress?.(line);
+  }
+
+  /** Emit a human, first-person chat message (deduped against the last one). */
+  private lastSaid = '';
+  private say(message: string): void {
+    const m = message.trim();
+    if (!m || m === this.lastSaid) return;
+    this.lastSaid = m;
+    this.opts.onSay?.(m);
   }
 
   /**
@@ -116,7 +136,7 @@ export class FormAgent {
   async drive(
     sandbox: BrowserSandbox,
     profile: BrandProfile,
-    extra: { username?: string; email?: string; password: string; decisive?: boolean },
+    extra: { username?: string; email?: string; password: string; decisive?: boolean; serviceName?: string; resuming?: boolean },
     maxTurns = 8,
   ): Promise<{
     status: 'completed' | 'needsHuman';
@@ -127,6 +147,11 @@ export class FormAgent {
   }> {
     const facts = this.facts(profile, extra);
     const decisive = extra.decisive === true;
+    const where = extra.serviceName ? ` on ${extra.serviceName}` : '';
+
+    // Opening line so the chat reads like a conversation, not a log.
+    if (extra.resuming) this.say(`Thanks — picking up where we left off${where}.`);
+    else this.say(`Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`);
 
     for (let turn = 0; turn < maxTurns; turn++) {
       await sandbox.waitReady();
@@ -136,6 +161,7 @@ export class FormAgent {
       const blocker = detectBlocker(snap);
       if (blocker) {
         this.report(`needs you: ${blocker}`);
+        this.say(humanBlockerMessage(blocker));
         return { status: 'needsHuman', reason: blocker };
       }
 
@@ -144,6 +170,7 @@ export class FormAgent {
       const verify = await sandbox.pendingVerification();
       if (verify.pending) {
         this.report(`needs you: ${verify.message ?? 'verification'}`);
+        this.say(humanVerifyMessage(verify.reason, verify.message));
         return { status: 'needsHuman', reason: 'code' };
       }
 
@@ -153,15 +180,20 @@ export class FormAgent {
       const dob = await this.fillDobDeterministically(sandbox, snap, facts);
       if (dob) {
         this.report('filled date of birth');
+        this.say('Entered the date of birth.');
         await sandbox.waitReady(3_000);
         continue;
       }
 
       const plan = await this.plan(snap, facts, decisive);
+      // Relay the planner's own human sentence about this step.
+      if (plan.say) this.say(plan.say);
+
       if (plan.needsHuman && decisive) {
         // The user explicitly handed the choice to us — don't pause, just try to
         // advance with a best-effort click instead of bailing to the human.
         this.report('you handed this to me — picking the most likely option');
+        this.say('You left this to me — I picked the most likely option and moved on.');
         const advance = snap.items.find(
           (it) => it.kind === 'button' && /continue|next|sign ?up|create|submit|agree|accept|skip|done|confirm/i.test(it.label),
         );
@@ -174,6 +206,7 @@ export class FormAgent {
       }
       if (plan.needsHuman) {
         this.report(`needs you: ${plan.needsHuman.reason}${plan.needsHuman.note ? ` — ${plan.needsHuman.note}` : ''}`);
+        this.say(humanBlockerMessage(plan.needsHuman.reason, plan.needsHuman.note));
         return { status: 'needsHuman', reason: plan.needsHuman.reason, note: plan.needsHuman.note };
       }
 
@@ -291,9 +324,14 @@ const SYSTEM_PROMPT =
   'Agree/Accept/Skip). Do not click back/cancel/login-with-provider.\n' +
   '- If nothing remains and there is no advance button, return done:true with empty actions.\n' +
   '- You may scroll (kind:"scroll", dy: pixels) to reveal more of the form.\n\n' +
+  'Also include "say": a short, friendly FIRST-PERSON sentence for the user chat ' +
+  'describing in plain language what you are doing on THIS step — e.g. "Filling in ' +
+  'your name and username.", "Accepting the terms and continuing.", "Choosing a ' +
+  'gender option and moving on." Talk like a helpful assistant, not a log. No CSS, ' +
+  'no refs, no selectors.\n\n' +
   'Reply ONLY with JSON: {"actions":[{"kind":"fill|select|click|scroll","ref":"pmhN",' +
   '"value":"...","dy":600}],"needsHuman":{"reason":"captcha|code|payment|login","note":"..."},' +
-  '"done":false,"note":"short status"}. Omit needsHuman unless truly blocked.';
+  '"done":false,"say":"what I am doing now","note":"short status"}. Omit needsHuman unless truly blocked.';
 
 /** A hard safety net independent of the LLM: detect blockers from the snapshot. */
 function detectBlocker(snap: InteractableSnapshot): 'captcha' | 'code' | 'payment' | null {
@@ -337,8 +375,34 @@ function parsePlan(content: string): PlanTurn {
     actions,
     ...(needsHuman ? { needsHuman } : {}),
     ...(obj.done ? { done: true } : {}),
+    ...((obj as { say?: unknown }).say ? { say: String((obj as { say?: unknown }).say) } : {}),
     ...(obj.note ? { note: String(obj.note) } : {}),
   };
+}
+
+/** Friendly chat message when the agent needs the user for a blocker. */
+function humanBlockerMessage(reason: string, note?: string): string {
+  const extra = note ? ` ${note}` : '';
+  switch (reason) {
+    case 'captcha':
+      return `I've filled everything I can, but there's a CAPTCHA to solve. Could you solve it in the live view, then confirm?${extra}`;
+    case 'code':
+      return `I need a verification code to continue. Please enter the code (sent to your phone/email) in the live view, then confirm.${extra}`;
+    case 'payment':
+      return `This step asks for payment details, which I won't enter. Please complete payment in the live view, then confirm.${extra}`;
+    case 'login':
+    default:
+      return `I need you to sign in / finish this step in the live view, then confirm.${extra}`;
+  }
+}
+
+/** Friendly chat message for a device/phone verification step. */
+function humanVerifyMessage(reason: string | undefined, message?: string): string {
+  if (reason === 'phone') {
+    return "I've filled the form, but it needs a phone number to continue. Please add/confirm your phone in the live view, then let me know.";
+  }
+  const what = message && /qr|scan/.test(message) ? 'scan the QR code with your phone' : 'approve it on your phone / enter the code';
+  return `I've entered your details. Now it needs you to ${what} to verify. Do that in the live view, then confirm and I'll continue.`;
 }
 
 /**
