@@ -60,7 +60,7 @@ export class DebugAgentDriver implements AgentDriver {
   private pipeline: PipelineOrchestrator | null = null;
   private pipelineCtx: { handle: Handle; prep: PreparationConfig } | null = null;
 
-  private readonly llm: { openAiApiKey: string | null; openAiModel: string };
+  private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string };
   private readonly dataDir: string;
 
   constructor(opts: {
@@ -69,12 +69,14 @@ export class DebugAgentDriver implements AgentDriver {
     browserPath?: string | null;
     openAiApiKey?: string | null;
     openAiModel?: string;
+    openAiReasoningEffort?: string;
   }) {
     this.manager = new SandboxManager(opts);
     this.dataDir = opts.dataDir;
     this.llm = {
       openAiApiKey: opts.openAiApiKey ?? null,
       openAiModel: opts.openAiModel ?? 'gpt-4o-mini',
+      ...(opts.openAiReasoningEffort ? { reasoningEffort: opts.openAiReasoningEffort } : {}),
     };
     this.checkpoints = new CheckpointStore(opts.dataDir);
     const runId = `run_${new Date().toISOString().replace(/[:.]/g, '-')}`;

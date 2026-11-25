@@ -1,6 +1,8 @@
 export interface ChatResponderOptions {
   openAiApiKey: string | null;
   openAiModel: string;
+  /** Reasoning depth for reasoning models (low|medium|high). */
+  reasoningEffort?: string;
 }
 
 /**
@@ -29,6 +31,7 @@ export class ChatResponder {
         },
         body: JSON.stringify({
           model: this.opts.openAiModel,
+          reasoning_effort: this.opts.reasoningEffort ?? 'high',
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             { role: 'user', content: `Current activity:\n${context}\n\nUser asks: ${userText}` },

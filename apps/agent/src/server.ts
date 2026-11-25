@@ -21,6 +21,7 @@ function makeDriver(config: AgentConfig): AgentDriver {
       browserPath: config.browserPath,
       openAiApiKey: config.openAiApiKey,
       openAiModel: config.openAiModel,
+      openAiReasoningEffort: config.openAiReasoningEffort,
     });
   }
   if (config.mode === 'playwright') {
@@ -52,10 +53,12 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
   const suggester = new Suggester({
     openAiApiKey: config.openAiApiKey,
     openAiModel: config.openAiModel,
+    reasoningEffort: config.openAiReasoningEffort,
   });
   const chat = new ChatResponder({
     openAiApiKey: config.openAiApiKey,
     openAiModel: config.openAiModel,
+    reasoningEffort: config.openAiReasoningEffort,
   });
   const wss = new WebSocketServer({ host: config.host, port: config.port });
 

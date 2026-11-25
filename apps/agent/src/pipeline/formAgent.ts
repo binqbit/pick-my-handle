@@ -4,6 +4,8 @@ import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../san
 export interface FormAgentOptions {
   openAiApiKey: string | null;
   openAiModel: string;
+  /** Reasoning depth for reasoning models (low|medium|high). Default high. */
+  reasoningEffort?: string;
   /** Technical progress line, shown as the node "detail" on the card. */
   onProgress?: (line: string) => void;
   /**
@@ -262,6 +264,9 @@ export class FormAgent {
         },
         body: JSON.stringify({
           model: this.opts.openAiModel,
+          // Make the model THINK harder about which action to take (reasoning
+          // models only; ignored by non-reasoning ones). Default to "high".
+          reasoning_effort: this.opts.reasoningEffort ?? 'high',
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
             {

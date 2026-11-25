@@ -31,6 +31,8 @@ export interface AgentConfig {
   browserPath: string | null;
   openAiApiKey: string | null;
   openAiModel: string;
+  /** Reasoning depth for reasoning-capable models: 'low' | 'medium' | 'high'. */
+  openAiReasoningEffort: string;
 }
 
 function envStr(key: string, fallback: string): string {
@@ -58,5 +60,7 @@ export function loadConfig(): AgentConfig {
     browserPath: process.env.AGENT_BROWSER_PATH ? process.env.AGENT_BROWSER_PATH : null,
     openAiApiKey: key && key !== '' ? key : null,
     openAiModel: envStr('OPENAI_MODEL', 'gpt-4o-mini'),
+    /** Reasoning depth for reasoning-capable models (low | medium | high). */
+    openAiReasoningEffort: envStr('OPENAI_REASONING_EFFORT', 'high'),
   };
 }

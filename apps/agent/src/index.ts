@@ -15,7 +15,9 @@ function main(): void {
       `   browser: ${config.browserPath ?? 'bundled chromium'}`,
       `   listen: ${url}`,
       `   data:   ${config.dataDir}`,
-      config.openAiApiKey ? '   openai: key present' : '   openai: offline suggester (no key)',
+      config.openAiApiKey
+        ? `   openai: key present · model ${config.openAiModel} · reasoning ${config.openAiReasoningEffort}`
+        : '   openai: offline suggester (no key)',
     ].join('\n'),
   );
 }

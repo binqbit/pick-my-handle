@@ -16,6 +16,8 @@ export interface SuggestResult {
 export interface SuggesterOptions {
   openAiApiKey: string | null;
   openAiModel: string;
+  /** Reasoning depth for reasoning models (low|medium|high). */
+  reasoningEffort?: string;
 }
 
 /**
@@ -48,6 +50,7 @@ export class Suggester {
         },
         body: JSON.stringify({
           model: this.opts.openAiModel,
+          reasoning_effort: this.opts.reasoningEffort ?? 'high',
           messages: [
             {
               role: 'system',
@@ -107,6 +110,7 @@ export class Suggester {
         },
         body: JSON.stringify({
           model: this.opts.openAiModel,
+          reasoning_effort: this.opts.reasoningEffort ?? 'high',
           messages: [
             {
               role: 'system',
@@ -199,6 +203,7 @@ export class Suggester {
       },
       body: JSON.stringify({
         model: this.opts.openAiModel,
+        reasoning_effort: this.opts.reasoningEffort ?? 'high',
         messages: [
           {
             role: 'system',
