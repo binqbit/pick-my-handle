@@ -593,30 +593,45 @@ export class BrowserSandbox {
             return { ok: false, message: `no option matching "${want}"` };
           }
 
-          // 2) Custom ARIA dropdown: open it, wait for a visible option popup,
-          //    then click the option whose VISIBLE text best matches `want`.
+          // 2) Custom ARIA dropdown (e.g. Google's Month/Gender). Open it, then
+          //    pick the matching option. These widgets keep hidden duplicate
+          //    <li role=option> nodes, so a naive ":visible" click can hit a
+          //    detached one. We match by ACCESSIBLE NAME and fall back to a
+          //    force-click, then to keyboard selection.
+          await loc.scrollIntoViewIfNeeded().catch(() => undefined);
           await loc.click({ timeout: 2500 }).catch(() => undefined);
-          const listbox = page.locator("[role='listbox']:visible, ul[role='menu']:visible").first();
-          await listbox.waitFor({ state: 'visible', timeout: 2500 }).catch(() => undefined);
-          // Prefer an exact (case-insensitive) visible option, else a prefix match.
-          const options = page.locator("[role='option']:visible, li[role='option']:visible, [role='menuitem']:visible");
-          const count = await options.count().catch(() => 0);
-          const lowerWant = want.toLowerCase();
-          let fallbackIdx = -1;
-          for (let i = 0; i < count; i++) {
-            const txt = ((await options.nth(i).innerText().catch(() => '')) || '').trim().toLowerCase();
-            if (!txt) continue;
-            if (txt === lowerWant) {
-              await options.nth(i).click({ timeout: 2000 });
-              return { ok: true };
-            }
-            if (fallbackIdx === -1 && (txt.startsWith(lowerWant) || txt.indexOf(lowerWant) >= 0)) fallbackIdx = i;
+          // Give the popup a moment to render.
+          await page.waitForTimeout(250);
+
+          const wantRe = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+          // (a) Exact accessible-name match via role=option.
+          const byRole = page.getByRole('option', { name: wantRe });
+          if ((await byRole.count().catch(() => 0)) > 0) {
+            const first = byRole.first();
+            if (await first.click({ timeout: 1500 }).then(() => true).catch(() => false)) return { ok: true };
+            if (await first.click({ timeout: 1500, force: true }).then(() => true).catch(() => false)) return { ok: true };
           }
-          if (fallbackIdx >= 0) {
-            await options.nth(fallbackIdx).click({ timeout: 2000 });
+          // (b) Any option whose text contains the wanted value (visible first).
+          const opt = page
+            .locator("[role='option'], li[role='option'], [role='menuitem']")
+            .filter({ hasText: new RegExp(want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') });
+          const oc = await opt.count().catch(() => 0);
+          for (let i = 0; i < oc; i++) {
+            const o = opt.nth(i);
+            if (!(await o.isVisible().catch(() => false))) continue;
+            if (await o.click({ timeout: 1500 }).then(() => true).catch(() => false)) return { ok: true };
+            if (await o.click({ timeout: 1500, force: true }).then(() => true).catch(() => false)) return { ok: true };
+          }
+          // (c) Keyboard fallback: type the value and press Enter (many ARIA
+          //     comboboxes support type-ahead selection).
+          try {
+            await loc.focus();
+            await page.keyboard.type(want.slice(0, 3));
+            await page.keyboard.press('Enter');
             return { ok: true };
+          } catch {
+            return { ok: false, message: `could not select "${want}"` };
           }
-          return { ok: false, message: `could not select "${want}" (${count} options seen)` };
         }
         case 'click':
           await loc.click({ timeout: 3000 });

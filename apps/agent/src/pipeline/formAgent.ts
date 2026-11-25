@@ -118,7 +118,13 @@ export class FormAgent {
     profile: BrandProfile,
     extra: { username?: string; email?: string; password: string; decisive?: boolean },
     maxTurns = 8,
-  ): Promise<{ status: 'completed' | 'needsHuman'; reason?: 'captcha' | 'code' | 'payment' | 'login'; note?: string }> {
+  ): Promise<{
+    status: 'completed' | 'needsHuman';
+    reason?: 'captcha' | 'code' | 'payment' | 'login';
+    /** How a 'completed' ended: the form looked finished, or we ran out of turns. */
+    completion?: 'formDone' | 'exhausted';
+    note?: string;
+  }> {
     const facts = this.facts(profile, extra);
     const decisive = extra.decisive === true;
 
@@ -156,7 +162,7 @@ export class FormAgent {
           await sandbox.waitReady(6_000);
           continue;
         }
-        return { status: 'completed', note: 'nothing I could safely do; continuing' };
+        return { status: 'completed', completion: 'formDone', note: 'nothing I could safely do; continuing' };
       }
       if (plan.needsHuman) {
         this.report(`needs you: ${plan.needsHuman.reason}${plan.needsHuman.note ? ` — ${plan.needsHuman.note}` : ''}`);
@@ -166,7 +172,7 @@ export class FormAgent {
       if (plan.actions.length === 0) {
         // Nothing to do and not blocked → the step is effectively complete.
         this.report(plan.note ?? 'step complete');
-        return { status: 'completed', note: plan.note };
+        return { status: 'completed', completion: 'formDone', note: plan.note };
       }
 
       // Apply actions in order, verifying each.
@@ -185,16 +191,16 @@ export class FormAgent {
       // After a click that likely advanced, let the next page settle; the loop
       // re-snapshots and continues. If the planner says it's done, stop.
       if (plan.done && !clickedAdvance) {
-        return { status: 'completed', note: plan.note };
+        return { status: 'completed', completion: 'formDone', note: plan.note };
       }
       await sandbox.waitReady(6_000);
     }
 
-    // Budget exhausted but NO hard blocker was ever hit. Don't trap the user in
-    // a pause loop — treat the node as done (the agent did everything it could
-    // autonomously; the user can still open the live view to finish any tail).
-    this.report('did everything I could here automatically');
-    return { status: 'completed', note: 'reached the step limit — continued automatically' };
+    // Budget exhausted without a hard blocker. The caller decides what to do:
+    // a non-critical service node may continue, but a foundation node (email/
+    // registrar) that isn't actually finished must NOT be falsely marked done.
+    this.report('reached the step limit here');
+    return { status: 'completed', completion: 'exhausted', note: 'reached the step limit' };
   }
 
   /**

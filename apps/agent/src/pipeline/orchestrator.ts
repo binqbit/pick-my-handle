@@ -331,8 +331,59 @@ export class PipelineOrchestrator {
       return true;
     }
 
+    // The agent "completed" the page work. But if it only ran out of turns
+    // (exhausted) rather than genuinely finishing, verify the node is really in
+    // a good state before advancing. A FOUNDATION node (email/registrar) that
+    // later nodes depend on must NOT be falsely marked done — re-check whether
+    // we're signed in / the account exists; if not, pause for the user instead
+    // of skipping to the next service (which caused "done → jumped to Instagram"
+    // even though Gmail wasn't created).
+    if (outcome.completion === 'exhausted') {
+      const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
+      if (!confirmed) {
+        const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
+        this.setStatus(node, 'working', "I couldn't finish this automatically — it needs you.");
+        this.pauseForHuman(node, viewKey, reason);
+        return true;
+      }
+    }
+
     this.setStatus(node, 'done', outcome.note ?? 'completed automatically');
     return false;
+  }
+
+  /**
+   * Best-effort check that a node is genuinely complete (so we can advance):
+   * a logged-in marker, an account-exists signal, or a visible success cue.
+   * Foundation nodes (email/registrar) REQUIRE a positive signal; service nodes
+   * are allowed to pass on a weaker basis (their failure is less blocking).
+   */
+  private async nodeLooksComplete(
+    node: PipelineNode,
+    handle: Handle,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<boolean> {
+    let authenticated = false;
+    try {
+      authenticated =
+        (await sandbox.hasSelector("a[href*='logout' i]")) ||
+        (await sandbox.hasSelector("a[href*='signout' i]")) ||
+        (await sandbox.hasSelector("[data-testid*='profile' i]")) ||
+        (await sandbox.hasSelector("img[alt*='profile' i], [aria-label*='account' i]"));
+    } catch {
+      /* ignore */
+    }
+
+    if (node.kind === 'service' && node.service) {
+      try {
+        const rec = await reconcileAccount(handle, node.service, { sandbox });
+        return authenticated || rec.accountExists;
+      } catch {
+        return authenticated;
+      }
+    }
+    // Foundation node: only "complete" when we actually have a signed-in session.
+    return authenticated;
   }
 
   private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason): void {
