@@ -2,6 +2,7 @@ import { NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { useAgent } from './agent/useAgent.js';
 import { Atmosphere } from './components/Atmosphere.js';
 import { Stepper } from './components/Stepper.js';
+import { ChatSidebar } from './components/ChatSidebar.js';
 import { SearchPage } from './pages/SearchPage.js';
 import { PlanPage } from './pages/PlanPage.js';
 import { PreparationPage } from './pages/PreparationPage.js';
@@ -65,6 +66,8 @@ export function App() {
       <footer className="pmh-footer">
         🎃 Claim your name before the ghosts of the internet do. · v0.1.0
       </footer>
+
+      <ChatSidebar />
     </div>
   );
 }

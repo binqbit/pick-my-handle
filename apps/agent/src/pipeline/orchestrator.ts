@@ -72,6 +72,16 @@ export class PipelineOrchestrator {
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
+    // Mirror meaningful transitions into the debug chat as status notes.
+    if (status === 'working' || status === 'done' || status === 'failed') {
+      this.send({
+        type: 'agentMessage',
+        role: 'status',
+        text: `${node.displayName}: ${detail}`,
+        viewKey: this.viewKey(node),
+        at: Date.now(),
+      });
+    }
   }
 
   private snapshot(): void {
@@ -229,6 +239,13 @@ export class PipelineOrchestrator {
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
+    this.send({
+      type: 'agentMessage',
+      role: 'status',
+      text: `⏸ Paused on ${node.displayName}: ${view.detail}`,
+      viewKey,
+      at: Date.now(),
+    });
     this.waiting = node.id;
   }
 

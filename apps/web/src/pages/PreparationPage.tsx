@@ -25,8 +25,12 @@ export function PreparationPage() {
   const existing = launch.preparation;
   const [profile, setProfile] = useState<BrandProfile>(
     existing?.profile ?? {
-      brandName: launch.handle || '',
+      // Carry forward what we already know from Search/Plan: the chosen handle
+      // becomes the default brand name, and a brand description (if the search
+      // was a description, or set on the Plan step) seeds the bio.
+      brandName: launch.plan?.name || launch.handle || '',
       birthDate: '',
+      ...(launch.description.trim() ? { shortDescription: launch.description.trim() } : {}),
     },
   );
   const [email, setEmail] = useState<EmailProviderId>(existing?.email ?? 'gmail');

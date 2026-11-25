@@ -9,6 +9,7 @@ import { SERVICE_CATALOG, findService } from './catalog.js';
 import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.js';
 import { ReportStore } from './checker/reportStore.js';
 import { Suggester } from './suggest/suggester.js';
+import { ChatResponder } from './suggest/chat.js';
 import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker/domainChecker.js';
 import { ScreencastManager } from './sandbox/screencast.js';
 
@@ -49,6 +50,10 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
   const driver = makeDriver(config);
   const reportStore = new ReportStore(config.dataDir);
   const suggester = new Suggester({
+    openAiApiKey: config.openAiApiKey,
+    openAiModel: config.openAiModel,
+  });
+  const chat = new ChatResponder({
     openAiApiKey: config.openAiApiKey,
     openAiModel: config.openAiModel,
   });
@@ -129,6 +134,26 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
               type: 'error',
               taskId: msg.requestId,
               reason: err instanceof Error ? err.message : String(err),
+            }),
+          );
+        return;
+      }
+
+      // Debug chat: the user asks the agent what it's doing / for hints.
+      if (msg.type === 'agentChat') {
+        const activity = driver.getActivitySummary?.();
+        void chat
+          .reply(msg.text, activity)
+          .then((text) =>
+            send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text, at: Date.now() }),
+          )
+          .catch((err: unknown) =>
+            send({
+              type: 'agentMessage',
+              requestId: msg.requestId,
+              role: 'reply',
+              text: `Sorry — I couldn't answer: ${err instanceof Error ? err.message : String(err)}`,
+              at: Date.now(),
             }),
           );
         return;

@@ -334,6 +334,19 @@ export class DebugAgentDriver implements AgentDriver {
     return this.manager;
   }
 
+  /** Human-readable snapshot of the current pipeline for the debug chat. */
+  getActivitySummary(): string | undefined {
+    if (!this.pipeline) return undefined;
+    const nodes = this.pipeline.current();
+    if (nodes.length === 0) return undefined;
+    const lines = nodes.map((n) => {
+      const flag = n.status === 'needsHuman' && n.humanReason ? ` (needs: ${n.humanReason})` : '';
+      return `- ${n.displayName} [${n.kind}]: ${n.status}${flag} — ${n.detail}`;
+    });
+    const handle = this.pipelineCtx?.handle ? ` for "${this.pipelineCtx.handle}"` : '';
+    return `Registration pipeline${handle}:\n${lines.join('\n')}`;
+  }
+
   async dispose(): Promise<void> {
     await this.trace.log('run-end', 'debug run disposed');
     await this.manager.dispose();

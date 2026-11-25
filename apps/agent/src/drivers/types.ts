@@ -12,5 +12,11 @@ export interface AgentDriver {
    * Mock/test drivers return undefined.
    */
   getSandboxManager?(): SandboxManager | undefined;
+  /**
+   * A short, human-readable snapshot of what the agent is doing right now (the
+   * pipeline nodes and their statuses). Used by the debug chat to answer
+   * "what are you doing?" / "why did you stop?". Undefined when not applicable.
+   */
+  getActivitySummary?(): string | undefined;
   dispose(): Promise<void>;
 }

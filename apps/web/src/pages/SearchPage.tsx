@@ -162,6 +162,9 @@ export function SearchPage() {
     setSuggestKind(null);
     setSuggested(true);
     setLastQuery(trimmed);
+    // Remember the raw brand input so the Plan (ranking) and Preparation (bio)
+    // steps can reuse it regardless of how it was classified.
+    launch.setDescription(trimmed);
 
     const cls = classifyInput(trimmed);
 
