@@ -139,6 +139,14 @@ export class FormAgent {
         return { status: 'needsHuman', reason: blocker };
       }
 
+      // A device/phone verification step (scan QR, check your phone, 2FA, SMS
+      // code) can't be done by the agent — hand it to the user, never complete.
+      const verify = await sandbox.pendingVerification();
+      if (verify.pending) {
+        this.report(`needs you: ${verify.message ?? 'verification'}`);
+        return { status: 'needsHuman', reason: 'code' };
+      }
+
       // Date of birth is filled DETERMINISTICALLY (never by the LLM) so the agent
       // can't transcribe a wrong/current date. If we set anything, re-snapshot so
       // the planner sees the updated values and moves on.

@@ -332,12 +332,21 @@ export class PipelineOrchestrator {
     }
 
     // The agent "completed" the page work — but "completed" doesn't mean the
-    // account was really created. ALWAYS verify before marking done:
-    //  1) An explicit error/failure page is never "done".
-    //  2) A FOUNDATION node (email/registrar) that later nodes depend on must
-    //     show a positive signal (signed in); otherwise pause for the user.
-    //  3) A node that only ran out of turns (exhausted) must also look complete.
-    // This stops "Error: couldn't create account" being marked DONE.
+    // account was really created. NEVER mark done while something still needs
+    // doing. Checks, in order:
+    //  1) A verification step that needs the USER (device scan / "check your
+    //     phone" / 2FA / SMS code / add phone) — always a human pause.
+    //  2) An explicit error/failure page — pause, never done.
+    //  3) A FOUNDATION node (email/registrar) must be positively confirmed
+    //     (signed in) before advancing; later nodes depend on it.
+    //  4) A service node that only ran out of turns must also look complete.
+    const verify = await sandbox.pendingVerification();
+    if (verify.pending) {
+      this.setStatus(node, 'working', `needs you: ${verify.message ?? 'verification step'}`);
+      this.pauseForHuman(node, viewKey, verify.reason ?? 'confirmAccount');
+      return true;
+    }
+
     const err = await sandbox.hasErrorState();
     if (err.error) {
       this.setStatus(node, 'working', `the site reported a problem: ${err.message ?? 'error'}`);
@@ -345,12 +354,14 @@ export class PipelineOrchestrator {
       return true;
     }
 
+    // Foundation nodes ALWAYS require confirmation; service nodes require it only
+    // when they didn't genuinely finish (ran out of turns).
     const mustConfirm = node.kind !== 'service' || outcome.completion === 'exhausted';
     if (mustConfirm) {
       const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
       if (!confirmed) {
         const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
-        this.setStatus(node, 'working', "I couldn't confirm this finished — it needs you.");
+        this.setStatus(node, 'working', "I couldn't confirm this is finished — it needs you.");
         this.pauseForHuman(node, viewKey, reason);
         return true;
       }
@@ -371,9 +382,11 @@ export class PipelineOrchestrator {
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<boolean> {
-    // An error page is never "complete".
+    // An error page or a pending verification step is never "complete".
     const err = await sandbox.hasErrorState();
     if (err.error) return false;
+    const verify = await sandbox.pendingVerification();
+    if (verify.pending) return false;
 
     let authenticated = false;
     try {
