@@ -804,6 +804,23 @@ export class BrowserSandbox {
     return this.page?.url() ?? 'about:blank';
   }
 
+  /** A short human description of the current page (title + first heading). */
+  async pageSummary(): Promise<string> {
+    const page = this.requirePage();
+    try {
+      return await page.evaluate(() => {
+        const doc = (globalThis as { document?: { title?: string; querySelector?: (s: string) => { innerText?: string } | null } }).document;
+        const title = (doc?.title || '').trim();
+        const h = doc?.querySelector?.('h1, h2');
+        const heading = (h?.innerText || '').trim().slice(0, 80);
+        if (heading && heading.toLowerCase() !== title.toLowerCase()) return `${title} — “${heading}”`;
+        return title || heading || 'the current page';
+      });
+    } catch {
+      return 'the current page';
+    }
+  }
+
   /**
    * Hand control to the user: bring the window to the front and (best effort)
    * highlight the pending region. The sandbox then stops acting; the caller

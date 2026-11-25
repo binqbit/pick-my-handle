@@ -137,28 +137,49 @@ export class PipelineOrchestrator {
   /** The URL store so resume can re-navigate; keyed by nodeId. */
   private nodeUrl = new Map<string, string>();
 
-  /** Agent-generated password per node (one strong password per account). */
+  /** In-memory cache of the password for each node (mirror of the registry). */
   private nodePassword = new Map<string, string>();
 
-  /** Get (or lazily generate) the strong password for this node's account. */
-  private passwordFor(nodeId: string): string {
-    let pw = this.nodePassword.get(nodeId);
-    if (!pw) {
-      pw = generatePassword(20);
-      this.nodePassword.set(nodeId, pw);
+  /**
+   * The STABLE password for this node's account. Resolution order:
+   *   1) in-memory cache (this run),
+   *   2) the persisted session on disk (previous run / restart),
+   *   3) generate once, then persist it immediately.
+   * This guarantees the SAME password is reused across retries/restarts, so we
+   * never type a new password into an account that was created with the old one.
+   */
+  private async passwordFor(handle: Handle, node: PipelineNode): Promise<string> {
+    const cached = this.nodePassword.get(node.id);
+    if (cached) return cached;
+
+    const saved = await this.registry.get(handle, node.id);
+    if (saved?.password) {
+      this.nodePassword.set(node.id, saved.password);
+      return saved.password;
     }
+
+    const pw = generatePassword(20);
+    this.nodePassword.set(node.id, pw);
+    // Persist right away so a crash before the next persistNode still keeps it.
+    await this.registry.upsert(handle, node.id, {
+      viewKey: this.viewKey(node),
+      kind: node.kind,
+      displayName: node.displayName,
+      password: pw,
+      login: handle,
+    });
     return pw;
   }
 
   /** Surface the generated login + password to the UI for export (Registry). */
-  private emitCredential(node: PipelineNode, login: Handle): void {
+  private async emitCredential(node: PipelineNode, login: Handle): Promise<void> {
     this.send({
       type: 'pipelineCredential',
       nodeId: node.id,
       viewKey: this.viewKey(node),
       displayName: node.displayName,
       login,
-      password: this.passwordFor(node.id),
+      password: await this.passwordFor(login, node),
     });
   }
 
@@ -277,6 +298,7 @@ export class PipelineOrchestrator {
         (await sandbox.hasSelector("a[href*='logout' i]")) ||
         (await sandbox.hasSelector("a[href*='signout' i]")) ||
         (await sandbox.hasSelector("[data-testid*='profile' i]"));
+      const pw = this.nodePassword.get(node.id);
       await this.registry.upsert(handle, node.id, {
         viewKey: this.viewKey(node),
         kind: node.kind,
@@ -284,8 +306,10 @@ export class PipelineOrchestrator {
         storageState: snap.storageState,
         lastUrl: snap.lastUrl,
         authenticated,
-        password: this.nodePassword.get(node.id),
         login: handle,
+        // Only persist the password when we have one — never overwrite a saved
+        // password with undefined.
+        ...(pw ? { password: pw } : {}),
       });
     } catch {
       /* snapshot can fail if the context closed; non-fatal */
@@ -315,10 +339,10 @@ export class PipelineOrchestrator {
       return true;
     }
 
-    // The agent generates its own password for this account and surfaces it for
-    // export; the FormAgent is allowed to type it.
-    const password = this.passwordFor(node.id);
-    this.emitCredential(node, handle);
+    // The agent uses its STABLE per-account password (restored from disk if this
+    // is a retry/restart, generated once otherwise) and surfaces it for export.
+    const password = await this.passwordFor(handle, node);
+    await this.emitCredential(node, handle);
 
     // Hand the page to the smart FormAgent: it reads the real interactable
     // elements, decides actions (fill/select/click/scroll), applies and verifies
@@ -389,8 +413,9 @@ export class PipelineOrchestrator {
     const ready = await this.verifyAccountReady(node, handle, sandbox);
     if (!ready.ok) {
       const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
+      const where = await sandbox.pageSummary();
       this.sayToChat(
-        `I've done what I can on ${node.displayName}, but I couldn't confirm the account actually works yet (${ready.reason}). There's likely a required verification — please finish it in the live view, then confirm.`,
+        `Here's where things stand on ${node.displayName}: I filled in the details I had and clicked through, but I couldn't confirm the account is usable yet — ${ready.reason}. Right now the page is: ${where}. Could you finish this step in the live view (it's probably a verification), then press “✓ I did it”? If it's actually a choice you'd rather I make, press “🤖 You decide”.`,
         viewKey,
       );
       this.pauseForHuman(node, viewKey, reason, false);

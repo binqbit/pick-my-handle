@@ -96,14 +96,23 @@ export class SessionRegistry {
     patch: Partial<NodeSession> & Pick<NodeSession, 'viewKey' | 'kind' | 'displayName'>,
   ): Promise<NodeSession> {
     const existing = await this.get(handle, nodeId);
+    // Drop undefined values from the patch so they can't clobber saved fields
+    // (e.g. a later save with no password must not erase a stored password).
+    const cleanPatch = Object.fromEntries(
+      Object.entries(patch).filter(([, v]) => v !== undefined),
+    ) as Partial<NodeSession>;
     const merged: NodeSession = {
       handle,
       nodeId,
+      // Identity fields always come from the (required) patch.
+      viewKey: patch.viewKey,
+      kind: patch.kind,
+      displayName: patch.displayName,
       authenticated: false,
       accountExists: false,
       resumeStage: 'registration',
       ...existing,
-      ...patch,
+      ...cleanPatch,
       // userActions is appended (via recordUserAction), never replaced by patch.
       userActions: existing?.userActions ?? [],
       updatedAt: Date.now(),
