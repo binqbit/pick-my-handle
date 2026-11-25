@@ -28,6 +28,16 @@ export class SandboxManager {
     this.browser = await chromium.launch({
       headless: !this.opts.headed,
       ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
+      // Reduce automation fingerprints that sites (Google) use to block bots.
+      args: [
+        '--disable-blink-features=AutomationControlled',
+        '--no-first-run',
+        '--no-default-browser-check',
+        '--disable-infobars',
+        '--start-maximized',
+        '--disable-features=IsolateOrigins,site-per-process',
+      ],
+      ignoreDefaultArgs: ['--enable-automation'],
     });
     return this.browser;
   }

@@ -73,11 +73,36 @@ export class BrowserSandbox {
   /** Open a fresh isolated context, or restore one from a saved snapshot. */
   async open(restoreFrom?: SandboxSnapshot): Promise<void> {
     if (this.context) return;
-    this.context = await this.browser.newContext(
-      restoreFrom?.storageState
-        ? { storageState: restoreFrom.storageState as never }
-        : {},
-    );
+    // Realistic, consistent browser fingerprint so signup sites (Google) don't
+    // flag the session as automated. A real Chrome UA + locale/timezone/viewport.
+    this.context = await this.browser.newContext({
+      userAgent:
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      locale: 'en-US',
+      timezoneId: 'America/New_York',
+      viewport: { width: 1280, height: 800 },
+      deviceScaleFactor: 1,
+      ...(restoreFrom?.storageState ? { storageState: restoreFrom.storageState as never } : {}),
+    });
+
+    // Strip the most common automation fingerprints before any page script runs.
+    await this.context.addInitScript(() => {
+      const w = globalThis as unknown as { navigator?: unknown; chrome?: unknown };
+      const nav = w.navigator as object;
+      try {
+        Object.defineProperty(nav, 'webdriver', { get: () => undefined });
+      } catch {
+        /* some engines disallow redefining */
+      }
+      try {
+        // Plausible languages + a non-empty chrome object (headless lacks it).
+        Object.defineProperty(nav, 'languages', { get: () => ['en-US', 'en'] });
+        if (!w.chrome) w.chrome = { runtime: {} };
+      } catch {
+        /* non-fatal */
+      }
+    });
+
     this.page = await this.context.newPage();
     if (restoreFrom?.lastUrl) {
       // Re-navigate so the user resumes on the same page (best effort).
@@ -556,7 +581,7 @@ export class BrowserSandbox {
 
       switch (action.kind) {
         case 'fill':
-          await loc.fill(action.value ?? '');
+          await this.humanType(loc, action.value ?? '');
           return { ok: true };
         case 'select': {
           const want = (action.value ?? '').trim();
@@ -634,6 +659,10 @@ export class BrowserSandbox {
           }
         }
         case 'click':
+          // A short "look before you click" pause + hover, like a person.
+          await this.humanPause(200, 500);
+          await loc.hover({ timeout: 2000 }).catch(() => undefined);
+          await this.humanPause(80, 220);
           await loc.click({ timeout: 3000 });
           await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
           return { ok: true };
@@ -642,6 +671,38 @@ export class BrowserSandbox {
       }
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
+  }
+
+  /** Random pause in [min, max] ms — makes the pacing look human. */
+  private async humanPause(min: number, max: number): Promise<void> {
+    const ms = Math.floor(min + Math.random() * Math.max(0, max - min));
+    await new Promise((r) => setTimeout(r, ms));
+  }
+
+  /**
+   * Type into a field like a person: focus, clear, then press keys one at a time
+   * with small randomized delays (and the odd longer pause), instead of an
+   * instant fill() that sites flag as automation.
+   */
+  private async humanType(loc: import('playwright').Locator, value: string): Promise<void> {
+    try {
+      await loc.scrollIntoViewIfNeeded().catch(() => undefined);
+      await loc.click({ timeout: 2500 }).catch(() => undefined);
+      await this.humanPause(60, 160);
+      // Clear anything already there.
+      await loc.fill('').catch(() => undefined);
+      for (const ch of value) {
+        await loc.pressSequentially(ch, { delay: 30 + Math.floor(Math.random() * 90) }).catch(async () => {
+          await loc.type(ch).catch(() => undefined);
+        });
+        // Occasional brief "thinking" pause mid-word.
+        if (Math.random() < 0.08) await this.humanPause(150, 420);
+      }
+      await this.humanPause(80, 200);
+    } catch {
+      // Fall back to a plain fill if anything above fails.
+      await loc.fill(value).catch(() => undefined);
     }
   }
 

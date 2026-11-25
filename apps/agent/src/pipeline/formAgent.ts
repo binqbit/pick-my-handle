@@ -175,9 +175,11 @@ export class FormAgent {
         return { status: 'completed', completion: 'formDone', note: plan.note };
       }
 
-      // Apply actions in order, verifying each.
+      // Apply actions in order, verifying each. A small gap between actions
+      // keeps the pacing human rather than firing them back-to-back.
       let clickedAdvance = false;
       for (const action of plan.actions) {
+        await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 500)));
         const res = await sandbox.applyFormAction(action);
         const what = action.value ? `"${truncate(action.value)}" ` : '';
         this.report(
