@@ -6,6 +6,7 @@ export * from './checks.js';
 export * from './suggest.js';
 export * from './ranking.js';
 export * from './registration.js';
+export * from './password.js';
 export * from './availability.js';
 export * from './planner.js';
 export * from './status.js';

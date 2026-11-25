@@ -48,15 +48,20 @@ export const BUILTIN_DETECTORS: HandoffDetector[] = [
       );
     },
   },
-  // NOTE: a phone FIELD is not a handoff on its own — the agent auto-fills it
-  // from the profile when available. Only a phone *verification code* (OTP),
-  // password, CAPTCHA, or payment requires the human (handled above/below).
+  // NOTE: neither a phone FIELD nor a password FIELD is a handoff on its own —
+  // the agent auto-fills the phone from the profile and types its OWN generated
+  // password (which it surfaces for export). Only a verification CODE (OTP/SMS),
+  // a CAPTCHA, or a payment step requires the human.
   {
-    id: 'password-field',
-    reason: 'login',
-    highlightSelector: "input[type='password']",
+    id: 'payment-field',
+    reason: 'code',
+    highlightSelector: "input[name*='card' i], input[autocomplete='cc-number'], input[name*='cvc' i]",
     async matches(sb) {
-      return sb.hasSelector("input[type='password']");
+      return (
+        (await sb.hasSelector("input[autocomplete='cc-number']")) ||
+        (await sb.hasSelector("input[name*='card' i]")) ||
+        (await sb.hasSelector("input[name*='cvc' i]"))
+      );
     },
   },
 ];

@@ -28,18 +28,30 @@ export function LaunchPage() {
   const [launched, setLaunched] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null); // viewKey
 
-  const onEvent = useCallback((e: AgentToUi) => {
-    if (e.type === 'pipeline') setNodes(e.nodes);
-    if (e.type === 'pipelineNode') {
-      setNodes((prev) => {
-        const i = prev.findIndex((n) => n.nodeId === e.node.nodeId);
-        if (i === -1) return [...prev, e.node];
-        const next = [...prev];
-        next[i] = e.node;
-        return next;
-      });
-    }
-  }, []);
+  const onEvent = useCallback(
+    (e: AgentToUi) => {
+      if (e.type === 'pipeline') setNodes(e.nodes);
+      if (e.type === 'pipelineNode') {
+        setNodes((prev) => {
+          const i = prev.findIndex((n) => n.nodeId === e.node.nodeId);
+          if (i === -1) return [...prev, e.node];
+          const next = [...prev];
+          next[i] = e.node;
+          return next;
+        });
+      }
+      if (e.type === 'pipelineCredential') {
+        launch.upsertCredential({
+          nodeId: e.nodeId,
+          viewKey: e.viewKey,
+          displayName: e.displayName,
+          login: e.login,
+          password: e.password,
+        });
+      }
+    },
+    [launch],
+  );
 
   const { status, send } = useAgent(onEvent);
 

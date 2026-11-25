@@ -202,6 +202,137 @@ export class BrowserSandbox {
     }
   }
 
+  /**
+   * Wait until the page is genuinely usable: settled load state AND some real
+   * content/inputs present. If it stays blank, reload once and wait again.
+   * Prevents false "needs user" handoffs caused by a still-loading page.
+   */
+  async waitReady(timeoutMs = 12_000): Promise<boolean> {
+    const page = this.requirePage();
+    const settle = async () => {
+      await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs }).catch(() => undefined);
+      // Consider "ready" when there's visible text or any form control.
+      try {
+        await page.waitForFunction(
+          () => {
+            const d = (globalThis as { document?: { body?: { innerText?: string }; querySelector?: (s: string) => unknown } }).document;
+            if (!d?.body) return false;
+            const hasText = ((d.body.innerText as string) || '').trim().length > 20;
+            const hasControl = !!d.querySelector?.('input, button, select, textarea, a');
+            return hasText || hasControl;
+          },
+          { timeout: timeoutMs },
+        );
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    if (await settle()) return true;
+    // Blank/stuck — reload once and try again.
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: timeoutMs });
+    } catch {
+      /* ignore */
+    }
+    return settle();
+  }
+
+  /**
+   * Fill a date of birth across the common shapes:
+   *  - a single <input type="date"> (ISO),
+   *  - three selects (year/month/day) or inputs,
+   *  - segmented day/month/year fields.
+   * Returns true if it set a date anywhere.
+   */
+  async fillDateOfBirth(iso: string): Promise<boolean> {
+    const page = this.requirePage();
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+    if (!m) return false;
+    const [, yyyy, mm, dd] = m as unknown as [string, string, string, string];
+    const day = String(Number(dd));
+    const month = String(Number(mm));
+
+    // 1) native date input
+    try {
+      const d = page.locator("input[type='date']").first();
+      if ((await d.count()) > 0 && (await d.isVisible().catch(() => false))) {
+        await d.fill(iso);
+        return true;
+      }
+    } catch { /* continue */ }
+
+    // 2) select dropdowns (year/month/day) by common name/id hints
+    const trySelect = async (hints: string[], values: string[]): Promise<boolean> => {
+      for (const h of hints) {
+        const sel = page.locator(`select[name*='${h}' i], select[id*='${h}' i], select[aria-label*='${h}' i]`).first();
+        if ((await sel.count()) === 0) continue;
+        for (const v of values) {
+          try {
+            await sel.selectOption(v, { timeout: 1500 });
+            return true;
+          } catch { /* try next value form */ }
+        }
+      }
+      return false;
+    };
+    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const monthName = monthNames[Number(mm) - 1] ?? month;
+    const y = await trySelect(['year', 'yyyy', 'birth_year', 'dob_year'], [yyyy]);
+    const mo = await trySelect(['month', 'mm', 'birth_month', 'dob_month'], [month, mm, monthName]);
+    const da = await trySelect(['day', 'dd', 'birth_day', 'dob_day'], [day, dd]);
+    if (y || mo || da) return true;
+
+    // 3) segmented/plain inputs by hint
+    const tryInput = async (hints: string[], value: string): Promise<boolean> => {
+      for (const h of hints) {
+        const inp = page.locator(`input[name*='${h}' i], input[id*='${h}' i], input[aria-label*='${h}' i], input[placeholder*='${h}' i]`).first();
+        if ((await inp.count()) === 0) continue;
+        if (!(await inp.isVisible().catch(() => false))) continue;
+        try { await inp.fill(value); return true; } catch { /* next */ }
+      }
+      return false;
+    };
+    const yi = await tryInput(['year', 'yyyy'], yyyy);
+    const mi = await tryInput(['month', 'mm'], mm);
+    const di = await tryInput(['day', 'dd'], dd);
+    return yi || mi || di;
+  }
+
+  /**
+   * Fill the agent-generated password into password / confirm-password fields.
+   * This is the ONE secret the agent is allowed to type, because it generated
+   * it (the user never pre-enters a password). The value flows to export so the
+   * user can save it. Returns true if it set a password field.
+   *
+   * Explicitly skips one-time-code / OTP fields — those remain for the human.
+   */
+  async fillGeneratedPassword(password: string): Promise<boolean> {
+    const page = this.requirePage();
+    let set = false;
+    try {
+      const fields = page.locator("input[type='password']");
+      const count = await fields.count();
+      for (let i = 0; i < count; i++) {
+        const loc = fields.nth(i);
+        if (!(await loc.isVisible().catch(() => false))) continue;
+        if (!(await loc.isEditable().catch(() => false))) continue;
+        const auto = ((await loc.getAttribute('autocomplete').catch(() => '')) ?? '').toLowerCase();
+        const name = ((await loc.getAttribute('name').catch(() => '')) ?? '').toLowerCase();
+        // Never type into a one-time-code field disguised as password.
+        if (auto.includes('one-time-code') || /otp|code/.test(name)) continue;
+        const existing = (await loc.inputValue().catch(() => '')) || '';
+        if (existing.trim()) continue; // don't overwrite
+        await loc.fill(password);
+        set = true;
+      }
+    } catch {
+      /* ignore */
+    }
+    return set;
+  }
+
   /** True when a selector is currently present (used by handoff detectors). */
   async hasSelector(selector: string): Promise<boolean> {
     const page = this.requirePage();

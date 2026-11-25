@@ -3,6 +3,20 @@ import type { ReactNode } from 'react';
 import type { AvailabilityResult, LaunchPlan, PreparationConfig } from '@pmh/core';
 
 /**
+ * An account credential the agent generated during registration. Held in memory
+ * ONLY (never persisted to localStorage) so a leaked store can't expose a
+ * password. The Registry page offers a one-time export the user saves to their
+ * password manager.
+ */
+export interface AccountCredential {
+  nodeId: string;
+  viewKey: string;
+  displayName: string;
+  login: string;
+  password: string;
+}
+
+/**
  * Shared launch state across stages (Search -> Plan -> Register).
  *
  * Persisted to localStorage so a page reload does not lose progress — matching
@@ -20,11 +34,15 @@ interface LaunchState {
 }
 
 interface LaunchContextValue extends LaunchState {
+  /** In-memory only: agent-generated credentials for export (never persisted). */
+  credentials: AccountCredential[];
   setHandle: (h: string) => void;
   setDescription: (d: string) => void;
   setResults: (r: Record<string, AvailabilityResult>) => void;
   setPlan: (p: LaunchPlan | null) => void;
   setPreparation: (p: PreparationConfig | null) => void;
+  /** Add or replace a generated credential (keyed by nodeId). */
+  upsertCredential: (c: AccountCredential) => void;
   reset: () => void;
 }
 
@@ -58,6 +76,9 @@ function load(): LaunchState {
 
 export function LaunchProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<LaunchState>(load);
+  // Credentials live in memory only — intentionally NOT persisted (no secrets
+  // in localStorage; they vanish on reload, matching the no-secret-storage rule).
+  const [credentials, setCredentials] = useState<AccountCredential[]>([]);
 
   // Persist on every change (debounced by React batching is enough here).
   useEffect(() => {
@@ -71,14 +92,26 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
   const value = useMemo<LaunchContextValue>(
     () => ({
       ...state,
+      credentials,
       setHandle: (handle) => setState((s) => ({ ...s, handle })),
       setDescription: (description) => setState((s) => ({ ...s, description })),
       setResults: (results) => setState((s) => ({ ...s, results })),
       setPlan: (plan) => setState((s) => ({ ...s, plan })),
       setPreparation: (preparation) => setState((s) => ({ ...s, preparation })),
-      reset: () => setState(EMPTY),
+      upsertCredential: (c) =>
+        setCredentials((list) => {
+          const i = list.findIndex((x) => x.nodeId === c.nodeId);
+          if (i === -1) return [...list, c];
+          const next = [...list];
+          next[i] = c;
+          return next;
+        }),
+      reset: () => {
+        setState(EMPTY);
+        setCredentials([]);
+      },
     }),
-    [state],
+    [state, credentials],
   );
 
   return <LaunchContext.Provider value={value}>{children}</LaunchContext.Provider>;
