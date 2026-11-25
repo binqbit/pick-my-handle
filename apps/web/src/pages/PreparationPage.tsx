@@ -136,6 +136,19 @@ export function PreparationPage() {
               onChange={(e) => set('phone', e.target.value)}
             />
           </label>
+          <label className="pmh-field">
+            <span>Gender <em>(optional)</em></span>
+            <select
+              className="pmh-input"
+              value={profile.gender ?? ''}
+              onChange={(e) => set('gender', (e.target.value || undefined) as BrandProfile['gender'])}
+            >
+              <option value="">Prefer not to say</option>
+              <option value="female">Female</option>
+              <option value="male">Male</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
           <label className="pmh-field pmh-field-wide">
             <span>Short description <em>(optional)</em></span>
             <input

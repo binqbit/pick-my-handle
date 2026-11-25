@@ -60,8 +60,20 @@ export class DebugAgentDriver implements AgentDriver {
   private pipeline: PipelineOrchestrator | null = null;
   private pipelineCtx: { handle: Handle; prep: PreparationConfig } | null = null;
 
-  constructor(opts: { headed: boolean; dataDir: string; browserPath?: string | null }) {
+  private readonly llm: { openAiApiKey: string | null; openAiModel: string };
+
+  constructor(opts: {
+    headed: boolean;
+    dataDir: string;
+    browserPath?: string | null;
+    openAiApiKey?: string | null;
+    openAiModel?: string;
+  }) {
     this.manager = new SandboxManager(opts);
+    this.llm = {
+      openAiApiKey: opts.openAiApiKey ?? null,
+      openAiModel: opts.openAiModel ?? 'gpt-4o-mini',
+    };
     this.checkpoints = new CheckpointStore(opts.dataDir);
     const runId = `run_${new Date().toISOString().replace(/[:.]/g, '-')}`;
     this.trace = new TraceLogger(opts.dataDir, runId);
@@ -111,7 +123,7 @@ export class DebugAgentDriver implements AgentDriver {
     await this.trace.log('run-start', `pipeline launch for "${handle}"`, {
       detail: { email: prep.email, registrar: prep.registrar, services: services.length, domains: domains.length },
     });
-    this.pipeline = new PipelineOrchestrator(this.manager, send);
+    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm);
     this.pipelineCtx = { handle, prep };
     await this.pipeline.launch(handle, prep, services, domains);
   }

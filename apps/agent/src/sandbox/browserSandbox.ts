@@ -13,6 +13,39 @@ function newSessionId(service: ServiceId): SessionId {
   return `sess_${service}_${Date.now()}_${sessionCounter}`;
 }
 
+/** One interactable element the LLM planner can reason about and target. */
+export interface Interactable {
+  /** Stable handle (data-pmh-ref) used to target the element in an action. */
+  ref: string;
+  kind: 'input' | 'textarea' | 'select' | 'button';
+  /** Best human-readable label (aria-label / placeholder / name / text). */
+  label: string;
+  inputType?: string;
+  value?: string;
+  /** For <select>: the visible option texts. */
+  options?: string[];
+  isPassword?: boolean;
+  isOtp?: boolean;
+  disabled?: boolean;
+}
+
+export interface InteractableSnapshot {
+  url: string;
+  title: string;
+  items: Interactable[];
+}
+
+/** A single action the planner wants to perform on the page. */
+export interface FormActionCmd {
+  kind: 'fill' | 'select' | 'click' | 'scroll';
+  /** Target element ref (required for fill/select/click). */
+  ref?: string;
+  /** Value for fill/select. */
+  value?: string;
+  /** Scroll delta in px (scroll only; default 600). */
+  dy?: number;
+}
+
 /**
  * One ISOLATED browser session for a single service.
  *
@@ -331,6 +364,270 @@ export class BrowserSandbox {
       /* ignore */
     }
     return set;
+  }
+
+  /**
+   * Snapshot every INTERACTABLE element on the page as a flat, indexed list the
+   * LLM can reason about: inputs, textareas, selects (with their option texts),
+   * and buttons/links that look clickable. Each element gets a stable `ref`
+   * (data-pmh-ref) so a later action can target it precisely without brittle
+   * CSS. Secrets are flagged (isPassword/isOtp) but still listed so the planner
+   * knows they exist.
+   */
+  async describeInteractables(): Promise<InteractableSnapshot> {
+    const page = this.requirePage();
+    // NOTE: this callback is serialized and run in the browser. It must NOT use
+    // nested named function declarations — the TS/esbuild transform (tsx) would
+    // inject a `__name` helper that doesn't exist in the page, throwing
+    // "ReferenceError: __name is not defined". Everything is inlined as a single
+    // arrow with loops only.
+    const raw = await page.evaluate(() => {
+      const doc = (globalThis as { document?: unknown }).document as {
+        querySelectorAll: (s: string) => ArrayLike<Record<string, unknown>>;
+        title?: string;
+      };
+      const win = globalThis as { location?: { href?: string }; __pmhRefCounter?: number };
+      const out: Array<Record<string, unknown>> = [];
+      // Persist the ref counter on window so refs stay unique across repeated
+      // snapshots (otherwise a reset counter collides with earlier refs).
+      let counter = typeof win.__pmhRefCounter === 'number' ? win.__pmhRefCounter : 0;
+
+      const all = Array.from(
+        doc.querySelectorAll(
+          "input, textarea, select, button, input[type='submit'], [role='button'], [role='combobox'], [role='listbox']",
+        ),
+      );
+      for (const node of all) {
+        const el = node as unknown as {
+          getAttribute: (a: string) => string | null;
+          setAttribute: (a: string, v: string) => void;
+          tagName: string;
+          getBoundingClientRect: () => { width: number; height: number };
+          value?: string;
+          options?: ArrayLike<{ text: string }>;
+          innerText?: string;
+          disabled?: boolean;
+          labels?: ArrayLike<{ innerText?: string }>;
+        };
+        const tagName = el.tagName.toLowerCase();
+        const type = (el.getAttribute('type') || tagName).toLowerCase();
+        if (type === 'hidden') continue;
+
+        // Visibility: skip tiny/offscreen elements EXCEPT real <select>s, which
+        // sites often render 0-size behind a styled overlay (e.g. Google's
+        // Month/Gender). Playwright can still operate the real select, so keep it.
+        const rect = el.getBoundingClientRect();
+        const tooSmall = rect.width <= 2 || rect.height <= 2;
+        if (tooSmall && tagName !== 'select') continue;
+
+        // Build the best label inline. Prefer the STABLE attribute label over
+        // innerText, because a custom dropdown's innerText grows to include the
+        // chosen value after selection (e.g. "Month\nJuly").
+        const ariaLabel = el.getAttribute('aria-label') || '';
+        const placeholder = el.getAttribute('placeholder') || '';
+        let label = ariaLabel || placeholder || el.getAttribute('name') || '' || el.getAttribute('id') || '';
+        if (!label && el.labels && el.labels.length) label = el.labels[0]?.innerText || '';
+        const innerTextTrim = (el.innerText || '').trim();
+        if (!label) label = innerTextTrim.split('\n')[0]?.slice(0, 40) || '';
+
+        const role = (el.getAttribute('role') || '').toLowerCase();
+        const hasPopup = (el.getAttribute('aria-haspopup') || '').toLowerCase();
+        // A custom dropdown: role=combobox/listbox or aria-haspopup=listbox/menu.
+        // Treat it as a SELECT so the planner opens it and chooses an option,
+        // rather than treating it as a plain click target.
+        const isAriaDropdown =
+          role === 'combobox' || role === 'listbox' || hasPopup === 'listbox' || hasPopup === 'menu' || hasPopup === 'true';
+        const isField = tagName === 'input' || tagName === 'textarea' || tagName === 'select';
+        const kind =
+          tagName === 'select' || isAriaDropdown
+            ? 'select'
+            : tagName === 'textarea'
+              ? 'textarea'
+              : isField
+                ? 'input'
+                : 'button';
+
+        // Buttons without any label are useless to the planner.
+        if (kind === 'button' && !label) continue;
+
+        // Assign a stable ref (persisted counter avoids cross-snapshot clashes).
+        let ref = el.getAttribute('data-pmh-ref');
+        if (!ref) {
+          ref = 'pmh' + counter;
+          counter = counter + 1;
+          el.setAttribute('data-pmh-ref', ref);
+        }
+
+        const name = (el.getAttribute('name') || '').toLowerCase();
+        const auto = (el.getAttribute('autocomplete') || '').toLowerCase();
+        const isPassword = type === 'password';
+        const isOtp = auto.indexOf('one-time-code') >= 0 || /\botp\b|verif|one.?time/.test(name);
+        const options =
+          tagName === 'select' && el.options ? Array.from(el.options).map((o) => o.text).filter(Boolean) : null;
+
+        // Current value/selection. For a custom ARIA dropdown (rendered as a
+        // button/div) the chosen value usually becomes visible inner text that
+        // DIFFERS from the field label — expose it so the planner can tell the
+        // field is already set and move on instead of re-selecting.
+        let value: string | null = null;
+        if (isField) {
+          value = el.value || '';
+        } else if (isAriaDropdown) {
+          // The chosen value is the innerText with the label line(s) removed.
+          // "Month\nJuly" (label "Month") => "July". If nothing extra remains,
+          // the dropdown is still unset.
+          let shown = innerTextTrim;
+          const labelLower = label.toLowerCase();
+          const lines = shown
+            .split('\n')
+            .map((s) => s.trim())
+            .filter((s) => s && s.toLowerCase() !== labelLower && s.toLowerCase() !== ariaLabel.toLowerCase() && s.toLowerCase() !== placeholder.toLowerCase());
+          shown = lines.join(' ');
+          value = shown;
+        }
+
+        out.push({
+          ref,
+          kind,
+          label,
+          inputType: isField ? type : null,
+          value,
+          options,
+          isPassword,
+          isOtp,
+          disabled: !!el.disabled,
+        });
+      }
+
+      win.__pmhRefCounter = counter;
+      return { url: win.location?.href ?? '', title: doc.title ?? '', items: out };
+    });
+
+    // Normalize into the typed shape (drop nulls) on the Node side.
+    const items: Interactable[] = raw.items.map((r) => {
+      const o = r as {
+        ref: string;
+        kind: Interactable['kind'];
+        label: string;
+        inputType: string | null;
+        value: string | null;
+        options: string[] | null;
+        isPassword: boolean;
+        isOtp: boolean;
+        disabled: boolean;
+      };
+      return {
+        ref: o.ref,
+        kind: o.kind,
+        label: o.label,
+        ...(o.inputType ? { inputType: o.inputType } : {}),
+        ...(o.value !== null ? { value: o.value } : {}),
+        ...(o.options && o.options.length ? { options: o.options } : {}),
+        ...(o.isPassword ? { isPassword: true } : {}),
+        ...(o.isOtp ? { isOtp: true } : {}),
+        ...(o.disabled ? { disabled: true } : {}),
+      };
+    });
+    return { url: raw.url, title: raw.title, items };
+  }
+
+  /** PNG screenshot of the current viewport as base64 (for LLM self-check). */
+  async screenshotBase64(): Promise<string> {
+    const page = this.requirePage();
+    const buf = await page.screenshot({ type: 'jpeg', quality: 60 });
+    return buf.toString('base64');
+  }
+
+  /**
+   * Apply one planner action by element ref (data-pmh-ref). Returns ok + an
+   * optional message. Handles native fill, select-by-visible-text (with a click
+   * fallback for custom dropdowns), click, and scroll-into-view.
+   */
+  async applyFormAction(action: FormActionCmd): Promise<{ ok: boolean; message?: string }> {
+    const page = this.requirePage();
+    try {
+      if (action.kind === 'scroll') {
+        await page.mouse.wheel(0, action.dy ?? 600);
+        return { ok: true };
+      }
+      const loc = action.ref ? page.locator(`[data-pmh-ref='${action.ref}']`).first() : null;
+      if (!loc || (await loc.count()) === 0) return { ok: false, message: `ref ${action.ref} not found` };
+      await loc.scrollIntoViewIfNeeded().catch(() => undefined);
+
+      switch (action.kind) {
+        case 'fill':
+          await loc.fill(action.value ?? '');
+          return { ok: true };
+        case 'select': {
+          const want = (action.value ?? '').trim();
+          if (!want) return { ok: false, message: 'empty select value' };
+
+          // 1) Native <select>: try by label, then value, then partial label.
+          const tagName = await loc.evaluate((e: unknown) => (e as { tagName: string }).tagName.toLowerCase()).catch(() => '');
+          if (tagName === 'select') {
+            try {
+              await loc.selectOption({ label: want }, { timeout: 1500 });
+              return { ok: true };
+            } catch { /* try value */ }
+            try {
+              await loc.selectOption(want, { timeout: 1500 });
+              return { ok: true };
+            } catch { /* try a contains match on option text */ }
+            const matched = await loc
+              .evaluate((el: unknown, text: string) => {
+                const sel = el as { options: ArrayLike<{ text: string; value: string; selected: boolean }>; };
+                const lower = text.toLowerCase();
+                for (const o of Array.from(sel.options)) {
+                  if (o.text.toLowerCase().indexOf(lower) >= 0) {
+                    o.selected = true;
+                    return o.value;
+                  }
+                }
+                return null;
+              }, want)
+              .catch(() => null);
+            if (matched) {
+              await loc.dispatchEvent('change').catch(() => undefined);
+              return { ok: true };
+            }
+            return { ok: false, message: `no option matching "${want}"` };
+          }
+
+          // 2) Custom ARIA dropdown: open it, wait for a visible option popup,
+          //    then click the option whose VISIBLE text best matches `want`.
+          await loc.click({ timeout: 2500 }).catch(() => undefined);
+          const listbox = page.locator("[role='listbox']:visible, ul[role='menu']:visible").first();
+          await listbox.waitFor({ state: 'visible', timeout: 2500 }).catch(() => undefined);
+          // Prefer an exact (case-insensitive) visible option, else a prefix match.
+          const options = page.locator("[role='option']:visible, li[role='option']:visible, [role='menuitem']:visible");
+          const count = await options.count().catch(() => 0);
+          const lowerWant = want.toLowerCase();
+          let fallbackIdx = -1;
+          for (let i = 0; i < count; i++) {
+            const txt = ((await options.nth(i).innerText().catch(() => '')) || '').trim().toLowerCase();
+            if (!txt) continue;
+            if (txt === lowerWant) {
+              await options.nth(i).click({ timeout: 2000 });
+              return { ok: true };
+            }
+            if (fallbackIdx === -1 && (txt.startsWith(lowerWant) || txt.indexOf(lowerWant) >= 0)) fallbackIdx = i;
+          }
+          if (fallbackIdx >= 0) {
+            await options.nth(fallbackIdx).click({ timeout: 2000 });
+            return { ok: true };
+          }
+          return { ok: false, message: `could not select "${want}" (${count} options seen)` };
+        }
+        case 'click':
+          await loc.click({ timeout: 3000 });
+          await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
+          return { ok: true };
+        default:
+          return { ok: false, message: 'unknown action' };
+      }
+    } catch (e) {
+      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   /** True when a selector is currently present (used by handoff detectors). */

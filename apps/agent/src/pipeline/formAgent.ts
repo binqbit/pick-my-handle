@@ -1,0 +1,302 @@
+import type { BrandProfile } from '@pmh/core';
+import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../sandbox/browserSandbox.js';
+
+export interface FormAgentOptions {
+  openAiApiKey: string | null;
+  openAiModel: string;
+  /** Optional progress reporter (surfaced to the UI as the node "detail"). */
+  onProgress?: (line: string) => void;
+}
+
+/** What the planner decided for one turn. */
+export interface PlanTurn {
+  /** Actions to perform this turn, in order. */
+  actions: FormActionCmd[];
+  /** Set when the agent genuinely needs the human (captcha/otp/password/payment). */
+  needsHuman?: { reason: 'captcha' | 'code' | 'payment' | 'login'; note?: string };
+  /** True when the agent believes this step/page is complete and it advanced. */
+  done?: boolean;
+  /** Short human note for the trace/UI. */
+  note?: string;
+}
+
+/**
+ * The agent's "brain" for arbitrary signup forms.
+ *
+ * Instead of brittle CSS selectors, it SNAPSHOTS the page's interactable
+ * elements (inputs/selects/buttons with their labels + select options), asks the
+ * LLM what to do given the known profile, APPLIES the chosen actions, then
+ * RE-SNAPSHOTS to verify and continue. It only hands control to the user for a
+ * genuine blocker it cannot do (CAPTCHA, an OTP/SMS code, payment, or a login it
+ * has no credentials for). The agent types its own generated password.
+ */
+export class FormAgent {
+  constructor(private readonly opts: FormAgentOptions) {}
+
+  private report(line: string): void {
+    this.opts.onProgress?.(line);
+  }
+
+  /**
+   * Known, non-secret facts the planner may use to fill fields. `username` and
+   * `password` are provided per-account; the password is the agent-generated one
+   * it's allowed to type.
+   */
+  private facts(profile: BrandProfile, extra: { username?: string; email?: string; password: string }): Record<string, string> {
+    const f: Record<string, string> = {};
+    if (extra.username) f.username = extra.username;
+    if (extra.email) f.email = extra.email;
+    const brand = (profile.brandName ?? '').trim();
+    const first = (profile.firstName ?? '').trim();
+    f.displayName = brand || first;
+    f.firstName = first || brand;
+    if (profile.lastName) f.lastName = profile.lastName;
+    if (profile.birthDate) {
+      const [y, m, d] = profile.birthDate.split('-');
+      f.birthYear = y ?? '';
+      f.birthMonth = m ?? '';
+      f.birthDay = d ?? '';
+      f.birthDateIso = profile.birthDate;
+      // Also provide the month NAME — many dropdowns show "July", not "07".
+      const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+      const mi = Number(m) - 1;
+      if (mi >= 0 && mi < 12) f.birthMonthName = names[mi]!;
+    }
+    if (profile.phone) f.phone = profile.phone;
+    // Gender: user's choice, else neutral default.
+    f.gender = profile.gender ?? 'other';
+    if (profile.shortDescription) f.bio = profile.shortDescription;
+    f.password = extra.password;
+    return f;
+  }
+
+  /**
+   * Run the smart fill/advance loop on the current page until the step is done,
+   * a real blocker appears, or we exhaust the turn budget. Returns the final
+   * outcome so the orchestrator can either advance or pause for the human.
+   */
+  async drive(
+    sandbox: BrowserSandbox,
+    profile: BrandProfile,
+    extra: { username?: string; email?: string; password: string },
+    maxTurns = 8,
+  ): Promise<{ status: 'completed' | 'needsHuman'; reason?: 'captcha' | 'code' | 'payment' | 'login'; note?: string }> {
+    const facts = this.facts(profile, extra);
+
+    for (let turn = 0; turn < maxTurns; turn++) {
+      await sandbox.waitReady();
+      const snap = await sandbox.describeInteractables();
+
+      // Hard safety: a CAPTCHA/OTP/payment present always means the human acts.
+      const blocker = detectBlocker(snap);
+      if (blocker) {
+        this.report(`needs you: ${blocker}`);
+        return { status: 'needsHuman', reason: blocker };
+      }
+
+      const plan = await this.plan(snap, facts);
+      if (plan.needsHuman) {
+        this.report(`needs you: ${plan.needsHuman.reason}${plan.needsHuman.note ? ` — ${plan.needsHuman.note}` : ''}`);
+        return { status: 'needsHuman', reason: plan.needsHuman.reason, note: plan.needsHuman.note };
+      }
+
+      if (plan.actions.length === 0) {
+        // Nothing to do and not blocked → the step is effectively complete.
+        this.report(plan.note ?? 'step complete');
+        return { status: 'completed', note: plan.note };
+      }
+
+      // Apply actions in order, verifying each.
+      let clickedAdvance = false;
+      for (const action of plan.actions) {
+        const res = await sandbox.applyFormAction(action);
+        const target = action.ref ?? action.kind;
+        this.report(`${action.kind} ${action.value ? `"${truncate(action.value)}" ` : ''}→ ${res.ok ? 'ok' : `failed (${res.message})`}`);
+        if (action.kind === 'click' && res.ok) clickedAdvance = true;
+      }
+
+      // After a click that likely advanced, let the next page settle; the loop
+      // re-snapshots and continues. If the planner says it's done, stop.
+      if (plan.done && !clickedAdvance) {
+        return { status: 'completed', note: plan.note };
+      }
+      await sandbox.waitReady(6_000);
+    }
+
+    // Budget exhausted without a clear blocker — let the user finish.
+    return { status: 'needsHuman', reason: 'login', note: 'could not complete automatically' };
+  }
+
+  /**
+   * Ask the LLM to choose the next actions. Falls back to a deterministic
+   * heuristic planner when there is no key (or on any LLM error) so the agent
+   * still makes progress offline.
+   */
+  private async plan(snap: InteractableSnapshot, facts: Record<string, string>): Promise<PlanTurn> {
+    if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts);
+    try {
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${this.opts.openAiApiKey}`,
+        },
+        body: JSON.stringify({
+          model: this.opts.openAiModel,
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            {
+              role: 'user',
+              content: JSON.stringify({
+                page: { url: snap.url, title: snap.title },
+                facts,
+                elements: snap.items,
+              }),
+            },
+          ],
+        }),
+      });
+      if (!res.ok) throw new Error(`openai ${res.status}`);
+      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      const content = data.choices?.[0]?.message?.content ?? '{}';
+      return parsePlan(content);
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('⚠️  FormAgent LLM plan failed, using heuristic:', e instanceof Error ? e.message : e);
+      return heuristicPlan(snap, facts);
+    }
+  }
+}
+
+const SYSTEM_PROMPT =
+  'You are a signup-form automation agent. You receive the page URL/title, a map ' +
+  'of KNOWN facts (name, birthDay/birthMonth/birthMonthName/birthYear, email, phone, ' +
+  'gender, bio, username, password), and a list of interactable ELEMENTS. Each element has: ref, ' +
+  'kind (input|textarea|select|button), label, inputType, value, and (for selects) ' +
+  'options.\n\n' +
+  'Decide the NEXT actions to progress the signup using ONLY the known facts. Rules:\n' +
+  '- A field whose "value" is already non-empty is DONE — never fill or select it again. ' +
+  'Once every field you can fill has a value, CLICK the advance button instead.\n' +
+  '- Fill empty fields you have a fact for. Map intelligently by label (e.g. a field ' +
+  'labelled "Year" gets birthYear; a "Month" select gets the option matching birthMonth; ' +
+  '"Day" gets birthDay). For a Month dropdown, use the month NAME (birthMonthName, ' +
+  'e.g. "July") as the value, since options are usually names not numbers.\n' +
+  '- For a <select> or custom dropdown (role=combobox/listbox), use kind:"select" with ' +
+  'value set to the exact visible OPTION text you want (choose the closest option).\n' +
+  '- For gender, if there is a gender field, pick the option matching the gender fact; if ' +
+  'absent use a neutral option like "Rather not say" / "Prefer not to say" / "Other".\n' +
+  '- Type the password into password fields (you generated it; it is allowed).\n' +
+  '- NEVER type a CAPTCHA answer, an SMS/OTP verification code, or payment card data. If ' +
+  'the page requires one of these, OR a login you have no credentials for, return ' +
+  'needsHuman with the reason.\n' +
+  '- After all visible fields you can fill are filled, click the primary advance button ' +
+  '(Next/Continue/Create/Sign up/Submit/Agree). Do not click back/cancel/login-with-provider.\n' +
+  '- If nothing remains to do on this page and there is no advance button, return done:true ' +
+  'with empty actions.\n' +
+  '- You may scroll (kind:"scroll", dy: pixels) to reveal more of the form.\n\n' +
+  'Reply ONLY with JSON: {"actions":[{"kind":"fill|select|click|scroll","ref":"pmhN",' +
+  '"value":"...","dy":600}],"needsHuman":{"reason":"captcha|code|payment|login","note":"..."},' +
+  '"done":false,"note":"short status"}. Omit needsHuman unless truly blocked.';
+
+/** A hard safety net independent of the LLM: detect blockers from the snapshot. */
+function detectBlocker(snap: InteractableSnapshot): 'captcha' | 'code' | 'payment' | null {
+  const text = `${snap.title} ${snap.url}`.toLowerCase();
+  if (/captcha|recaptcha|hcaptcha|turnstile/.test(text)) return 'captcha';
+  for (const it of snap.items) {
+    if (it.isOtp) return 'code';
+    const l = it.label.toLowerCase();
+    if (/\bcvc\b|card number|credit card|security code/.test(l)) return 'payment';
+  }
+  return null;
+}
+
+/** Parse the planner JSON, tolerating code fences / extra prose. */
+function parsePlan(content: string): PlanTurn {
+  const match = content.match(/\{[\s\S]*\}/);
+  if (!match) return { actions: [] };
+  const obj = JSON.parse(match[0]) as Partial<PlanTurn> & { actions?: unknown };
+  const actions: FormActionCmd[] = Array.isArray(obj.actions)
+    ? obj.actions
+        .filter((a): a is FormActionCmd => !!a && typeof a === 'object' && typeof (a as FormActionCmd).kind === 'string')
+        .map((a) => ({
+          kind: a.kind,
+          ...(a.ref ? { ref: a.ref } : {}),
+          ...(a.value !== undefined ? { value: String(a.value) } : {}),
+          ...(a.dy !== undefined ? { dy: Number(a.dy) } : {}),
+        }))
+    : [];
+  return {
+    actions,
+    ...(obj.needsHuman ? { needsHuman: obj.needsHuman } : {}),
+    ...(obj.done ? { done: true } : {}),
+    ...(obj.note ? { note: String(obj.note) } : {}),
+  };
+}
+
+/**
+ * Offline planner: label-based matching for the common fields + a primary
+ * advance button. Good enough to make progress without a key.
+ */
+function heuristicPlan(snap: InteractableSnapshot, facts: Record<string, string>): PlanTurn {
+  const actions: FormActionCmd[] = [];
+  const match = (label: string, keys: RegExp): boolean => keys.test(label.toLowerCase());
+
+  for (const it of snap.items) {
+    if (it.disabled) continue;
+    if (it.kind === 'button') continue;
+    if (it.value && it.value.trim()) continue; // already filled
+
+    if (it.isPassword) {
+      actions.push({ kind: 'fill', ref: it.ref, value: facts.password ?? '' });
+      continue;
+    }
+    if (it.isOtp) continue; // never
+
+    const label = it.label;
+    if (it.kind === 'select') {
+      if (match(label, /month/)) pushSelect(actions, it.ref, facts.birthMonthName || facts.birthMonth);
+      else if (match(label, /day/)) pushSelect(actions, it.ref, facts.birthDay);
+      else if (match(label, /year/)) pushSelect(actions, it.ref, facts.birthYear);
+      else if (match(label, /gender|sex/)) pushSelect(actions, it.ref, genderOption(facts.gender));
+      continue;
+    }
+    // text/number inputs
+    if (match(label, /year|yyyy/)) pushFill(actions, it.ref, facts.birthYear);
+    else if (match(label, /month|mm/)) pushFill(actions, it.ref, facts.birthMonth);
+    else if (match(label, /day|dd/)) pushFill(actions, it.ref, facts.birthDay);
+    else if (match(label, /user|handle|login/)) pushFill(actions, it.ref, facts.username);
+    else if (match(label, /first/)) pushFill(actions, it.ref, facts.firstName);
+    else if (match(label, /last|surname|family/)) pushFill(actions, it.ref, facts.lastName);
+    else if (match(label, /e.?mail/)) pushFill(actions, it.ref, facts.email);
+    else if (match(label, /phone|mobile|tel/)) pushFill(actions, it.ref, facts.phone);
+    else if (match(label, /bio|about|description/)) pushFill(actions, it.ref, facts.bio);
+    else if (match(label, /\bname\b/)) pushFill(actions, it.ref, facts.displayName);
+  }
+
+  if (actions.length > 0) return { actions, note: 'heuristic fill' };
+
+  // Nothing to fill → try to advance.
+  const advance = snap.items.find(
+    (it) => it.kind === 'button' && /continue|next|sign ?up|create|submit|agree|accept/i.test(it.label) && !/back|cancel|log ?in/i.test(it.label),
+  );
+  if (advance) return { actions: [{ kind: 'click', ref: advance.ref }], note: 'advance' };
+  return { actions: [], done: true, note: 'nothing to do' };
+}
+
+/** Map our gender fact to the visible option text sites commonly use. */
+function genderOption(gender?: string): string {
+  if (gender === 'female') return 'Female';
+  if (gender === 'male') return 'Male';
+  return 'Rather not say';
+}
+
+function pushFill(actions: FormActionCmd[], ref: string, value?: string): void {
+  if (value) actions.push({ kind: 'fill', ref, value });
+}
+function pushSelect(actions: FormActionCmd[], ref: string, value?: string): void {
+  if (value) actions.push({ kind: 'select', ref, value });
+}
+
+function truncate(s: string, n = 24): string {
+  return s.length > n ? `${s.slice(0, n)}…` : s;
+}

@@ -64,6 +64,11 @@ export interface BrandProfile {
   birthDate: string;
   /** Optional — phone number (E.164 preferred). Filled where a platform asks. */
   phone?: string;
+  /**
+   * Optional gender. When a platform forces a gender field and the user didn't
+   * pick one, the agent selects a neutral "other / prefer not to say" option.
+   */
+  gender?: "female" | "male" | "other";
   /** Optional one-line bio/description for profiles. */
   shortDescription?: string;
 }

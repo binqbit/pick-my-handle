@@ -18,6 +18,8 @@ function makeDriver(config: AgentConfig): AgentDriver {
       headed: config.headed,
       dataDir: config.dataDir,
       browserPath: config.browserPath,
+      openAiApiKey: config.openAiApiKey,
+      openAiModel: config.openAiModel,
     });
   }
   if (config.mode === 'playwright') {

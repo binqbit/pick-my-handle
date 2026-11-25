@@ -2,7 +2,6 @@ import {
   buildPipeline,
   generatePassword,
   getService,
-  resolveNameForForm,
   EMAIL_PROVIDERS,
   REGISTRARS,
   type AgentToUi,
@@ -16,6 +15,7 @@ import {
 } from '@pmh/core';
 import type { SandboxManager } from '../sandbox/manager.js';
 import { detectHandoff } from '../sandbox/detectors.js';
+import { FormAgent } from './formAgent.js';
 
 /**
  * Orchestrates the foundation-first registration pipeline:
@@ -37,6 +37,10 @@ export class PipelineOrchestrator {
   constructor(
     private readonly manager: SandboxManager,
     private readonly send: (e: AgentToUi) => void,
+    private readonly llm: { openAiApiKey: string | null; openAiModel: string } = {
+      openAiApiKey: null,
+      openAiModel: 'gpt-4o-mini',
+    },
   ) {}
 
   /** nodeId -> the URL to open for that node. */
@@ -55,87 +59,6 @@ export class PipelineOrchestrator {
   /** The key the UI uses to open a live view for this node. */
   private viewKey(node: PipelineNode): string {
     return node.kind === 'service' && node.service ? node.service : node.id;
-  }
-
-  /**
-   * Non-secret values the agent can auto-fill, with generic selectors per field.
-   * Order widest-first; the sandbox picks the first matching empty visible input.
-   */
-  private nonSecretFields(
-    node: PipelineNode,
-    prep: PreparationConfig,
-    handle: Handle,
-  ): Array<{ selectors: string[]; value: string; label: string }> {
-    const p = prep.profile;
-    const names = resolveNameForForm(p);
-    const fields: Array<{ selectors: string[]; value: string; label: string }> = [];
-
-    // Desired handle/username (service nodes).
-    if (node.kind === 'service') {
-      fields.push({
-        label: 'username',
-        value: handle,
-        selectors: [
-          "input[name*='username' i]",
-          "input[id*='username' i]",
-          "input[autocomplete='username']",
-          "input[name*='handle' i]",
-          "input[name='login']",
-        ],
-      });
-    }
-
-    fields.push(
-      {
-        label: 'display name',
-        value: names.displayName,
-        selectors: [
-          "input[name*='displayname' i]",
-          "input[name*='display_name' i]",
-          "input[name='name']",
-          "input[id*='displayname' i]",
-          "input[placeholder*='name' i]:not([name*='user' i])",
-        ],
-      },
-      {
-        label: 'first name',
-        value: names.firstName,
-        selectors: ["input[name*='first' i]", "input[autocomplete='given-name']", "input[id*='first' i]"],
-      },
-      {
-        label: 'last name',
-        value: names.lastName,
-        selectors: ["input[name*='last' i]", "input[autocomplete='family-name']", "input[id*='last' i]"],
-      },
-      {
-        label: 'email',
-        value: prep.existingEmail ?? '',
-        selectors: ["input[type='email']", "input[name*='email' i]", "input[autocomplete='email']"],
-      },
-      {
-        label: 'phone',
-        value: p.phone ?? '',
-        selectors: [
-          "input[type='tel']",
-          "input[autocomplete='tel']",
-          "input[autocomplete='tel-national']",
-          "input[inputmode='tel']",
-          "input[name*='phone' i]",
-          "input[id*='phone' i]",
-          "input[name*='mobile' i]",
-          "input[id*='mobile' i]",
-          "input[aria-label*='phone' i]",
-          "input[placeholder*='phone' i]",
-        ],
-      },
-      {
-        label: 'bio',
-        value: p.shortDescription ?? '',
-        selectors: ["textarea[name*='bio' i]", "textarea[name*='description' i]", "textarea[id*='bio' i]"],
-      },
-    );
-
-    return fields.filter((f) => f.value);
   }
 
   private setStatus(node: PipelineNode, status: SessionStatusKind, detail: string): void {
@@ -251,82 +174,47 @@ export class PipelineOrchestrator {
     prep: PreparationConfig,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<boolean> {
-    const MAX_STEPS = 10;
-    // Track how many consecutive steps made no progress; only hand off after we
-    // genuinely can't move forward (not on the first slow/odd page).
-    let stuckStreak = 0;
+    await sandbox.waitReady();
 
-    for (let step = 0; step < MAX_STEPS; step++) {
-      // Make sure the page is settled before we read/act on it.
-      await sandbox.waitReady();
-
-      // 1) A genuine human blocker on the current page? (captcha/otp/password)
-      const handoff = await detectHandoff(sandbox);
-      if (handoff) {
-        this.pauseForHuman(node, viewKey, handoff.reason);
-        return true;
-      }
-
-      // 2) Fill everything non-secret we know: text fields + date of birth.
-      this.setStatus(node, 'working', step === 0 ? 'filling the details I have…' : 'filling the next step…');
-      const filled = await sandbox.autofillNonSecret(this.nonSecretFields(node, prep, handle));
-      const dobFilled = prep.profile.birthDate
-        ? await sandbox.fillDateOfBirth(prep.profile.birthDate)
-        : false;
-      if (dobFilled) filled.push('date of birth');
-
-      // The agent generates a strong password and types it itself (it's the one
-      // secret the agent owns, because the user never pre-enters a password).
-      const pwFilled = await sandbox.fillGeneratedPassword(this.passwordFor(node.id));
-      if (pwFilled) {
-        filled.push('password');
-        // Surface the login + generated password for export (Registry).
-        this.emitCredential(node, handle);
-      }
-      if (filled.length > 0) this.setStatus(node, 'working', `filled: ${filled.join(', ')}`);
-
-      // 3) Re-check for a blocker that appeared after filling.
-      const handoff2 = await detectHandoff(sandbox);
-      if (handoff2) {
-        this.pauseForHuman(node, viewKey, handoff2.reason);
-        return true;
-      }
-
-      // 4) Try to advance to the next step.
-      const remainingBefore = await sandbox.pendingNonSecretInputs();
-      const advanced = await sandbox.clickNext();
-      if (advanced) {
-        // Wait for the resulting page/step to settle before the next iteration.
-        await sandbox.waitReady();
-        stuckStreak = 0;
-        continue;
-      }
-
-      // No Next button fired this round.
-      if (remainingBefore === 0) {
-        // Nothing left we can fill and nothing to click — the node is complete.
-        this.setStatus(node, 'done', 'completed automatically');
-        return false;
-      }
-
-      // There are still empty fields but we filled nothing new and couldn't
-      // advance. Give the page one more settle/retry before deciding it's a
-      // real blocker (handles slow validation / async-enabled buttons).
-      stuckStreak += 1;
-      if (stuckStreak < 2) {
-        await sandbox.waitReady(6_000);
-        continue;
-      }
-
-      // Truly stuck: a required field we have no data for (or a control the
-      // agent shouldn't touch). Hand control to the user.
-      this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login');
+    // Fast safety check before invoking the brain — an obvious CAPTCHA/OTP.
+    const pre = await detectHandoff(sandbox);
+    if (pre) {
+      this.pauseForHuman(node, viewKey, pre.reason);
       return true;
     }
 
-    // Hit the step cap: hand off so the user can finish.
-    this.pauseForHuman(node, viewKey, 'confirmAccount');
-    return true;
+    // The agent generates its own password for this account and surfaces it for
+    // export; the FormAgent is allowed to type it.
+    const password = this.passwordFor(node.id);
+    this.emitCredential(node, handle);
+
+    // Hand the page to the smart FormAgent: it reads the real interactable
+    // elements, decides actions (fill/select/click/scroll), applies and verifies
+    // them, and loops across steps until done or a genuine blocker.
+    const agent = new FormAgent({
+      openAiApiKey: this.llm.openAiApiKey,
+      openAiModel: this.llm.openAiModel,
+      onProgress: (line) => this.setStatus(node, 'working', line),
+    });
+
+    const outcome = await agent.drive(
+      sandbox,
+      prep.profile,
+      {
+        password,
+        ...(node.kind === 'service' ? { username: handle } : {}),
+        ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
+      },
+    );
+
+    if (outcome.status === 'needsHuman') {
+      const reason = mapReason(outcome.reason, node.kind);
+      this.pauseForHuman(node, viewKey, reason);
+      return true;
+    }
+
+    this.setStatus(node, 'done', outcome.note ?? 'completed automatically');
+    return false;
   }
 
   private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason): void {
@@ -371,6 +259,19 @@ export class PipelineOrchestrator {
   current(): PipelineNodeView[] {
     return this.nodes.map((n) => this.status.get(n.id)!);
   }
+}
+
+/** Map a FormAgent blocker reason to the UI HumanReason for this node kind. */
+function mapReason(
+  reason: 'captcha' | 'code' | 'payment' | 'login' | undefined,
+  kind: string,
+): HumanReason {
+  if (reason === 'captcha') return 'captcha';
+  if (reason === 'code') return 'code';
+  if (reason === 'payment') return 'payment';
+  // A login/credentials blocker on a foundation node is a login; on a service
+  // node it's usually the final account confirmation.
+  return kind === 'service' ? 'confirmAccount' : 'login';
 }
 
 function humanDetail(reason: string, kind: string): string {
