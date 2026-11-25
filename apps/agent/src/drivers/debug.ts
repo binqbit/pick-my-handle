@@ -85,6 +85,9 @@ export class DebugAgentDriver implements AgentDriver {
   }
 
   async handle(msg: UiToAgent, send: (event: AgentToUi) => void): Promise<void> {
+    // Always route the (possibly rebuilt) pipeline's events to the CURRENT
+    // connection, so a reloaded/reconnected UI actually receives them.
+    this.pipeline?.setSend(send);
     switch (msg.type) {
       case 'start':
         await this.enqueue(msg.taskId, msg.service, msg.plan.name, send);
@@ -114,14 +117,19 @@ export class DebugAgentDriver implements AgentDriver {
       case 'pipelineSync':
         // A reconnected UI asks for the current pipeline + credentials so it can
         // rebuild its view and keep watching the SAME backend sessions.
-        if (!this.pipeline) {
-          // The agent may have restarted (in-memory pipeline lost). Rebuild it
-          // from the persisted run + sessions so the view and resume survive.
-          const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
-          const ctx = await p.rebuildFromDisk();
-          if (ctx) {
-            this.pipeline = p;
-            this.pipelineCtx = ctx;
+        // Rebuild from disk when there's no live pipeline (agent restarted) OR
+        // the live one has no nodes (a launch that errored early).
+        if (!this.pipeline || this.pipeline.current().length === 0) {
+          try {
+            const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
+            const ctx = await p.rebuildFromDisk();
+            if (ctx) {
+              this.pipeline = p;
+              this.pipelineCtx = ctx;
+              await this.trace.log('reconcile', `rebuilt pipeline from disk for "${ctx.handle}"`);
+            }
+          } catch (err) {
+            await this.trace.log('error', `pipeline rebuild failed: ${err instanceof Error ? err.message : String(err)}`);
           }
         }
         if (this.pipeline && this.pipelineCtx) {

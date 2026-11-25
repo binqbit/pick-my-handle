@@ -61,15 +61,19 @@ export class PipelineOrchestrator {
 
   private readonly registry: SessionRegistry;
 
+  /** Where events go. Mutable so a RECONNECTED UI starts receiving them. */
+  private send: (e: AgentToUi) => void;
+
   constructor(
     private readonly manager: SandboxManager,
-    private readonly send: (e: AgentToUi) => void,
+    send: (e: AgentToUi) => void,
     private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string } = {
       openAiApiKey: null,
       openAiModel: 'gpt-4o-mini',
     },
     dataDir = '.pmh',
   ) {
+    this.send = send;
     this.registry = new SessionRegistry(dataDir);
   }
 
@@ -907,17 +911,37 @@ export class PipelineOrchestrator {
    * currently running, start it immediately.
    */
   async startNodeNext(nodeId: string, handle: Handle, prep: PreparationConfig): Promise<void> {
-    const idx = this.nodes.findIndex((n, i) => i >= this.cursor && n.id === nodeId);
-    if (idx === -1) return;
-    const [node] = this.nodes.splice(idx, 1);
-    this.nodes.splice(this.cursor, 0, node!);
-    this.snapshot();
-    this.sayToChat(`▶ Starting ${node!.displayName} next.`, this.viewKey(node!));
-    // If idle (not mid-node and not waiting on a human), kick the run now.
-    if (!this.running && !this.waiting && !this.paused) {
-      this.paused = false;
-      await this.runFrom(handle, prep);
+    const targetIdx = this.nodes.findIndex((n) => n.id === nodeId);
+    if (targetIdx === -1) return;
+    const target = this.nodes[targetIdx]!;
+    const targetStatus = this.status.get(nodeId)?.status;
+    if (targetStatus === 'done') return; // nothing to start
+
+    // If a DIFFERENT node is currently active (running or awaiting a human),
+    // preempt it: pause the agent, requeue that node (its session is kept), and
+    // make the target run next. The running FormAgent loop stops at its next
+    // checkpoint because it polls shouldStop() === this.paused.
+    const activeId = this.activeNodeId ?? this.waiting;
+    if (activeId && activeId !== nodeId) {
+      this.paused = true;
+      const active = this.nodes.find((n) => n.id === activeId);
+      if (active) this.setStatus(active, 'queued', 'paused — a node was promoted ahead; will resume later');
+      // Give a running loop a moment to notice the stop flag.
+      if (this.running) await new Promise((r) => setTimeout(r, 400));
     }
+
+    // Move the target to the front of the pending region and run it.
+    const [node] = this.nodes.splice(this.nodes.findIndex((n) => n.id === nodeId), 1);
+    const doneCount = this.nodes.filter((n) => this.status.get(n.id)?.status === 'done').length;
+    this.nodes.splice(doneCount, 0, node!);
+    this.cursor = doneCount;
+    this.snapshot();
+    this.sayToChat(`▶ Starting ${node!.displayName} now.`, this.viewKey(node!));
+
+    this.paused = false;
+    this.waiting = null;
+    this.running = false;
+    await this.runFrom(handle, prep);
   }
 
   /** Explicit Stop button: halt the agent ASAP and wait. */
@@ -990,6 +1014,11 @@ export class PipelineOrchestrator {
     return this.rebuiltCtx;
   }
   private rebuiltCtx: { handle: Handle; prep: PreparationConfig } | null = null;
+
+  /** Point future events at a (new) connection — call on reconnect. */
+  setSend(send: (e: AgentToUi) => void): void {
+    this.send = send;
+  }
 
   async syncSnapshot(handle: Handle): Promise<void> {
     if (this.nodes.length === 0) return;
