@@ -234,11 +234,17 @@ export type UserDecision =
  * Coordinates are in the frame's device pixels (the UI normalizes from the
  * rendered canvas before sending).
  */
+export type MouseButton = "left" | "right" | "middle";
+
 export type SandboxInput =
-  | { kind: "mousemove"; x: number; y: number }
-  | { kind: "click"; x: number; y: number; button?: "left" | "right" | "middle" }
-  | { kind: "scroll"; x: number; y: number; deltaY: number }
-  | { kind: "key"; key: string }
+  | { kind: "mousemove"; x: number; y: number; buttons?: number }
+  | { kind: "mousedown"; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: "mouseup"; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: "click"; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: "scroll"; x: number; y: number; deltaY: number; deltaX?: number }
+  /** A non-text key (Backspace, Enter, arrows, shortcuts). `modifiers` is a CDP bitmask. */
+  | { kind: "key"; key: string; modifiers?: number }
+  /** Printable text (inserted as-is). */
   | { kind: "text"; text: string };
 
 /** UI -> Agent (commands). */

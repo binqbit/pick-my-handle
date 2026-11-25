@@ -72,28 +72,76 @@ export class Screencast {
     try {
       switch (ev.kind) {
         case 'mousemove':
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: ev.x, y: ev.y });
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseMoved',
+            x: ev.x,
+            y: ev.y,
+            buttons: ev.buttons ?? 0,
+          });
+          break;
+        case 'mousedown':
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            x: ev.x,
+            y: ev.y,
+            button: ev.button ?? 'left',
+            buttons: 1,
+            clickCount: ev.clickCount ?? 1,
+          });
+          break;
+        case 'mouseup':
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            x: ev.x,
+            y: ev.y,
+            button: ev.button ?? 'left',
+            buttons: 0,
+            clickCount: ev.clickCount ?? 1,
+          });
           break;
         case 'click': {
           const button = ev.button ?? 'left';
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: ev.x, y: ev.y, button, clickCount: 1 });
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ev.x, y: ev.y, button, clickCount: 1 });
+          const clickCount = ev.clickCount ?? 1;
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: ev.x, y: ev.y, button, buttons: 1, clickCount });
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ev.x, y: ev.y, button, buttons: 0, clickCount });
           break;
         }
         case 'scroll':
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: ev.x, y: ev.y, deltaX: 0, deltaY: ev.deltaY });
+          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: ev.x, y: ev.y, deltaX: ev.deltaX ?? 0, deltaY: ev.deltaY });
           break;
         case 'key':
-          await cdp.send('Input.dispatchKeyEvent', { type: 'keyDown', key: ev.key });
-          await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', key: ev.key });
+          await this.dispatchKey(ev.key, ev.modifiers ?? 0);
           break;
         case 'text':
+          // Printable text: insertText is the reliable path for IME/layout.
           await cdp.send('Input.insertText', { text: ev.text });
           break;
       }
     } catch {
       // Input failures are non-fatal; the next frame will reflect reality.
     }
+  }
+
+  /**
+   * Dispatch a non-text key (Backspace, Delete, arrows, Enter, Tab, shortcuts…)
+   * with the CDP fields Chromium needs: a `rawKeyDown`/`keyUp` pair carrying the
+   * DOM `code`, `key`, and Windows virtual key-code so editing keys actually
+   * take effect (the previous keyDown-with-only-`key` did nothing for these).
+   */
+  private async dispatchKey(key: string, modifiers: number): Promise<void> {
+    const cdp = this.cdp;
+    if (!cdp) return;
+    const info = KEY_MAP[key];
+    const base: Record<string, unknown> = {
+      modifiers,
+      key,
+      ...(info?.code ? { code: info.code } : {}),
+      ...(info?.vk !== undefined ? { windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk } : {}),
+    };
+    // Keys that also produce text (Enter) carry a text payload on keyDown.
+    const text = key === 'Enter' ? '\r' : undefined;
+    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, ...(text ? { text } : {}) });
+    await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
   async stop(): Promise<void> {
@@ -115,6 +163,33 @@ export class Screencast {
     this.cdp = null;
   }
 }
+
+/** DOM code + Windows virtual key-code for non-text keys CDP needs explicitly. */
+const KEY_MAP: Record<string, { code?: string; vk?: number }> = {
+  Backspace: { code: 'Backspace', vk: 8 },
+  Tab: { code: 'Tab', vk: 9 },
+  Enter: { code: 'Enter', vk: 13 },
+  Escape: { code: 'Escape', vk: 27 },
+  Delete: { code: 'Delete', vk: 46 },
+  ArrowLeft: { code: 'ArrowLeft', vk: 37 },
+  ArrowUp: { code: 'ArrowUp', vk: 38 },
+  ArrowRight: { code: 'ArrowRight', vk: 39 },
+  ArrowDown: { code: 'ArrowDown', vk: 40 },
+  Home: { code: 'Home', vk: 36 },
+  End: { code: 'End', vk: 35 },
+  PageUp: { code: 'PageUp', vk: 33 },
+  PageDown: { code: 'PageDown', vk: 34 },
+  Control: { code: 'ControlLeft', vk: 17 },
+  Shift: { code: 'ShiftLeft', vk: 16 },
+  Alt: { code: 'AltLeft', vk: 18 },
+  Meta: { code: 'MetaLeft', vk: 91 },
+  ' ': { code: 'Space', vk: 32 },
+  a: { code: 'KeyA', vk: 65 },
+  c: { code: 'KeyC', vk: 67 },
+  v: { code: 'KeyV', vk: 86 },
+  x: { code: 'KeyX', vk: 88 },
+  z: { code: 'KeyZ', vk: 90 },
+};
 
 /** Owns active screencasts keyed by service. */
 export class ScreencastManager {

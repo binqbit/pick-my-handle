@@ -792,10 +792,16 @@ code {
 .pmh-sv-dot[data-on='true'] { background: var(--state-available); color: var(--state-available); animation: pulse 1.8s infinite; }
 .pmh-sv-title { font-weight: 700; font-size: 0.85rem; }
 .pmh-sv-hint { margin-left: auto; font-size: 0.75rem; color: var(--pmh-faint); }
+.pmh-sv-zoom { display: inline-flex; align-items: center; gap: 0.3rem; }
+.pmh-sv-zlabel { font-size: 0.78rem; color: var(--pmh-muted); min-width: 40px; text-align: center; }
+.pmh-sv-scroll { overflow: auto; max-height: 70vh; background: #0a0a0a; }
 .pmh-sv-canvas {
-  display: block; width: 100%; height: auto; max-height: 70vh;
-  background: #0a0a0a; cursor: crosshair; outline: none;
+  display: block; height: auto; background: #0a0a0a; cursor: default; outline: none;
 }
+/* Fullscreen: fill the screen and let the canvas use the full height. */
+.pmh-sandbox-view.fs { display: flex; flex-direction: column; background: var(--pmh-bg); }
+.pmh-sandbox-view.fs .pmh-sv-scroll { flex: 1; max-height: none; }
+.pmh-sandbox-view.fs .pmh-sv-canvas { margin: 0 auto; }
 
 /* ── Action queue ──────────────────────────────────────────────────────── */
 .pmh-queue { display: flex; flex-direction: column; gap: 0.65rem; }
