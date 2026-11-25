@@ -78,6 +78,13 @@ export interface PreparationConfig {
   email: EmailProviderId;
   /** Existing email address when `email === "custom"`. */
   existingEmail?: string;
+  /**
+   * If the user ALREADY has a mailbox account, they can provide its login +
+   * password here. When present, the agent SIGNS IN to this existing mailbox
+   * instead of creating a new one.
+   */
+  emailLogin?: string;
+  emailPassword?: string;
   /** Registrar for domains; omitted when no domains are in the plan. */
   registrar?: RegistrarId;
   /** Basic non-secret profile used to fill signup forms. */

@@ -118,6 +118,12 @@ export class DebugAgentDriver implements AgentDriver {
           await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
         }
         break;
+      case 'pipelineControl':
+        if (this.pipeline && this.pipelineCtx) {
+          if (msg.action === 'stop') this.pipeline.stop();
+          else await this.pipeline.resumeRun(this.pipelineCtx.handle, this.pipelineCtx.prep);
+        }
+        break;
       case 'resume':
         send({ type: 'agentReady', version: 'pmh-agent/debug' });
         if (this.pipeline && this.pipelineCtx) await this.pipeline.syncSnapshot(this.pipelineCtx.handle);

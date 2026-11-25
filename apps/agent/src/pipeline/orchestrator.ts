@@ -361,6 +361,24 @@ export class PipelineOrchestrator {
       return true;
     }
 
+    // If the user provided EXISTING mailbox credentials in Preparation, the
+    // email node's goal is to SIGN IN (not create). Seed the override once.
+    if (node.kind === 'email' && prep.emailLogin && !this.override.has(node.id)) {
+      this.override.set(node.id, {
+        goal: 'login',
+        login: prep.emailLogin,
+        ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
+        note: 'user provided existing mailbox credentials in Preparation',
+      });
+      await this.registry.upsert(handle, node.id, {
+        viewKey,
+        kind: node.kind,
+        displayName: node.displayName,
+        login: prep.emailLogin,
+        ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
+      });
+    }
+
     // A chat override: the user asked to SIGN IN with given credentials instead
     // of registering. Fill the login form with their creds and let the agent
     // drive it; this takes priority over the default "create account" goal.
@@ -386,6 +404,7 @@ export class PipelineOrchestrator {
       // Technical detail → card only. Human sentences → chat.
       onProgress: (line) => this.setStatus(node, 'working', line),
       onSay: (message) => this.sayToChat(message, this.viewKey(node)),
+      shouldStop: () => this.paused,
     });
 
     const outcome = await agent.drive(
@@ -402,6 +421,12 @@ export class PipelineOrchestrator {
         ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
       },
     );
+
+    if (outcome.status === 'stopped') {
+      this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
+      this.waiting = node.id;
+      return true;
+    }
 
     if (outcome.status === 'needsHuman') {
       const reason = mapReason(outcome.reason, node.kind);
@@ -779,6 +804,26 @@ export class PipelineOrchestrator {
 
   current(): PipelineNodeView[] {
     return this.nodes.map((n) => this.status.get(n.id)!);
+  }
+
+  /** Explicit Stop button: halt the agent ASAP and wait. */
+  stop(): void {
+    this.paused = true;
+    const node = this.nodes.find((n) => n.id === (this.activeNodeId ?? this.waiting));
+    if (node) {
+      this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
+      this.waiting = node.id;
+    }
+    this.sayToChat('⏸ Stopped. I won\'t do anything until you press Continue.');
+  }
+
+  /** Explicit Continue button: resume from where we stopped. */
+  async resumeRun(handle: Handle, prep: PreparationConfig): Promise<void> {
+    if (!this.paused) return;
+    this.paused = false;
+    const node = this.nodes.find((n) => n.id === (this.waiting ?? this.activeNodeId ?? this.nodes[this.cursor]?.id));
+    this.sayToChat('▶ Continuing…');
+    if (node) await this.resumeNode(node, handle, prep);
   }
 
   /**

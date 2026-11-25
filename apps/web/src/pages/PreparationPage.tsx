@@ -35,6 +35,9 @@ export function PreparationPage() {
   );
   const [email, setEmail] = useState<EmailProviderId>(existing?.email ?? 'gmail');
   const [existingEmail, setExistingEmail] = useState(existing?.existingEmail ?? '');
+  const [hasMailAccount, setHasMailAccount] = useState(Boolean(existing?.emailLogin));
+  const [emailLogin, setEmailLogin] = useState(existing?.emailLogin ?? '');
+  const [emailPassword, setEmailPassword] = useState(existing?.emailPassword ?? '');
   const [registrar, setRegistrar] = useState<RegistrarId>(existing?.registrar ?? 'namecheap');
   const [touched, setTouched] = useState(false);
 
@@ -58,6 +61,9 @@ export function PreparationPage() {
       email,
       profile,
       ...(email === 'custom' ? { existingEmail: existingEmail.trim() } : {}),
+      // Existing mailbox credentials → the agent SIGNS IN instead of creating.
+      ...(hasMailAccount && emailLogin.trim() ? { emailLogin: emailLogin.trim() } : {}),
+      ...(hasMailAccount && emailPassword ? { emailPassword } : {}),
       ...(hasDomains ? { registrar } : {}),
     };
     launch.setPreparation(prep);
@@ -191,6 +197,36 @@ export function PreparationPage() {
             value={existingEmail}
             onChange={(e) => setExistingEmail(e.target.value)}
           />
+        )}
+
+        {/* Already have this mailbox? Let the agent SIGN IN instead of creating. */}
+        <label className="pmh-checkbox" style={{ marginTop: '0.75rem' }}>
+          <input type="checkbox" checked={hasMailAccount} onChange={(e) => setHasMailAccount(e.target.checked)} />
+          <span className="box">{hasMailAccount ? '✓' : ''}</span>
+          I already have this mailbox — sign in instead of creating one
+        </label>
+        {hasMailAccount && (
+          <div className="pmh-cred-fields">
+            <input
+              className="pmh-input"
+              placeholder="login / email address"
+              autoComplete="off"
+              value={emailLogin}
+              onChange={(e) => setEmailLogin(e.target.value)}
+            />
+            <input
+              className="pmh-input"
+              type="password"
+              placeholder="password"
+              autoComplete="new-password"
+              value={emailPassword}
+              onChange={(e) => setEmailPassword(e.target.value)}
+            />
+            <p className="pmh-prep-hint" style={{ margin: 0 }}>
+              The agent will sign in to this existing account and reuse it (e.g. to read
+              verification codes). Stored locally only, never exported.
+            </p>
+          </div>
         )}
       </div>
 

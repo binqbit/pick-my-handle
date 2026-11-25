@@ -296,7 +296,13 @@ export type UiToAgent =
    */
   | { type: "agentChat"; requestId: string; text: string }
   /** Re-send the current pipeline snapshot + credentials (e.g. after a UI reload). */
-  | { type: "pipelineSync" };
+  | { type: "pipelineSync" }
+  /**
+   * Explicit run control for the whole pipeline. "stop" halts the agent as soon
+   * as possible and waits; "resume" continues from where it stopped. These are
+   * reliable buttons, independent of the free-text chat.
+   */
+  | { type: "pipelineControl"; action: "stop" | "resume" };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =

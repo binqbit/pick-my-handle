@@ -184,7 +184,7 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
       }
 
       // A reconnected UI asks to resync the pipeline + credentials.
-      if (msg.type === 'pipelineSync') {
+      if (msg.type === 'pipelineSync' || msg.type === 'pipelineControl') {
         void driver.handle(msg, send).catch(() => undefined);
         return;
       }

@@ -26,6 +26,7 @@ export function LaunchPage() {
   const navigate = useNavigate();
   const [nodes, setNodes] = useState<PipelineNodeView[]>([]);
   const [launched, setLaunched] = useState(false);
+  const [stopped, setStopped] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null); // viewKey
 
   const onEvent = useCallback(
@@ -101,6 +102,15 @@ export function LaunchPage() {
   const resume = (nodeId: string, mode: 'didItMyself' | 'letAgentDecide') =>
     send({ type: 'pipelineUserCompleted', nodeId, mode });
 
+  const stopAgent = () => {
+    setStopped(true);
+    send({ type: 'pipelineControl', action: 'stop' });
+  };
+  const continueAgent = () => {
+    setStopped(false);
+    send({ type: 'pipelineControl', action: 'resume' });
+  };
+
   const doneCount = nodes.filter((n) => n.status === 'done').length;
 
   return (
@@ -126,6 +136,21 @@ export function LaunchPage() {
           )}
         </div>
       ) : (
+        <>
+        <div className="pmh-run-controls">
+          {stopped ? (
+            <button className="pmh-btn candy" onClick={continueAgent} disabled={status !== 'online'}>
+              ▶ Continue
+            </button>
+          ) : (
+            <button className="pmh-btn ghost" onClick={stopAgent} disabled={status !== 'online'}>
+              ⏸ Stop agent
+            </button>
+          )}
+          <span className="pmh-page-sub" style={{ margin: 0, alignSelf: 'center' }}>
+            {stopped ? 'Agent is paused — press Continue to resume.' : 'Agent is working. Press Stop to pause it anytime.'}
+          </span>
+        </div>
         <div className="pmh-pipe-grid">
           {nodes.map((n) => (
             <div
@@ -181,6 +206,7 @@ export function LaunchPage() {
             </div>
           ))}
         </div>
+        </>
       )}
     </div>
   );

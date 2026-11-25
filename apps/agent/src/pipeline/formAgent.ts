@@ -8,6 +8,8 @@ export interface FormAgentOptions {
   reasoningEffort?: string;
   /** Technical progress line, shown as the node "detail" on the card. */
   onProgress?: (line: string) => void;
+  /** Return true to make the agent stop acting ASAP (user pressed Stop). */
+  shouldStop?: () => boolean;
   /**
    * A human, first-person message for the CHAT — what the agent is doing or
    * needs, in plain language ("Starting the Gmail signup…", "I've entered your
@@ -152,7 +154,7 @@ export class FormAgent {
     },
     maxTurns = 8,
   ): Promise<{
-    status: 'completed' | 'needsHuman';
+    status: 'completed' | 'needsHuman' | 'stopped';
     reason?: 'captcha' | 'code' | 'payment' | 'login';
     /** How a 'completed' ended: the form looked finished, or we ran out of turns. */
     completion?: 'formDone' | 'exhausted';
@@ -173,6 +175,11 @@ export class FormAgent {
     }
 
     for (let turn = 0; turn < maxTurns; turn++) {
+      // The user pressed Stop — halt immediately before touching the page.
+      if (this.opts.shouldStop?.()) {
+        this.say('Stopped. Press Continue when you want me to carry on.');
+        return { status: 'stopped', note: 'stopped by user' };
+      }
       await sandbox.waitReady();
       const snap = await sandbox.describeInteractables();
 
@@ -239,6 +246,10 @@ export class FormAgent {
       // keeps the pacing human rather than firing them back-to-back.
       let clickedAdvance = false;
       for (const action of plan.actions) {
+        if (this.opts.shouldStop?.()) {
+          this.say('Stopped. Press Continue when you want me to carry on.');
+          return { status: 'stopped', note: 'stopped by user' };
+        }
         await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 500)));
         const res = await sandbox.applyFormAction(action);
         const what = action.value ? `"${truncate(action.value)}" ` : '';
