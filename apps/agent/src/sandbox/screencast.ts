@@ -65,15 +65,21 @@ export class Screencast {
     });
     page.on('load', () => void begin());
 
-    // CDP screencast is change-driven: a fully static page yields only the
-    // initial frame. Keep the view live by nudging a repaint on a timer when
-    // the user is watching (cheap: a no-op mouse move). Real registration pages
-    // animate on their own; this only matters for static placeholders.
+    // CDP screencast is change-driven: a fully static page (or one that finished
+    // loading AFTER the last frame, e.g. while the agent is paused) can freeze on
+    // a stale/blank frame. Keep the view live two ways:
+    //  1) a cheap mouse-move nudge to trigger a repaint, and
+    //  2) periodically RE-ARM the screencast, which forces a fresh full frame of
+    //     whatever is on screen right now (fixes the "white frame" after pause/
+    //     late load).
     let nudgeX = 1;
+    let ticks = 0;
     this.keepAlive = setInterval(() => {
-      // Alternate the coordinate so Chromium registers a change and repaints.
       nudgeX = nudgeX === 1 ? 2 : 1;
       this.cdp?.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nudgeX, y: 1 }).catch(() => undefined);
+      ticks += 1;
+      // Every ~1.6s force a fresh full frame regardless of page activity.
+      if (ticks % 4 === 0) void begin();
     }, 400);
   }
 
