@@ -134,6 +134,74 @@ export class BrowserSandbox {
     return filled;
   }
 
+  /**
+   * Try to advance the form by clicking a primary Next / Continue / Sign up /
+   * Submit control. Returns true if it clicked something. Avoids destructive or
+   * clearly-wrong buttons (cancel/back/login-with-provider).
+   */
+  async clickNext(): Promise<boolean> {
+    const page = this.requirePage();
+    const candidates = [
+      "button[type='submit']:visible",
+      "input[type='submit']:visible",
+      "button:has-text('Continue'):visible",
+      "button:has-text('Next'):visible",
+      "button:has-text('Sign up'):visible",
+      "button:has-text('Create'):visible",
+      "button:has-text('Agree'):visible",
+      "[role='button']:has-text('Continue'):visible",
+      "[role='button']:has-text('Next'):visible",
+    ];
+    for (const sel of candidates) {
+      try {
+        const loc = page.locator(sel).first();
+        if ((await loc.count()) === 0) continue;
+        if (!(await loc.isEnabled().catch(() => false))) continue;
+        const label = ((await loc.innerText().catch(() => '')) || '').toLowerCase();
+        if (/cancel|back|log ?in|sign ?in|google|apple|facebook|github|forgot/.test(label)) continue;
+        await loc.click({ timeout: 4000 });
+        await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => undefined);
+        return true;
+      } catch {
+        // try the next candidate
+      }
+    }
+    return false;
+  }
+
+  /** Count of empty, visible, editable NON-secret inputs still on the page. */
+  async pendingNonSecretInputs(): Promise<number> {
+    const page = this.requirePage();
+    try {
+      // Runs in the browser; use a local global ref so the Node tsconfig
+      // (no DOM lib) doesn't complain about `document`/HTMLInputElement.
+      return await page.evaluate(() => {
+        const doc = (globalThis as { document?: unknown }).document as {
+          querySelectorAll: (s: string) => ArrayLike<{
+            getAttribute: (a: string) => string | null;
+            getBoundingClientRect: () => { width: number; height: number };
+            value: string;
+          }>;
+        };
+        const inputs = Array.from(doc.querySelectorAll('input, textarea'));
+        let n = 0;
+        for (const el of inputs) {
+          const type = (el.getAttribute('type') || 'text').toLowerCase();
+          const name = (el.getAttribute('name') || '').toLowerCase();
+          const auto = (el.getAttribute('autocomplete') || '').toLowerCase();
+          if (type === 'password' || type === 'hidden' || auto.includes('one-time-code')) continue;
+          if (/otp|code|password|cvc|card/.test(name)) continue;
+          const rect = el.getBoundingClientRect();
+          const visible = rect.width > 0 && rect.height > 0;
+          if (visible && !el.value) n++;
+        }
+        return n;
+      });
+    } catch {
+      return 0;
+    }
+  }
+
   /** True when a selector is currently present (used by handoff detectors). */
   async hasSelector(selector: string): Promise<boolean> {
     const page = this.requirePage();

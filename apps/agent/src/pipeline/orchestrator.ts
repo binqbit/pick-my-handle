@@ -6,6 +6,7 @@ import {
   REGISTRARS,
   type AgentToUi,
   type Handle,
+  type HumanReason,
   type PipelineNode,
   type PipelineNodeView,
   type PreparationConfig,
@@ -199,61 +200,103 @@ export class PipelineOrchestrator {
         await sandbox.run({ kind: 'navigate', url });
       }
 
-      // Auto-fill everything non-secret we already know, BEFORE handing off, so
-      // the agent does as much as it can on its own. For a service node we also
-      // fill the desired handle/username.
-      this.setStatus(node, 'working', 'filling the details I already have…');
-      const filled = await sandbox.autofillNonSecret(this.nonSecretFields(node, prep, handle));
-      if (filled.length > 0) {
-        this.setStatus(node, 'working', `filled: ${filled.join(', ')}`);
-      }
-
-      // Does the page need a human right now (captcha/login/…)?
-      const handoff = await detectHandoff(sandbox);
-      if (handoff) {
-        const view: PipelineNodeView = {
-          nodeId: node.id,
-          kind: node.kind,
-          displayName: node.displayName,
-          viewKey,
-          status: 'needsHuman',
-          detail: humanDetail(handoff.reason, node.kind),
-          humanReason: handoff.reason,
-        };
-        this.status.set(node.id, view);
-        this.send({ type: 'pipelineNode', node: view });
-        this.waiting = node.id;
-        return; // pause the pipeline until pipelineUserCompleted
-      }
-
-      // Foundations always need the human to finish signup/login; services pause
-      // too in this orchestration-first build (real scripted steps come later).
-      const reason = node.kind === 'email' ? 'login' : node.kind === 'registrar' ? 'login' : 'confirmAccount';
-      const view: PipelineNodeView = {
-        nodeId: node.id,
-        kind: node.kind,
-        displayName: node.displayName,
-        viewKey,
-        status: 'needsHuman',
-        detail: humanDetail(reason, node.kind),
-        humanReason: reason,
-      };
-      this.status.set(node.id, view);
-      this.send({ type: 'pipelineNode', node: view });
-      this.waiting = node.id;
-      return;
+      const pause = await this.advanceNode(node, viewKey, handle, prep, sandbox);
+      if (pause) return; // paused for a genuine human action
+      // Node done (or nothing more the agent can do automatically); go next.
+      this.cursor += 1;
     }
 
     this.running = false;
   }
 
-  /** The user finished the paused node — mark done and continue. */
+  /**
+   * Drive a single node as far as the agent can WITHOUT the user: fill known
+   * non-secret fields, click Next/Continue, repeat. Only pause when there's a
+   * genuine blocker — CAPTCHA, an SMS/OTP code, a password, or a required field
+   * the agent has no data for and no Next to move past. Returns true if paused.
+   */
+  private async advanceNode(
+    node: PipelineNode,
+    viewKey: string,
+    handle: Handle,
+    prep: PreparationConfig,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<boolean> {
+    const MAX_STEPS = 8;
+    for (let step = 0; step < MAX_STEPS; step++) {
+      // 1) A genuine human blocker on the current page? (captcha/otp/password)
+      const handoff = await detectHandoff(sandbox);
+      if (handoff) {
+        this.pauseForHuman(node, viewKey, handoff.reason);
+        return true;
+      }
+
+      // 2) Fill everything non-secret we know.
+      this.setStatus(node, 'working', step === 0 ? 'filling the details I have…' : 'filling the next step…');
+      const filled = await sandbox.autofillNonSecret(this.nonSecretFields(node, prep, handle));
+      if (filled.length > 0) this.setStatus(node, 'working', `filled: ${filled.join(', ')}`);
+
+      // 3) Re-check for a blocker that appeared after filling.
+      const handoff2 = await detectHandoff(sandbox);
+      if (handoff2) {
+        this.pauseForHuman(node, viewKey, handoff2.reason);
+        return true;
+      }
+
+      // 4) Try to advance to the next step.
+      const remaining = await sandbox.pendingNonSecretInputs();
+      const advanced = await sandbox.clickNext();
+
+      if (!advanced) {
+        // No Next button. If there are still empty required fields we can't fill,
+        // the user must take over; otherwise treat the node as done.
+        if (remaining > 0) {
+          this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login');
+          return true;
+        }
+        this.setStatus(node, 'done', 'completed automatically');
+        return false;
+      }
+      // Advanced — loop to handle the next page.
+    }
+
+    // Hit the step cap: hand off so the user can finish.
+    this.pauseForHuman(node, viewKey, 'confirmAccount');
+    return true;
+  }
+
+  private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason): void {
+    const view: PipelineNodeView = {
+      nodeId: node.id,
+      kind: node.kind,
+      displayName: node.displayName,
+      viewKey,
+      status: 'needsHuman',
+      detail: humanDetail(reason, node.kind),
+      humanReason: reason,
+    };
+    this.status.set(node.id, view);
+    this.send({ type: 'pipelineNode', node: view });
+    this.waiting = node.id;
+  }
+
+  /**
+   * The user finished the step that was blocking the paused node. Resume the
+   * agent on the SAME node — it keeps auto-advancing (fill → Next) and only
+   * pauses again if it hits another genuine blocker. When the node completes,
+   * move on to the next one.
+   */
   async userCompleted(nodeId: string, handle: Handle, prep: PreparationConfig): Promise<void> {
     if (this.waiting !== nodeId) return;
     const node = this.nodes.find((n) => n.id === nodeId);
-    if (node) this.setStatus(node, 'done', 'completed by you');
+    if (!node) return;
     this.waiting = null;
-    this.cursor += 1;
+    this.setStatus(node, 'working', 'continuing after your action…');
+    const sandbox = this.manager.get(this.viewKey(node)) ?? (await this.manager.getOrCreate(this.viewKey(node)));
+
+    const paused = await this.advanceNode(node, this.viewKey(node), handle, prep, sandbox);
+    if (paused) return; // hit another blocker on the same node
+    this.cursor += 1; // node finished; proceed to the next
     await this.runFrom(handle, prep);
   }
 
