@@ -114,6 +114,16 @@ export class DebugAgentDriver implements AgentDriver {
       case 'pipelineSync':
         // A reconnected UI asks for the current pipeline + credentials so it can
         // rebuild its view and keep watching the SAME backend sessions.
+        if (!this.pipeline) {
+          // The agent may have restarted (in-memory pipeline lost). Rebuild it
+          // from the persisted run + sessions so the view and resume survive.
+          const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
+          const ctx = await p.rebuildFromDisk();
+          if (ctx) {
+            this.pipeline = p;
+            this.pipelineCtx = ctx;
+          }
+        }
         if (this.pipeline && this.pipelineCtx) {
           await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
         }

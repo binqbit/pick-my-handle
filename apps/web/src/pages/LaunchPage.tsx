@@ -32,6 +32,7 @@ export function LaunchPage() {
   const navigate = useNavigate();
   const [nodes, setNodes] = useState<PipelineNodeView[]>([]);
   const [launched, setLaunched] = useState(false);
+  const launchedRef = useRef(false);
   const [stopped, setStopped] = useState(false);
   const [viewing, setViewing] = useState<string | null>(null); // viewKey
 
@@ -39,10 +40,11 @@ export function LaunchPage() {
     (e: AgentToUi) => {
       if (e.type === 'pipeline') {
         setNodes(e.nodes);
-        if (e.nodes.length > 0) setLaunched(true); // a running pipeline exists
+        if (e.nodes.length > 0) { setLaunched(true); launchedRef.current = true; } // a running pipeline exists
       }
       if (e.type === 'pipelineNode') {
         setLaunched(true);
+        launchedRef.current = true;
         setNodes((prev) => {
           const i = prev.findIndex((n) => n.nodeId === e.node.nodeId);
           if (i === -1) return [...prev, e.node];
@@ -70,9 +72,20 @@ export function LaunchPage() {
   const { status, send } = useAgent(onEvent);
 
   // When this page mounts (e.g. after a reload), request the current pipeline
-  // so we don't lose the in-flight sessions.
+  // so we don't lose the in-flight sessions. Retry a few times until it arrives
+  // (the socket may still be connecting on first mount).
   useEffect(() => {
+    let tries = 0;
     send({ type: 'pipelineSync' });
+    const t = setInterval(() => {
+      tries += 1;
+      if (launchedRef.current || tries > 5) {
+        clearInterval(t);
+        return;
+      }
+      send({ type: 'pipelineSync' });
+    }, 1500);
+    return () => clearInterval(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -102,6 +115,7 @@ export function LaunchPage() {
 
   const startLaunch = () => {
     setLaunched(true);
+    launchedRef.current = true;
     send({ type: 'launchPipeline', handle: plan.name, preparation: prep, services, domains });
   };
 

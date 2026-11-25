@@ -1,8 +1,21 @@
 import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import type { Handle } from '@pmh/core';
+import type { Handle, PreparationConfig, ServiceId } from '@pmh/core';
 
 export type ResumeStage = 'registration' | 'brandSetup' | 'securitySetup';
+
+/**
+ * The parameters of the active pipeline run, persisted so the agent can rebuild
+ * and RESUME the whole pipeline after a restart (its in-memory state is lost,
+ * but this + the per-node sessions on disk are enough to reconstruct it).
+ */
+export interface RunState {
+  handle: Handle;
+  preparation: PreparationConfig;
+  services: ServiceId[];
+  domains: string[];
+  updatedAt: number;
+}
 
 /** One recorded action the USER performed during a hand-off. */
 export interface UserActionRecord {
@@ -72,6 +85,25 @@ export class SessionRegistry {
   private fileFor(handle: Handle, nodeId: string): string {
     const safe = `${handle}__${nodeId}`.replace(/[^a-zA-Z0-9_.-]/g, '_');
     return join(this.dir, `${safe}.json`);
+  }
+
+  private get runFile(): string {
+    return join(this.dir, '_run.json');
+  }
+
+  /** Persist the active run's parameters (for rebuild-after-restart). */
+  async saveRun(run: Omit<RunState, 'updatedAt'>): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(this.runFile, JSON.stringify({ ...run, updatedAt: Date.now() }, null, 2), 'utf8');
+  }
+
+  /** Load the last active run, if any. */
+  async loadRun(): Promise<RunState | null> {
+    try {
+      return JSON.parse(await readFile(this.runFile, 'utf8')) as RunState;
+    } catch {
+      return null;
+    }
   }
 
   /** Get the in-memory session, loading from disk on first access. */

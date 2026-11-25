@@ -142,6 +142,8 @@ export class PipelineOrchestrator {
     domains: string[],
   ): Promise<void> {
     this.emailId = prep.email;
+    // Persist the run params so the pipeline can be rebuilt after a restart.
+    await this.registry.saveRun({ handle, preparation: prep, services, domains });
     const names: Record<ServiceId, string> = {};
     for (const s of services) names[s] = getService(s)?.displayName ?? s;
 
@@ -943,6 +945,52 @@ export class PipelineOrchestrator {
    * (e.g. after a page reload) rebuilds its view and resumes watching the SAME
    * backend sessions instead of losing them.
    */
+  /**
+   * Rebuild the pipeline nodes + statuses from a saved run and the persisted
+   * per-node sessions, WITHOUT re-running anything. Used to restore the view (and
+   * the ability to resume) after the agent process itself restarted and lost its
+   * in-memory state. Returns the run params so the caller can resume.
+   */
+  async rebuildFromDisk(): Promise<{ handle: Handle; prep: PreparationConfig } | null> {
+    if (this.nodes.length > 0) return this.pipelineCtxFromState();
+    const run = await this.registry.loadRun();
+    if (!run) return null;
+
+    this.emailId = run.preparation.email;
+    const names: Record<ServiceId, string> = {};
+    for (const s of run.services) names[s] = getService(s)?.displayName ?? s;
+    this.nodes = buildPipeline(run.preparation, run.services, names, run.domains.length > 0);
+
+    let firstUnfinished = -1;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const n = this.nodes[i]!;
+      const saved = await this.registry.get(run.handle, n.id);
+      const done = saved?.accountExists === true;
+      const status: SessionStatusKind = done ? 'done' : 'queued';
+      this.status.set(n.id, {
+        nodeId: n.id,
+        kind: n.kind,
+        displayName: n.displayName,
+        viewKey: this.viewKey(n),
+        status,
+        detail: done ? 'completed earlier' : 'waiting its turn',
+        ...(saved?.authenticated ? { authenticated: true } : {}),
+        ...(saved?.accountExists ? { accountExists: true } : {}),
+      });
+      if (!done && firstUnfinished === -1) firstUnfinished = i;
+    }
+    this.cursor = firstUnfinished === -1 ? this.nodes.length : firstUnfinished;
+    this.running = false;
+    this.waiting = null;
+    this.rebuiltCtx = { handle: run.handle, prep: run.preparation };
+    return this.rebuiltCtx;
+  }
+
+  private pipelineCtxFromState(): { handle: Handle; prep: PreparationConfig } | null {
+    return this.rebuiltCtx;
+  }
+  private rebuiltCtx: { handle: Handle; prep: PreparationConfig } | null = null;
+
   async syncSnapshot(handle: Handle): Promise<void> {
     if (this.nodes.length === 0) return;
     this.snapshot();
