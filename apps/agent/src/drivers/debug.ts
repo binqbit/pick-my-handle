@@ -111,8 +111,16 @@ export class DebugAgentDriver implements AgentDriver {
           await this.pipeline.userCompleted(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep, mode);
         }
         break;
+      case 'pipelineSync':
+        // A reconnected UI asks for the current pipeline + credentials so it can
+        // rebuild its view and keep watching the SAME backend sessions.
+        if (this.pipeline && this.pipelineCtx) {
+          await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
+        }
+        break;
       case 'resume':
         send({ type: 'agentReady', version: 'pmh-agent/debug' });
+        if (this.pipeline && this.pipelineCtx) await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
         break;
       case 'abort':
         await this.abort(msg.taskId);
@@ -339,6 +347,17 @@ export class DebugAgentDriver implements AgentDriver {
 
   getSandboxManager(): SandboxManager {
     return this.manager;
+  }
+
+  /**
+   * Try to apply a chat message as a COMMAND to the running pipeline (pause /
+   * resume / sign-in override / hint). Returns a reply when handled, or null so
+   * the caller falls back to a plain conversational answer.
+   */
+  async handleChatCommand(text: string): Promise<string | null> {
+    if (!this.pipeline || !this.pipelineCtx) return null;
+    const res = await this.pipeline.applyChatCommand(text, this.pipelineCtx.handle, this.pipelineCtx.prep);
+    return res.handled ? res.reply : null;
   }
 
   /** Human-readable snapshot of the current pipeline for the debug chat. */

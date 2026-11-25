@@ -18,5 +18,11 @@ export interface AgentDriver {
    * "what are you doing?" / "why did you stop?". Undefined when not applicable.
    */
   getActivitySummary?(): string | undefined;
+  /**
+   * Try to apply a chat message as a COMMAND to the running pipeline (pause,
+   * resume, sign-in override, hint). Returns a reply when handled, or null to
+   * fall back to a conversational answer.
+   */
+  handleChatCommand?(text: string): Promise<string | null>;
   dispose(): Promise<void>;
 }

@@ -155,23 +155,37 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
         return;
       }
 
-      // Debug chat: the user asks the agent what it's doing / for hints.
+      // Chat: first try to interpret it as a COMMAND to the running pipeline
+      // (pause / resume / sign-in override / hint). If the driver handles it,
+      // reply with its confirmation; otherwise fall back to a conversational
+      // answer about what the agent is doing.
       if (msg.type === 'agentChat') {
-        const activity = driver.getActivitySummary?.();
-        void chat
-          .reply(msg.text, activity)
-          .then((text) =>
-            send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text, at: Date.now() }),
-          )
-          .catch((err: unknown) =>
+        void (async () => {
+          try {
+            const cmd = driver.handleChatCommand ? await driver.handleChatCommand(msg.text) : null;
+            if (cmd) {
+              send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text: cmd, at: Date.now() });
+              return;
+            }
+            const activity = driver.getActivitySummary?.();
+            const text = await chat.reply(msg.text, activity);
+            send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text, at: Date.now() });
+          } catch (err) {
             send({
               type: 'agentMessage',
               requestId: msg.requestId,
               role: 'reply',
-              text: `Sorry — I couldn't answer: ${err instanceof Error ? err.message : String(err)}`,
+              text: `Sorry — I couldn't process that: ${err instanceof Error ? err.message : String(err)}`,
               at: Date.now(),
-            }),
-          );
+            });
+          }
+        })();
+        return;
+      }
+
+      // A reconnected UI asks to resync the pipeline + credentials.
+      if (msg.type === 'pipelineSync') {
+        void driver.handle(msg, send).catch(() => undefined);
         return;
       }
 

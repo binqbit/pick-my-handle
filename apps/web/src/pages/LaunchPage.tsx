@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AgentToUi, PipelineNodeView } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
@@ -30,8 +30,12 @@ export function LaunchPage() {
 
   const onEvent = useCallback(
     (e: AgentToUi) => {
-      if (e.type === 'pipeline') setNodes(e.nodes);
+      if (e.type === 'pipeline') {
+        setNodes(e.nodes);
+        if (e.nodes.length > 0) setLaunched(true); // a running pipeline exists
+      }
       if (e.type === 'pipelineNode') {
+        setLaunched(true);
         setNodes((prev) => {
           const i = prev.findIndex((n) => n.nodeId === e.node.nodeId);
           if (i === -1) return [...prev, e.node];
@@ -49,11 +53,21 @@ export function LaunchPage() {
           password: e.password,
         });
       }
+      // On (re)connect the agent re-announces readiness — ask it to resync the
+      // pipeline so a reloaded UI rebuilds its view and keeps the same sessions.
+      if (e.type === 'agentReady') send({ type: 'pipelineSync' });
     },
     [launch],
   );
 
   const { status, send } = useAgent(onEvent);
+
+  // When this page mounts (e.g. after a reload), request the current pipeline
+  // so we don't lose the in-flight sessions.
+  useEffect(() => {
+    send({ type: 'pipelineSync' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const plan = launch.plan;
   const prep = launch.preparation;

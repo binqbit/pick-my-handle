@@ -290,10 +290,13 @@ export type UiToAgent =
   | { type: "pipelineUserCompleted"; nodeId: string; mode?: "didItMyself" | "letAgentDecide" }
   /**
    * A free-text message from the user to the agent (debug chat sidebar). The
-   * agent replies with one or more `agentMessage` events. Used for extra context
-   * ("what are you doing?", "why did you stop?", hints to unblock a step).
+   * agent interprets it as EITHER a question (answered with agentMessage) OR a
+   * command that controls the current pipeline node: pause/stop, resume, a hint,
+   * or an override like "log in with this login+password instead of registering".
    */
-  | { type: "agentChat"; requestId: string; text: string };
+  | { type: "agentChat"; requestId: string; text: string }
+  /** Re-send the current pipeline snapshot + credentials (e.g. after a UI reload). */
+  | { type: "pipelineSync" };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =

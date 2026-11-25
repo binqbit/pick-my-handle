@@ -138,7 +138,18 @@ export class FormAgent {
   async drive(
     sandbox: BrowserSandbox,
     profile: BrandProfile,
-    extra: { username?: string; email?: string; password: string; decisive?: boolean; serviceName?: string; resuming?: boolean },
+    extra: {
+      username?: string;
+      email?: string;
+      password: string;
+      decisive?: boolean;
+      serviceName?: string;
+      resuming?: boolean;
+      /** Override goal: sign in instead of registering. */
+      goal?: 'login' | 'register';
+      /** A one-shot free-text instruction from the user's chat. */
+      hint?: string;
+    },
     maxTurns = 8,
   ): Promise<{
     status: 'completed' | 'needsHuman';
@@ -150,10 +161,16 @@ export class FormAgent {
     const facts = this.facts(profile, extra);
     const decisive = extra.decisive === true;
     const where = extra.serviceName ? ` on ${extra.serviceName}` : '';
+    const goal: 'login' | 'register' = extra.goal ?? 'register';
 
     // Opening line so the chat reads like a conversation, not a log.
-    if (extra.resuming) this.say(`Thanks — picking up where we left off${where}.`);
-    else this.say(`Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`);
+    if (goal === 'login') {
+      this.say(`Signing in${where} with the login you gave me.`);
+    } else if (extra.resuming) {
+      this.say(`Thanks — picking up where we left off${where}.`);
+    } else {
+      this.say(`Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`);
+    }
 
     for (let turn = 0; turn < maxTurns; turn++) {
       await sandbox.waitReady();
@@ -187,7 +204,7 @@ export class FormAgent {
         continue;
       }
 
-      const plan = await this.plan(snap, facts, decisive);
+      const plan = await this.plan(snap, facts, decisive, { goal, hint: turn === 0 ? extra.hint : undefined });
       // Relay the planner's own human sentence about this step.
       if (plan.say) this.say(plan.say);
 
@@ -253,7 +270,12 @@ export class FormAgent {
    * heuristic planner when there is no key (or on any LLM error) so the agent
    * still makes progress offline.
    */
-  private async plan(snap: InteractableSnapshot, facts: Record<string, string>, decisive = false): Promise<PlanTurn> {
+  private async plan(
+    snap: InteractableSnapshot,
+    facts: Record<string, string>,
+    decisive = false,
+    ctx: { goal?: 'login' | 'register'; hint?: string } = {},
+  ): Promise<PlanTurn> {
     if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts);
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -278,6 +300,11 @@ export class FormAgent {
                 // When true, the user explicitly handed the decision to you:
                 // do NOT return needsHuman — make the most likely choice yourself.
                 mustDecide: decisive,
+                // "login" = SIGN IN with facts.username/password on an existing
+                // account (find a Sign in link/form); "register" = create one.
+                goal: ctx.goal ?? 'register',
+                // A direct instruction from the user to follow this turn.
+                ...(ctx.hint ? { userInstruction: ctx.hint } : {}),
               }),
             },
           ],
@@ -301,6 +328,12 @@ const SYSTEM_PROMPT =
   'of KNOWN facts (name, birthDay/birthMonth/birthMonthName/birthYear, email, phone, ' +
   'gender, bio, username, password), and a list of interactable ELEMENTS, each with: ref, ' +
   'kind (input|textarea|select|button), label, inputType, value, and (for selects) options.\n\n' +
+  'GOAL: the input has a "goal" field. If goal="login", your job is to SIGN IN to ' +
+  'an EXISTING account using facts.username (login/email) and facts.password — click ' +
+  'a "Sign in"/"Log in" link if needed, fill the login + password, submit. Do NOT ' +
+  'create a new account. If goal="register", create a new account as usual.\n' +
+  'If the input has "userInstruction", treat it as a direct order from the user and ' +
+  'follow it this turn (it overrides your default plan when they conflict).\n\n' +
   'CORE MINDSET — be decisive, do not stall:\n' +
   '- If you have the data, fill it. Never ask the human for something you can fill.\n' +
   '- When unsure, CHOOSE THE MOST LIKELY option and proceed — do NOT pause for it. ' +

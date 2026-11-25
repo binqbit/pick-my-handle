@@ -38,6 +38,18 @@ export class PipelineOrchestrator {
   /** Email provider id for this run (used to pick the readiness-probe URL). */
   private emailId: string | undefined;
 
+  /** True while the user has paused the agent from the chat ("stop"). */
+  private paused = false;
+  /** nodeId currently being driven (for chat commands targeting it). */
+  private activeNodeId: string | null = null;
+  /**
+   * Per-node override set from the chat, e.g. switch the goal to "login" with
+   * provided credentials instead of registering. The FormAgent reads this.
+   */
+  private override = new Map<string, { goal: 'login'; login?: string; password?: string; note?: string }>();
+  /** A free-text hint from the chat to inject into the next FormAgent turn. */
+  private hint = new Map<string, string>();
+
   private readonly registry: SessionRegistry;
 
   constructor(
@@ -330,6 +342,15 @@ export class PipelineOrchestrator {
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
     decisive = false,
   ): Promise<boolean> {
+    this.activeNodeId = node.id;
+
+    // The user paused me from the chat — don't act until they say continue.
+    if (this.paused) {
+      this.setStatus(node, 'needsHuman', 'paused by you — say "continue" in chat to resume');
+      this.waiting = node.id;
+      return true;
+    }
+
     await sandbox.waitReady();
 
     // Fast safety check before invoking the brain — an obvious CAPTCHA/OTP.
@@ -339,10 +360,20 @@ export class PipelineOrchestrator {
       return true;
     }
 
+    // A chat override: the user asked to SIGN IN with given credentials instead
+    // of registering. Fill the login form with their creds and let the agent
+    // drive it; this takes priority over the default "create account" goal.
+    const ov = this.override.get(node.id);
+
     // The agent uses its STABLE per-account password (restored from disk if this
     // is a retry/restart, generated once otherwise) and surfaces it for export.
-    const password = await this.passwordFor(handle, node);
-    await this.emitCredential(node, handle);
+    // A chat override can replace the password with a user-provided one (login).
+    const password = ov?.password ?? (await this.passwordFor(handle, node));
+    if (!ov) await this.emitCredential(node, handle);
+
+    // Pull any one-shot hint the user gave in chat for this node.
+    const hint = this.hint.get(node.id);
+    this.hint.delete(node.id);
 
     // Hand the page to the smart FormAgent: it reads the real interactable
     // elements, decides actions (fill/select/click/scroll), applies and verifies
@@ -364,7 +395,9 @@ export class PipelineOrchestrator {
         decisive,
         serviceName: node.displayName,
         resuming: decisive,
-        ...(node.kind === 'service' ? { username: handle } : {}),
+        ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
+        ...(hint ? { hint } : {}),
+        ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
         ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
       },
     );
@@ -616,35 +649,63 @@ export class PipelineOrchestrator {
     const askedFor = pausedView?.detail ?? 'a manual step';
 
     if (mode === 'didItMyself') {
-      this.setStatus(node, 'working', 'checking what you did, then continuing…');
+      // The user EXPLICITLY confirmed they finished this step. TRUST them: mark
+      // the node done and move on — do NOT re-run the form and re-gate on a
+      // perfect signed-in signal (that caused an endless re-pause loop). We only
+      // refuse if the page STILL clearly shows the same hard blocker (e.g. the
+      // CAPTCHA/verification is visibly still there), meaning it wasn't actually
+      // done.
+      this.setStatus(node, 'working', 'thanks — recording that you finished this…');
       await sandbox.waitReady();
-      // Reconcile to interpret the user's work (account created? logged in?).
       await this.reconcileNode(node, handle, sandbox);
-      const rec = await this.registry.get(handle, node.id);
-      const observed = rec?.accountExists
-        ? 'account now exists / signed in'
-        : rec?.authenticated
-          ? 'signed in'
-          : 'no change detected yet';
-      await this.registry.recordUserAction(handle, node.id, { at: Date.now(), askedFor, observed });
-      // Guard against an accidental click: if the user was asked for a hard
-      // step (code/captcha/login) but nothing changed, re-pause rather than
-      // falsely marking progress.
-      if (!rec?.accountExists && !rec?.authenticated && isHardReason(pausedView?.humanReason)) {
-        this.setStatus(node, 'working', "it doesn't look done yet — I'll wait. Finish the step, then confirm.");
-        this.pauseForHuman(node, viewKey, pausedView?.humanReason ?? 'confirmAccount');
+      const stillBlocked =
+        (await sandbox.pendingVerification()).pending || (await detectHandoff(sandbox)) !== null;
+
+      if (stillBlocked) {
+        await this.registry.recordUserAction(handle, node.id, {
+          at: Date.now(),
+          askedFor,
+          observed: 'user pressed "I did it" but the blocker is still on screen',
+        });
+        this.sayToChat(
+          `I still see the same step on screen, so it doesn't look finished yet. Please complete it in the live view, then press “✓ I did it” again. (If you want me to just move on, use “🤖 You decide”.)`,
+          viewKey,
+        );
+        this.pauseForHuman(node, viewKey, pausedView?.humanReason ?? 'confirmAccount', false);
         return;
       }
-    } else {
-      this.setStatus(node, 'working', "you handed this to me — I'll choose and continue…");
+
+      // Trusted done: persist, mark done, continue to the next node.
       await this.registry.recordUserAction(handle, node.id, {
         at: Date.now(),
         askedFor,
-        observed: 'user deferred the decision to the agent',
+        observed: 'user confirmed they completed this step',
       });
+      await this.registry.upsert(handle, node.id, {
+        viewKey,
+        kind: node.kind,
+        displayName: node.displayName,
+        accountExists: true,
+        authenticated: true,
+        resumeStage: 'brandSetup',
+      });
+      await this.persistNode(node, handle, sandbox);
+      this.sayToChat(`✅ Great — marking ${node.displayName} as done and moving on.`, viewKey);
+      this.setStatus(node, 'done', 'completed by you');
+      this.cursor += 1;
+      await this.runFrom(handle, prep);
+      return;
     }
 
-    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, mode === 'letAgentDecide');
+    // letAgentDecide: the user handed the choice back — the agent proceeds.
+    this.setStatus(node, 'working', "you handed this to me — I'll choose and continue…");
+    await this.registry.recordUserAction(handle, node.id, {
+      at: Date.now(),
+      askedFor,
+      observed: 'user deferred the decision to the agent',
+    });
+
+    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
     await this.persistNode(node, handle, sandbox);
     if (paused) return; // hit another blocker on the same node
     this.cursor += 1; // node finished; proceed to the next
@@ -658,11 +719,119 @@ export class PipelineOrchestrator {
   current(): PipelineNodeView[] {
     return this.nodes.map((n) => this.status.get(n.id)!);
   }
+
+  /**
+   * Re-emit the full pipeline + every known credential, so a reconnected UI
+   * (e.g. after a page reload) rebuilds its view and resumes watching the SAME
+   * backend sessions instead of losing them.
+   */
+  async syncSnapshot(handle: Handle): Promise<void> {
+    if (this.nodes.length === 0) return;
+    this.snapshot();
+    for (const n of this.nodes) {
+      const rec = await this.registry.get(handle, n.id);
+      if (rec?.password) {
+        this.send({
+          type: 'pipelineCredential',
+          nodeId: n.id,
+          viewKey: this.viewKey(n),
+          displayName: n.displayName,
+          login: rec.login ?? handle,
+          password: rec.password,
+        });
+      }
+    }
+  }
+
+  /**
+   * Apply a chat command to the current (or paused) node. Returns a short human
+   * reply for the chat. Recognizes: stop/pause, resume/continue, and an override
+   * to log in with given credentials instead of registering; anything else is
+   * treated as a hint to the agent for the next turn.
+   */
+  async applyChatCommand(
+    text: string,
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<{ reply: string; handled: boolean }> {
+    const t = text.trim();
+    const lower = t.toLowerCase();
+    const nodeId = this.waiting ?? this.activeNodeId ?? this.nodes[this.cursor]?.id;
+    const node = nodeId ? this.nodes.find((n) => n.id === nodeId) : undefined;
+    const where = node ? ` on ${node.displayName}` : '';
+
+    // STOP / PAUSE
+    if (/^(stop|pause|wait|hold on|зупин|стоп|пауза|почекай)/.test(lower)) {
+      this.paused = true;
+      return { reply: `Okay, I'll stop acting${where} and wait. Tell me "continue" when you want me to resume.`, handled: true };
+    }
+
+    // RESUME / CONTINUE
+    if (/^(resume|continue|go on|carry on|продовж|далі|продолжа|го)/.test(lower)) {
+      this.paused = false;
+      if (node) {
+        this.sayToChat(`Resuming${where}…`, this.viewKey(node));
+        void this.resumeNode(node, handle, prep);
+      }
+      return { reply: `Resuming${where}.`, handled: true };
+    }
+
+    // OVERRIDE: log in with credentials instead of registering.
+    const creds = parseLoginCreds(t);
+    if (creds && (/log ?in|sign ?in|авториз|увійди|залог/.test(lower) || creds.login)) {
+      if (node) {
+        this.override.set(node.id, { goal: 'login', ...creds, note: 'user asked to sign in with provided credentials' });
+        // Persist the user-provided login so it flows to export/reuse.
+        await this.registry.upsert(handle, node.id, {
+          viewKey: this.viewKey(node),
+          kind: node.kind,
+          displayName: node.displayName,
+          ...(creds.login ? { login: creds.login } : {}),
+          ...(creds.password ? { password: creds.password } : {}),
+        });
+        this.paused = false;
+        this.sayToChat(`Got it — I'll SIGN IN${where} with the login you gave me instead of creating a new account.`, this.viewKey(node));
+        void this.resumeNode(node, handle, prep);
+        return { reply: `Switching to sign-in${where} with your credentials.`, handled: true };
+      }
+      return { reply: "I don't have an active step to apply that to yet.", handled: true };
+    }
+
+    // Otherwise: treat as a HINT for the agent's next turn on this node.
+    if (node) {
+      this.hint.set(node.id, t);
+      if (!this.paused && this.waiting === node.id) {
+        // If paused awaiting the human, a hint also nudges a resume attempt.
+        void this.resumeNode(node, handle, prep);
+      }
+      return { reply: `Noted — I'll use that${where}: “${t}”.`, handled: true };
+    }
+
+    return { reply: '', handled: false };
+  }
+
+  /** Resume driving a specific node after a chat command (pause/override/hint). */
+  private async resumeNode(node: PipelineNode, handle: Handle, prep: PreparationConfig): Promise<void> {
+    if (this.waiting === node.id) this.waiting = null;
+    const viewKey = this.viewKey(node);
+    const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));
+    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox);
+    await this.persistNode(node, handle, sandbox);
+    if (paused) return;
+    this.cursor = Math.max(this.cursor, this.nodes.indexOf(node) + 1);
+    await this.runFrom(handle, prep);
+  }
 }
 
-/** Hard reasons that genuinely require the user to have done something. */
-function isHardReason(reason: HumanReason | undefined): boolean {
-  return reason === 'captcha' || reason === 'code' || reason === 'payment' || reason === 'phone';
+/** Extract a login + password pair from a free-text chat message. */
+function parseLoginCreds(text: string): { login?: string; password?: string } | null {
+  // Patterns like: "login: x pass: y", "email x password y", "x / y".
+  const login =
+    text.match(/(?:login|email|user(?:name)?)\s*[:=]?\s*([^\s,;]+)/i)?.[1] ??
+    text.match(/\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b/)?.[1];
+  const password = text.match(/(?:pass(?:word)?|pwd)\s*[:=]?\s*([^\s,;]+)/i)?.[1];
+  if (!login && !password) return null;
+  return { ...(login ? { login } : {}), ...(password ? { password } : {}) };
 }
 
 /** Map a FormAgent blocker reason to the UI HumanReason for this node kind. */
