@@ -175,8 +175,11 @@ export class FormAgent {
       await sandbox.waitReady(6_000);
     }
 
-    // Budget exhausted without a clear blocker — let the user finish.
-    return { status: 'needsHuman', reason: 'login', note: 'could not complete automatically' };
+    // Budget exhausted but NO hard blocker was ever hit. Don't trap the user in
+    // a pause loop — treat the node as done (the agent did everything it could
+    // autonomously; the user can still open the live view to finish any tail).
+    this.report('did everything I could here automatically');
+    return { status: 'completed', note: 'reached the step limit — continued automatically' };
   }
 
   /**
@@ -221,31 +224,38 @@ export class FormAgent {
 }
 
 const SYSTEM_PROMPT =
-  'You are a signup-form automation agent. You receive the page URL/title, a map ' +
+  'You are an AUTONOMOUS signup-form agent. Your job is to complete the signup ' +
+  'YOURSELF with as little human help as possible. You receive the page URL/title, a map ' +
   'of KNOWN facts (name, birthDay/birthMonth/birthMonthName/birthYear, email, phone, ' +
-  'gender, bio, username, password), and a list of interactable ELEMENTS. Each element has: ref, ' +
-  'kind (input|textarea|select|button), label, inputType, value, and (for selects) ' +
-  'options.\n\n' +
-  'Decide the NEXT actions to progress the signup using ONLY the known facts. Rules:\n' +
+  'gender, bio, username, password), and a list of interactable ELEMENTS, each with: ref, ' +
+  'kind (input|textarea|select|button), label, inputType, value, and (for selects) options.\n\n' +
+  'CORE MINDSET — be decisive, do not stall:\n' +
+  '- If you have the data, fill it. Never ask the human for something you can fill.\n' +
+  '- When unsure, CHOOSE THE MOST LIKELY option and proceed — do NOT pause for it. ' +
+  'Especially for anything that can be changed later on the account (gender, display ' +
+  'name, preferences, optional toggles, suggested-username offers, "skip" links, cookie/' +
+  'consent/marketing prompts): just pick a sensible default and continue. Picking "Rather ' +
+  'not say"/"Other" for gender, accepting required terms, declining optional extras, and ' +
+  'choosing an offered username are all things you should do on your own.\n' +
+  '- Prefer progress over perfection. There is almost always a reasonable default.\n\n' +
+  'Rules:\n' +
   '- A field whose "value" is already non-empty is DONE — never fill or select it again. ' +
-  'Once every field you can fill has a value, CLICK the advance button instead.\n' +
-  '- Fill empty fields you have a fact for. Map intelligently by label (e.g. a field ' +
-  'labelled "Year" gets birthYear; a "Month" select gets the option matching birthMonth; ' +
-  '"Day" gets birthDay).\n' +
-  '- IMPORTANT: Do NOT fill or select any date-of-birth fields (Month/Day/Year/' +
-  'birthday) — those are handled separately. Skip them entirely.\n' +
+  'Once every field you can fill has a value, CLICK the advance button.\n' +
+  '- Fill empty fields you have a fact for, mapping intelligently by label.\n' +
+  '- Do NOT fill or select date-of-birth fields (Month/Day/Year/birthday) — handled ' +
+  'separately. Skip them.\n' +
   '- For a <select> or custom dropdown (role=combobox/listbox), use kind:"select" with ' +
-  'value set to the exact visible OPTION text you want (choose the closest option).\n' +
-  '- For gender, if there is a gender field, pick the option matching the gender fact; if ' +
-  'absent use a neutral option like "Rather not say" / "Prefer not to say" / "Other".\n' +
+  'value = the exact visible OPTION text (closest match).\n' +
+  '- Gender: pick the option matching the gender fact, else a neutral one ("Rather not ' +
+  'say"/"Prefer not to say"/"Other"). Never pause for gender.\n' +
   '- Type the password into password fields (you generated it; it is allowed).\n' +
-  '- NEVER type a CAPTCHA answer, an SMS/OTP verification code, or payment card data. If ' +
-  'the page requires one of these, OR a login you have no credentials for, return ' +
-  'needsHuman with the reason.\n' +
-  '- After all visible fields you can fill are filled, click the primary advance button ' +
-  '(Next/Continue/Create/Sign up/Submit/Agree). Do not click back/cancel/login-with-provider.\n' +
-  '- If nothing remains to do on this page and there is no advance button, return done:true ' +
-  'with empty actions.\n' +
+  '- ONLY return needsHuman for a TRULY blocking step you physically cannot do: a CAPTCHA, ' +
+  'an SMS/OTP verification code, a payment, or signing into an existing account you have no ' +
+  'credentials for. Everything else you handle yourself. Do NOT return needsHuman just ' +
+  'because a field is unfamiliar or a choice feels uncertain.\n' +
+  '- After filling, click the primary advance button (Next/Continue/Create/Sign up/Submit/' +
+  'Agree/Accept/Skip). Do not click back/cancel/login-with-provider.\n' +
+  '- If nothing remains and there is no advance button, return done:true with empty actions.\n' +
   '- You may scroll (kind:"scroll", dy: pixels) to reveal more of the form.\n\n' +
   'Reply ONLY with JSON: {"actions":[{"kind":"fill|select|click|scroll","ref":"pmhN",' +
   '"value":"...","dy":600}],"needsHuman":{"reason":"captcha|code|payment|login","note":"..."},' +
@@ -278,9 +288,20 @@ function parsePlan(content: string): PlanTurn {
           ...(a.dy !== undefined ? { dy: Number(a.dy) } : {}),
         }))
     : [];
+
+  // Only honor needsHuman when it names a HARD blocker AND there's nothing we
+  // could do instead. If the model also proposed actions, prefer making
+  // progress (be autonomous) over stalling.
+  const HARD = new Set(['captcha', 'code', 'payment', 'login']);
+  const rawReason = (obj.needsHuman as { reason?: string } | undefined)?.reason;
+  const needsHuman =
+    obj.needsHuman && rawReason && HARD.has(rawReason) && actions.length === 0
+      ? (obj.needsHuman as PlanTurn['needsHuman'])
+      : undefined;
+
   return {
     actions,
-    ...(obj.needsHuman ? { needsHuman: obj.needsHuman } : {}),
+    ...(needsHuman ? { needsHuman } : {}),
     ...(obj.done ? { done: true } : {}),
     ...(obj.note ? { note: String(obj.note) } : {}),
   };
