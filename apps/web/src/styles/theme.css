@@ -865,7 +865,14 @@ code {
 .pmh-pipe-badge.done { color: var(--state-available); border-color: rgba(104,227,106,0.4); }
 .pmh-pipe-badge.working, .pmh-pipe-badge.opening { color: var(--state-invalid); }
 .pmh-pipe-detail { color: var(--pmh-muted); font-size: 0.84rem; margin: 0.5rem 0 0.7rem; line-height: 1.45; }
-.pmh-pipe-actions { display: flex; gap: 0.5rem; }
+.pmh-pipe-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.6rem; }
+.pmh-pipe-tag {
+  font-size: 0.7rem; font-weight: 700; padding: 0.15rem 0.5rem; border-radius: 999px;
+  border: 1px solid var(--pmh-border);
+}
+.pmh-pipe-tag.auth { color: var(--pmh-ecto); border-color: rgba(88,224,200,0.4); background: rgba(88,224,200,0.08); }
+.pmh-pipe-tag.exists { color: var(--state-available); border-color: rgba(104,227,106,0.4); background: rgba(104,227,106,0.08); }
+.pmh-pipe-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
 /* ── Status pills ──────────────────────────────────────────────────────── */
 .pmh-pill {

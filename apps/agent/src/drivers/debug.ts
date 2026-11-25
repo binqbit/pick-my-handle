@@ -61,6 +61,7 @@ export class DebugAgentDriver implements AgentDriver {
   private pipelineCtx: { handle: Handle; prep: PreparationConfig } | null = null;
 
   private readonly llm: { openAiApiKey: string | null; openAiModel: string };
+  private readonly dataDir: string;
 
   constructor(opts: {
     headed: boolean;
@@ -70,6 +71,7 @@ export class DebugAgentDriver implements AgentDriver {
     openAiModel?: string;
   }) {
     this.manager = new SandboxManager(opts);
+    this.dataDir = opts.dataDir;
     this.llm = {
       openAiApiKey: opts.openAiApiKey ?? null,
       openAiModel: opts.openAiModel ?? 'gpt-4o-mini',
@@ -100,8 +102,11 @@ export class DebugAgentDriver implements AgentDriver {
         break;
       case 'pipelineUserCompleted':
         if (this.pipeline && this.pipelineCtx) {
-          await this.trace.log('user-action', `pipeline node done: ${msg.nodeId}`, { detail: { nodeId: msg.nodeId } });
-          await this.pipeline.userCompleted(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+          const mode = msg.mode ?? 'didItMyself';
+          await this.trace.log('user-action', `pipeline node resumed (${mode}): ${msg.nodeId}`, {
+            detail: { nodeId: msg.nodeId, mode },
+          });
+          await this.pipeline.userCompleted(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep, mode);
         }
         break;
       case 'resume':
@@ -123,7 +128,7 @@ export class DebugAgentDriver implements AgentDriver {
     await this.trace.log('run-start', `pipeline launch for "${handle}"`, {
       detail: { email: prep.email, registrar: prep.registrar, services: services.length, domains: domains.length },
     });
-    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm);
+    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
     this.pipelineCtx = { handle, prep };
     await this.pipeline.launch(handle, prep, services, domains);
   }

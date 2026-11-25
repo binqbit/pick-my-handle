@@ -1,0 +1,158 @@
+import { mkdir, writeFile, readFile, readdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import type { Handle } from '@pmh/core';
+
+export type ResumeStage = 'registration' | 'brandSetup' | 'securitySetup';
+
+/** One recorded action the USER performed during a hand-off. */
+export interface UserActionRecord {
+  at: number;
+  /** What the user was asked to do (the pause reason). */
+  askedFor: string;
+  /** Human note of what changed, derived by the agent on resume. */
+  observed: string;
+}
+
+/**
+ * Durable record of one registration node (service/email/registrar) for a given
+ * brand handle. Persisted to <dataDir>/pipeline/ so the agent survives a restart
+ * or crash: it knows which sessions are authenticated, which accounts already
+ * exist, the stage each node stopped at, and what the user did during hand-offs.
+ */
+export interface NodeSession {
+  /** handle the pipeline is registering (brand name). */
+  handle: Handle;
+  /** stable node id (e.g. "foundation:email", "service:github"). */
+  nodeId: string;
+  /** view key used to open a live session (service id or node id). */
+  viewKey: string;
+  kind: 'email' | 'registrar' | 'service';
+  displayName: string;
+
+  /** Playwright storageState (cookies + localStorage) for session reuse. */
+  storageState?: unknown;
+  /** Last URL open in the session (for resume navigation). */
+  lastUrl?: string;
+
+  /** The agent has a signed-in session here (reusable for codes / SSO). */
+  authenticated: boolean;
+  /** A real account already exists for this handle+service. */
+  accountExists: boolean;
+  /** Where to resume. */
+  resumeStage: ResumeStage;
+
+  /** Agent-generated credentials (login + password) for export. */
+  login?: string;
+  password?: string;
+
+  /** Chronological log of what the USER did during hand-offs. */
+  userActions: UserActionRecord[];
+
+  updatedAt: number;
+}
+
+/**
+ * Loads/saves NodeSessions on disk and keeps an in-memory cache. One file per
+ * (handle, nodeId). Secrets: storageState + password ARE persisted here because
+ * this is the agent's private working store on the user's own machine (never
+ * exported); the secret-free export is produced separately by the Registry.
+ */
+export class SessionRegistry {
+  private readonly dir: string;
+  private readonly cache = new Map<string, NodeSession>();
+
+  constructor(dataDir: string) {
+    this.dir = resolve(dataDir, 'pipeline');
+  }
+
+  private key(handle: Handle, nodeId: string): string {
+    return `${handle}::${nodeId}`;
+  }
+
+  private fileFor(handle: Handle, nodeId: string): string {
+    const safe = `${handle}__${nodeId}`.replace(/[^a-zA-Z0-9_.-]/g, '_');
+    return join(this.dir, `${safe}.json`);
+  }
+
+  /** Get the in-memory session, loading from disk on first access. */
+  async get(handle: Handle, nodeId: string): Promise<NodeSession | undefined> {
+    const k = this.key(handle, nodeId);
+    const cached = this.cache.get(k);
+    if (cached) return cached;
+    try {
+      const raw = await readFile(this.fileFor(handle, nodeId), 'utf8');
+      const parsed = JSON.parse(raw) as NodeSession;
+      this.cache.set(k, parsed);
+      return parsed;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Create-or-update a node session, merging a partial patch, then persist. */
+  async upsert(
+    handle: Handle,
+    nodeId: string,
+    patch: Partial<NodeSession> & Pick<NodeSession, 'viewKey' | 'kind' | 'displayName'>,
+  ): Promise<NodeSession> {
+    const existing = await this.get(handle, nodeId);
+    const merged: NodeSession = {
+      handle,
+      nodeId,
+      authenticated: false,
+      accountExists: false,
+      resumeStage: 'registration',
+      ...existing,
+      ...patch,
+      // userActions is appended (via recordUserAction), never replaced by patch.
+      userActions: existing?.userActions ?? [],
+      updatedAt: Date.now(),
+    };
+    this.cache.set(this.key(handle, nodeId), merged);
+    await this.persist(merged);
+    return merged;
+  }
+
+  /** Append a user-action record (what the human did during a hand-off). */
+  async recordUserAction(handle: Handle, nodeId: string, rec: UserActionRecord): Promise<void> {
+    const s = await this.get(handle, nodeId);
+    if (!s) return;
+    s.userActions.push(rec);
+    s.updatedAt = Date.now();
+    this.cache.set(this.key(handle, nodeId), s);
+    await this.persist(s);
+  }
+
+  /** All sessions for a handle that currently hold an authenticated login. */
+  async authenticatedSessions(handle: Handle): Promise<NodeSession[]> {
+    const all = await this.listForHandle(handle);
+    return all.filter((s) => s.authenticated);
+  }
+
+  /** All persisted sessions for a handle (cache + disk). */
+  async listForHandle(handle: Handle): Promise<NodeSession[]> {
+    const out = new Map<string, NodeSession>();
+    try {
+      const entries = await readdir(this.dir);
+      for (const e of entries) {
+        if (!e.endsWith('.json')) continue;
+        try {
+          const s = JSON.parse(await readFile(join(this.dir, e), 'utf8')) as NodeSession;
+          if (s.handle === handle) out.set(s.nodeId, s);
+        } catch {
+          /* skip corrupt */
+        }
+      }
+    } catch {
+      /* no dir yet */
+    }
+    // Overlay in-memory (fresher) copies.
+    for (const s of this.cache.values()) if (s.handle === handle) out.set(s.nodeId, s);
+    return [...out.values()];
+  }
+
+  private async persist(s: NodeSession): Promise<void> {
+    await mkdir(this.dir, { recursive: true });
+    await writeFile(this.fileFor(s.handle, s.nodeId), JSON.stringify(s, null, 2), 'utf8');
+  }
+}

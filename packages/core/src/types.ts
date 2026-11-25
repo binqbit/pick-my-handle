@@ -280,8 +280,14 @@ export type UiToAgent =
       /** Domain fqdns to register, if any (e.g. "brand.com"). */
       domains?: string[];
     }
-  /** Mark the node the user is currently done with (resume the pipeline). */
-  | { type: "pipelineUserCompleted"; nodeId: string }
+  /**
+   * Resume a paused node. `mode` distinguishes:
+   *  - "didItMyself": the user performed the step themselves in the live view;
+   *    the agent re-reconciles to see what actually changed before continuing.
+   *  - "letAgentDecide": the user did nothing and hands the choice back to the
+   *    agent, which should pick the most likely option and proceed on its own.
+   */
+  | { type: "pipelineUserCompleted"; nodeId: string; mode?: "didItMyself" | "letAgentDecide" }
   /**
    * A free-text message from the user to the agent (debug chat sidebar). The
    * agent replies with one or more `agentMessage` events. Used for extra context

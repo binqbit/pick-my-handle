@@ -16,6 +16,8 @@ import {
 import type { SandboxManager } from '../sandbox/manager.js';
 import { detectHandoff } from '../sandbox/detectors.js';
 import { FormAgent } from './formAgent.js';
+import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
+import { reconcileAccount } from '../debug/reconcile.js';
 
 /**
  * Orchestrates the foundation-first registration pipeline:
@@ -34,6 +36,8 @@ export class PipelineOrchestrator {
   private running = false;
   private waiting: string | null = null; // nodeId currently awaiting the human
 
+  private readonly registry: SessionRegistry;
+
   constructor(
     private readonly manager: SandboxManager,
     private readonly send: (e: AgentToUi) => void,
@@ -41,7 +45,10 @@ export class PipelineOrchestrator {
       openAiApiKey: null,
       openAiModel: 'gpt-4o-mini',
     },
-  ) {}
+    dataDir = '.pmh',
+  ) {
+    this.registry = new SessionRegistry(dataDir);
+  }
 
   /** nodeId -> the URL to open for that node. */
   private urlForNode(node: PipelineNode, prep: PreparationConfig, handle: Handle): string {
@@ -153,25 +160,121 @@ export class PipelineOrchestrator {
       const viewKey = this.viewKey(node);
 
       this.setStatus(node, 'opening', 'opening isolated session…');
-      const sandbox = await this.manager.getOrCreate(viewKey);
+
+      // Restore a saved session (cookies/storageState) if we have one on disk,
+      // so a restart/crash resumes the SAME authenticated session.
+      const saved = await this.registry.get(handle, node.id);
+      const sandbox = await this.manager.getOrCreate(
+        viewKey,
+        saved?.storageState
+          ? ({ sessionId: viewKey, service: viewKey, storageState: saved.storageState, lastUrl: saved.lastUrl ?? '' } as never)
+          : undefined,
+      );
 
       const url = this.urlForNode(node, prep, handle);
       this.nodeUrl.set(node.id, url);
       if (url.startsWith('http')) {
         this.setStatus(node, 'working', `opening ${url}`);
         await sandbox.run({ kind: 'navigate', url });
-        // Wait until the page is genuinely usable (reload once if blank) so we
-        // don't hand off just because the page is still loading.
         await sandbox.waitReady();
       }
 
+      // Reconcile the TRUE state before acting: does the account already exist
+      // (maybe the user finished it, or a previous run did)? Are we logged in?
+      // This lets the agent skip registration and avoids re-doing done work.
+      await this.reconcileNode(node, handle, sandbox);
+
       const pause = await this.advanceNode(node, viewKey, handle, prep, sandbox);
+      // Persist whatever state we reached (session + stage) for restart-safety.
+      await this.persistNode(node, handle, sandbox);
       if (pause) return; // paused for a genuine human action
-      // Node done (or nothing more the agent can do automatically); go next.
       this.cursor += 1;
     }
 
     this.running = false;
+  }
+
+  /**
+   * Reconcile a node's true state before driving it. Updates the durable record
+   * (authenticated / accountExists / resumeStage) and surfaces it to the UI, so
+   * the agent continues intelligently instead of blindly re-registering.
+   */
+  private async reconcileNode(
+    node: PipelineNode,
+    handle: Handle,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<void> {
+    const service = node.kind === 'service' && node.service ? node.service : node.id;
+    let accountExists = false;
+    let authenticated = false;
+    let resumeStage: ResumeStage = 'registration';
+
+    try {
+      // A logged-in marker means we already have an authenticated session here.
+      authenticated =
+        (await sandbox.hasSelector("a[href*='logout' i]")) ||
+        (await sandbox.hasSelector("a[href*='signout' i]")) ||
+        (await sandbox.hasSelector("[data-testid*='profile' i]"));
+
+      // For publicly-checkable services, reconcile against the real account.
+      if (node.kind === 'service' && node.service) {
+        const rec = await reconcileAccount(handle, node.service, { sandbox });
+        accountExists = rec.accountExists || authenticated;
+        resumeStage = rec.resumeStage as ResumeStage;
+        if (rec.accountExists) {
+          this.setStatus(node, 'working', 'account already exists — continuing from setup, not re-registering');
+        }
+      } else if (authenticated) {
+        accountExists = true;
+        resumeStage = 'brandSetup';
+      }
+    } catch {
+      /* reconciliation is best-effort */
+    }
+
+    await this.registry.upsert(handle, node.id, {
+      viewKey: this.viewKey(node),
+      kind: node.kind,
+      displayName: node.displayName,
+      authenticated,
+      accountExists,
+      resumeStage,
+      lastUrl: sandbox.currentUrl(),
+    });
+
+    // Reflect auth/account state on the node view.
+    const prev = this.status.get(node.id);
+    if (prev) {
+      this.status.set(node.id, { ...prev, authenticated, accountExists, resumeStage });
+      this.send({ type: 'pipelineNode', node: this.status.get(node.id)! });
+    }
+  }
+
+  /** Persist the node's current session (storageState + url + stage). */
+  private async persistNode(
+    node: PipelineNode,
+    handle: Handle,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<void> {
+    try {
+      const snap = await sandbox.snapshot();
+      const authenticated =
+        (await sandbox.hasSelector("a[href*='logout' i]")) ||
+        (await sandbox.hasSelector("a[href*='signout' i]")) ||
+        (await sandbox.hasSelector("[data-testid*='profile' i]"));
+      await this.registry.upsert(handle, node.id, {
+        viewKey: this.viewKey(node),
+        kind: node.kind,
+        displayName: node.displayName,
+        storageState: snap.storageState,
+        lastUrl: snap.lastUrl,
+        authenticated,
+        password: this.nodePassword.get(node.id),
+        login: handle,
+      });
+    } catch {
+      /* snapshot can fail if the context closed; non-fatal */
+    }
   }
 
   /**
@@ -186,6 +289,7 @@ export class PipelineOrchestrator {
     handle: Handle,
     prep: PreparationConfig,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+    decisive = false,
   ): Promise<boolean> {
     await sandbox.waitReady();
 
@@ -215,6 +319,7 @@ export class PipelineOrchestrator {
       prep.profile,
       {
         password,
+        decisive,
         ...(node.kind === 'service' ? { username: handle } : {}),
         ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
       },
@@ -253,20 +358,61 @@ export class PipelineOrchestrator {
   }
 
   /**
-   * The user finished the step that was blocking the paused node. Resume the
-   * agent on the SAME node — it keeps auto-advancing (fill → Next) and only
-   * pauses again if it hits another genuine blocker. When the node completes,
-   * move on to the next one.
+   * The user resumed a paused node. Two modes:
+   *  - "didItMyself": the user performed the step in the live view. The agent
+   *    RECONCILES to see what actually changed (did the account get created? are
+   *    we now logged in?) before continuing — it doesn't blindly trust the click.
+   *  - "letAgentDecide": the user did nothing and handed the choice back. The
+   *    agent proceeds and makes the most-likely decision itself.
+   * After resuming it keeps auto-advancing; when the node completes, it moves on.
    */
-  async userCompleted(nodeId: string, handle: Handle, prep: PreparationConfig): Promise<void> {
+  async userCompleted(
+    nodeId: string,
+    handle: Handle,
+    prep: PreparationConfig,
+    mode: 'didItMyself' | 'letAgentDecide' = 'didItMyself',
+  ): Promise<void> {
     if (this.waiting !== nodeId) return;
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node) return;
     this.waiting = null;
-    this.setStatus(node, 'working', 'continuing after your action…');
-    const sandbox = this.manager.get(this.viewKey(node)) ?? (await this.manager.getOrCreate(this.viewKey(node)));
 
-    const paused = await this.advanceNode(node, this.viewKey(node), handle, prep, sandbox);
+    const viewKey = this.viewKey(node);
+    const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));
+    const pausedView = this.status.get(node.id);
+    const askedFor = pausedView?.detail ?? 'a manual step';
+
+    if (mode === 'didItMyself') {
+      this.setStatus(node, 'working', 'checking what you did, then continuing…');
+      await sandbox.waitReady();
+      // Reconcile to interpret the user's work (account created? logged in?).
+      await this.reconcileNode(node, handle, sandbox);
+      const rec = await this.registry.get(handle, node.id);
+      const observed = rec?.accountExists
+        ? 'account now exists / signed in'
+        : rec?.authenticated
+          ? 'signed in'
+          : 'no change detected yet';
+      await this.registry.recordUserAction(handle, node.id, { at: Date.now(), askedFor, observed });
+      // Guard against an accidental click: if the user was asked for a hard
+      // step (code/captcha/login) but nothing changed, re-pause rather than
+      // falsely marking progress.
+      if (!rec?.accountExists && !rec?.authenticated && isHardReason(pausedView?.humanReason)) {
+        this.setStatus(node, 'working', "it doesn't look done yet — I'll wait. Finish the step, then confirm.");
+        this.pauseForHuman(node, viewKey, pausedView?.humanReason ?? 'confirmAccount');
+        return;
+      }
+    } else {
+      this.setStatus(node, 'working', "you handed this to me — I'll choose and continue…");
+      await this.registry.recordUserAction(handle, node.id, {
+        at: Date.now(),
+        askedFor,
+        observed: 'user deferred the decision to the agent',
+      });
+    }
+
+    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, mode === 'letAgentDecide');
+    await this.persistNode(node, handle, sandbox);
     if (paused) return; // hit another blocker on the same node
     this.cursor += 1; // node finished; proceed to the next
     await this.runFrom(handle, prep);
@@ -279,6 +425,11 @@ export class PipelineOrchestrator {
   current(): PipelineNodeView[] {
     return this.nodes.map((n) => this.status.get(n.id)!);
   }
+}
+
+/** Hard reasons that genuinely require the user to have done something. */
+function isHardReason(reason: HumanReason | undefined): boolean {
+  return reason === 'captcha' || reason === 'code' || reason === 'payment' || reason === 'phone';
 }
 
 /** Map a FormAgent blocker reason to the UI HumanReason for this node kind. */
@@ -295,16 +446,21 @@ function mapReason(
 }
 
 function humanDetail(reason: string, kind: string): string {
-  if (kind === 'email') return 'Create / sign in to your mailbox, then click "I\'m done".';
-  if (kind === 'registrar') return 'Log in to your registrar, then click "I\'m done".';
+  const tail = ' — then “✓ I did it”. Or “🤖 You decide” to let me choose.';
+  if (kind === 'email') return `Create / sign in to your mailbox${tail}`;
+  if (kind === 'registrar') return `Log in to your registrar${tail}`;
   switch (reason) {
     case 'captcha':
-      return 'Solve the CAPTCHA, then click "I\'m done".';
+      return `Solve the CAPTCHA${tail}`;
     case 'login':
-      return 'Log in, then click "I\'m done".';
+      return `Log in${tail}`;
     case 'code':
-      return 'Enter the verification code, then click "I\'m done".';
+      return `Enter the verification code sent to you${tail}`;
+    case 'phone':
+      return `Add / verify your phone${tail}`;
+    case 'payment':
+      return `Complete payment${tail}`;
     default:
-      return 'Complete this step, then click "I\'m done".';
+      return `Complete this step${tail}`;
   }
 }

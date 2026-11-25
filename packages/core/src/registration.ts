@@ -165,6 +165,15 @@ export interface PipelineNodeView {
   detail: string;
   /** Present when paused for a human. */
   humanReason?: HumanReason;
+  /**
+   * True when the agent has a logged-in/authenticated session for this node
+   * (e.g. the Gmail mailbox is signed in, so it can be reused for codes).
+   */
+  authenticated?: boolean;
+  /** True when a real account already exists for this handle+service. */
+  accountExists?: boolean;
+  /** The stage the node resumes at (registration/brandSetup/securitySetup). */
+  resumeStage?: "registration" | "brandSetup" | "securitySetup";
 }
 
 /**

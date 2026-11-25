@@ -116,10 +116,11 @@ export class FormAgent {
   async drive(
     sandbox: BrowserSandbox,
     profile: BrandProfile,
-    extra: { username?: string; email?: string; password: string },
+    extra: { username?: string; email?: string; password: string; decisive?: boolean },
     maxTurns = 8,
   ): Promise<{ status: 'completed' | 'needsHuman'; reason?: 'captcha' | 'code' | 'payment' | 'login'; note?: string }> {
     const facts = this.facts(profile, extra);
+    const decisive = extra.decisive === true;
 
     for (let turn = 0; turn < maxTurns; turn++) {
       await sandbox.waitReady();
@@ -142,7 +143,21 @@ export class FormAgent {
         continue;
       }
 
-      const plan = await this.plan(snap, facts);
+      const plan = await this.plan(snap, facts, decisive);
+      if (plan.needsHuman && decisive) {
+        // The user explicitly handed the choice to us — don't pause, just try to
+        // advance with a best-effort click instead of bailing to the human.
+        this.report('you handed this to me — picking the most likely option');
+        const advance = snap.items.find(
+          (it) => it.kind === 'button' && /continue|next|sign ?up|create|submit|agree|accept|skip|done|confirm/i.test(it.label),
+        );
+        if (advance) {
+          await sandbox.applyFormAction({ kind: 'click', ref: advance.ref });
+          await sandbox.waitReady(6_000);
+          continue;
+        }
+        return { status: 'completed', note: 'nothing I could safely do; continuing' };
+      }
       if (plan.needsHuman) {
         this.report(`needs you: ${plan.needsHuman.reason}${plan.needsHuman.note ? ` — ${plan.needsHuman.note}` : ''}`);
         return { status: 'needsHuman', reason: plan.needsHuman.reason, note: plan.needsHuman.note };
@@ -187,7 +202,7 @@ export class FormAgent {
    * heuristic planner when there is no key (or on any LLM error) so the agent
    * still makes progress offline.
    */
-  private async plan(snap: InteractableSnapshot, facts: Record<string, string>): Promise<PlanTurn> {
+  private async plan(snap: InteractableSnapshot, facts: Record<string, string>, decisive = false): Promise<PlanTurn> {
     if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts);
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
@@ -206,6 +221,9 @@ export class FormAgent {
                 page: { url: snap.url, title: snap.title },
                 facts,
                 elements: snap.items,
+                // When true, the user explicitly handed the decision to you:
+                // do NOT return needsHuman — make the most likely choice yourself.
+                mustDecide: decisive,
               }),
             },
           ],

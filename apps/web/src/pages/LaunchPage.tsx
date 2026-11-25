@@ -84,7 +84,8 @@ export function LaunchPage() {
     send({ type: 'launchPipeline', handle: plan.name, preparation: prep, services, domains });
   };
 
-  const imDone = (nodeId: string) => send({ type: 'pipelineUserCompleted', nodeId });
+  const resume = (nodeId: string, mode: 'didItMyself' | 'letAgentDecide') =>
+    send({ type: 'pipelineUserCompleted', nodeId, mode });
 
   const doneCount = nodes.filter((n) => n.status === 'done').length;
 
@@ -122,6 +123,12 @@ export function LaunchPage() {
                 </span>
               </div>
               <div className="pmh-pipe-detail">{n.detail}</div>
+              {(n.authenticated || n.accountExists) && (
+                <div className="pmh-pipe-tags">
+                  {n.authenticated && <span className="pmh-pipe-tag auth">🔓 signed in</span>}
+                  {n.accountExists && <span className="pmh-pipe-tag exists">✅ account exists</span>}
+                </div>
+              )}
               <div className="pmh-pipe-actions">
                 <button
                   className="pmh-btn ghost sm"
@@ -131,9 +138,22 @@ export function LaunchPage() {
                   {viewing === n.viewKey ? 'Hide' : '🖥️ View'}
                 </button>
                 {n.status === 'needsHuman' && (
-                  <button className="pmh-btn sm" onClick={() => imDone(n.nodeId)}>
-                    I'm done
-                  </button>
+                  <>
+                    <button
+                      className="pmh-btn sm"
+                      onClick={() => resume(n.nodeId, 'didItMyself')}
+                      title="I performed this step myself in the live view"
+                    >
+                      ✓ I did it
+                    </button>
+                    <button
+                      className="pmh-btn ghost sm"
+                      onClick={() => resume(n.nodeId, 'letAgentDecide')}
+                      title="I didn't do anything — you decide and continue"
+                    >
+                      🤖 You decide
+                    </button>
+                  </>
                 )}
               </div>
               {viewing === n.viewKey && (
