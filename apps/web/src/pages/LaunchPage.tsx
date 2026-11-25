@@ -114,7 +114,10 @@ export function LaunchPage() {
       ) : (
         <div className="pmh-pipe-grid">
           {nodes.map((n) => (
-            <div key={n.nodeId} className={`pmh-pipe-card ${n.status}`}>
+            <div
+              key={n.nodeId}
+              className={`pmh-pipe-card ${n.status} ${viewing === n.viewKey ? 'viewing' : ''}`}
+            >
               <div className="pmh-pipe-top">
                 <span className="pmh-pipe-kind">{KIND_EMOJI[n.kind]}</span>
                 <span className="pmh-pipe-name">{n.displayName}</span>

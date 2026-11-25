@@ -784,30 +784,52 @@ code {
   box-shadow: var(--shadow);
 }
 .pmh-sv-bar {
-  display: flex; align-items: center; gap: 0.6rem;
-  padding: 0.5rem 0.75rem; background: var(--pmh-bg-elev);
+  display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;
+  padding: 0.5rem 0.7rem; background: var(--pmh-bg-elev);
   border-bottom: 1px solid var(--pmh-border);
 }
-.pmh-sv-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--state-unverified); box-shadow: 0 0 8px currentColor; }
+.pmh-sv-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--state-unverified); box-shadow: 0 0 8px currentColor; flex: 0 0 auto; }
 .pmh-sv-dot[data-on='true'] { background: var(--state-available); color: var(--state-available); animation: pulse 1.8s infinite; }
-.pmh-sv-title { font-weight: 700; font-size: 0.85rem; }
-.pmh-sv-hint { margin-left: auto; font-size: 0.75rem; color: var(--pmh-faint); }
-.pmh-sv-zoom { display: inline-flex; align-items: center; gap: 0.3rem; }
-.pmh-sv-zlabel { font-size: 0.78rem; color: var(--pmh-muted); min-width: 40px; text-align: center; }
-.pmh-sv-scroll { overflow: auto; max-height: 70vh; background: #0a0a0a; }
-.pmh-sv-canvas {
-  display: block; height: auto; background: #0a0a0a; cursor: default; outline: none;
+.pmh-sv-title { font-weight: 700; font-size: 0.85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pmh-sv-hint { margin-left: auto; font-size: 0.72rem; color: var(--pmh-faint); white-space: nowrap; }
+.pmh-sv-zoom { display: inline-flex; align-items: center; gap: 0.25rem; }
+.pmh-sv-zlabel { font-size: 0.76rem; color: var(--pmh-muted); min-width: 40px; text-align: center; }
+.pmh-sv-scroll {
+  position: relative; overflow: auto; max-height: 60vh;
+  min-height: 240px;
+  background: #0c0813;
+  display: flex; align-items: flex-start; justify-content: center;
 }
+.pmh-sv-canvas {
+  display: block; height: auto; background: #0c0813; cursor: default; outline: none;
+}
+/* Connecting placeholder (instead of a black void before the first frame). */
+.pmh-sv-loading {
+  position: absolute; inset: 0;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.8rem; color: var(--pmh-muted); font-size: 0.85rem;
+  background:
+    radial-gradient(60% 60% at 50% 40%, rgba(180, 92, 255, 0.1), transparent 70%),
+    #0c0813;
+}
+.pmh-sv-spinner {
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 3px solid var(--pmh-border);
+  border-top-color: var(--pmh-candy);
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* In-page expanded mode: a large centered overlay (not OS fullscreen). */
 .pmh-sv-overlay {
-  position: fixed; inset: 0; z-index: 60;
-  background: rgba(8, 4, 16, 0.78); backdrop-filter: blur(4px);
-  display: grid; place-items: center; padding: 2.5vh 2.5vw;
+  position: fixed; inset: 0; z-index: 70;
+  background: rgba(8, 4, 16, 0.82); backdrop-filter: blur(5px);
+  display: grid; place-items: center; padding: 2vh 2vw;
   animation: pageIn 0.18s var(--ease);
 }
-.pmh-sv-overlay-inner { width: min(1200px, 92vw); max-height: 92vh; display: flex; }
-.pmh-sv-overlay-inner .pmh-sandbox-view { flex: 1; display: flex; flex-direction: column; }
-.pmh-sv-overlay-inner .pmh-sv-scroll { flex: 1; max-height: none; }
+.pmh-sv-overlay-inner { width: min(1280px, 96vw); height: min(92vh, 900px); display: flex; }
+.pmh-sv-overlay-inner .pmh-sandbox-view { flex: 1; display: flex; flex-direction: column; width: 100%; }
+.pmh-sv-overlay-inner .pmh-sv-scroll { flex: 1; max-height: none; min-height: 0; }
 
 /* ── Action queue ──────────────────────────────────────────────────────── */
 .pmh-queue { display: flex; flex-direction: column; gap: 0.65rem; }
@@ -873,6 +895,9 @@ code {
 .pmh-pipe-tag.auth { color: var(--pmh-ecto); border-color: rgba(88,224,200,0.4); background: rgba(88,224,200,0.08); }
 .pmh-pipe-tag.exists { color: var(--state-available); border-color: rgba(104,227,106,0.4); background: rgba(104,227,106,0.08); }
 .pmh-pipe-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+/* While a node's live view is open inline, let it span the full grid width so
+   the embedded session isn't cramped into one column. */
+.pmh-pipe-card.viewing { grid-column: 1 / -1; }
 
 /* ── Status pills ──────────────────────────────────────────────────────── */
 .pmh-pill {

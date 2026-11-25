@@ -124,10 +124,16 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
         <button className="pmh-btn ghost sm" onClick={onClose}>Close</button>
       </div>
       <div className="pmh-sv-scroll">
+        {!connected && (
+          <div className="pmh-sv-loading">
+            <span className="pmh-sv-spinner" aria-hidden />
+            <span>Connecting to the live session…</span>
+          </div>
+        )}
         <canvas
           ref={canvasRef}
           className="pmh-sv-canvas"
-          style={{ width: `${zoom * 100}%` }}
+          style={{ width: `${zoom * 100}%`, visibility: connected ? 'visible' : 'hidden' }}
           tabIndex={0}
           onMouseDown={onMouseDown}
           onMouseMove={onMouseMove}

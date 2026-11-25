@@ -655,6 +655,45 @@ export class BrowserSandbox {
     }
   }
 
+  /**
+   * Detect a visible error / failure page (e.g. Google's "Sorry, we could not
+   * create your Google Account", "something went wrong", "try again later").
+   * Used so the agent never marks a node "done" on a failure screen.
+   */
+  async hasErrorState(): Promise<{ error: boolean; message?: string }> {
+    const page = this.requirePage();
+    try {
+      return await page.evaluate(() => {
+        const doc = (globalThis as { document?: { body?: { innerText?: string } } }).document;
+        const text = (doc?.body?.innerText || '').toLowerCase();
+        // Only look at a reasonable amount of text to avoid false positives deep
+        // in long legal pages.
+        const head = text.slice(0, 1200);
+        const patterns = [
+          /could not create/,
+          /couldn.?t create/,
+          /something went wrong/,
+          /that didn.?t work/,
+          /try again later/,
+          /an error (occurred|happened)/,
+          /\berror\b.*(account|sign ?up|create)/,
+          /(account|sign ?up).*\berror\b/,
+          /unable to (create|complete|sign)/,
+          /we (couldn.?t|could not|were unable)/,
+        ];
+        const hit = patterns.find((re) => re.test(head));
+        if (!hit) return { error: false };
+        // Pull a short human message around the match.
+        const m = head.match(hit);
+        const idx = m ? head.indexOf(m[0]) : 0;
+        const snippet = head.slice(Math.max(0, idx - 10), idx + 80).replace(/\s+/g, ' ').trim();
+        return { error: true, message: snippet };
+      });
+    } catch {
+      return { error: false };
+    }
+  }
+
   /** URLs of all frames (used to detect CAPTCHA iframes, etc.). */
   async frameUrls(): Promise<string[]> {
     const page = this.requirePage();

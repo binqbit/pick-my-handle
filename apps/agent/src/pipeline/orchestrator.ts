@@ -331,18 +331,26 @@ export class PipelineOrchestrator {
       return true;
     }
 
-    // The agent "completed" the page work. But if it only ran out of turns
-    // (exhausted) rather than genuinely finishing, verify the node is really in
-    // a good state before advancing. A FOUNDATION node (email/registrar) that
-    // later nodes depend on must NOT be falsely marked done — re-check whether
-    // we're signed in / the account exists; if not, pause for the user instead
-    // of skipping to the next service (which caused "done → jumped to Instagram"
-    // even though Gmail wasn't created).
-    if (outcome.completion === 'exhausted') {
+    // The agent "completed" the page work — but "completed" doesn't mean the
+    // account was really created. ALWAYS verify before marking done:
+    //  1) An explicit error/failure page is never "done".
+    //  2) A FOUNDATION node (email/registrar) that later nodes depend on must
+    //     show a positive signal (signed in); otherwise pause for the user.
+    //  3) A node that only ran out of turns (exhausted) must also look complete.
+    // This stops "Error: couldn't create account" being marked DONE.
+    const err = await sandbox.hasErrorState();
+    if (err.error) {
+      this.setStatus(node, 'working', `the site reported a problem: ${err.message ?? 'error'}`);
+      this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login');
+      return true;
+    }
+
+    const mustConfirm = node.kind !== 'service' || outcome.completion === 'exhausted';
+    if (mustConfirm) {
       const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
       if (!confirmed) {
         const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
-        this.setStatus(node, 'working', "I couldn't finish this automatically — it needs you.");
+        this.setStatus(node, 'working', "I couldn't confirm this finished — it needs you.");
         this.pauseForHuman(node, viewKey, reason);
         return true;
       }
@@ -363,6 +371,10 @@ export class PipelineOrchestrator {
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<boolean> {
+    // An error page is never "complete".
+    const err = await sandbox.hasErrorState();
+    if (err.error) return false;
+
     let authenticated = false;
     try {
       authenticated =
