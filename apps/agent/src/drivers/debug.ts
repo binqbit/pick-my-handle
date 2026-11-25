@@ -15,6 +15,8 @@ import { CheckpointStore } from '../sandbox/checkpointStore.js';
 import { detectHandoff } from '../sandbox/detectors.js';
 import { TraceLogger } from '../debug/trace.js';
 import { reconcileAccount, STAGES, stageIndex } from '../debug/reconcile.js';
+import { PipelineOrchestrator } from '../pipeline/orchestrator.js';
+import type { Handle, PreparationConfig } from '@pmh/core';
 
 interface DebugTask {
   taskId: TaskId;
@@ -54,6 +56,10 @@ export class DebugAgentDriver implements AgentDriver {
   private readonly queue: TaskId[] = [];
   private running: TaskId | null = null;
 
+  // Foundation-first pipeline orchestration.
+  private pipeline: PipelineOrchestrator | null = null;
+  private pipelineCtx: { handle: Handle; prep: PreparationConfig } | null = null;
+
   constructor(opts: { headed: boolean; dataDir: string; browserPath?: string | null }) {
     this.manager = new SandboxManager(opts);
     this.checkpoints = new CheckpointStore(opts.dataDir);
@@ -77,6 +83,15 @@ export class DebugAgentDriver implements AgentDriver {
         });
         await this.onUserCompleted(msg.taskId, send);
         break;
+      case 'launchPipeline':
+        await this.launchPipeline(msg.handle, msg.preparation, msg.services, msg.domains ?? [], send);
+        break;
+      case 'pipelineUserCompleted':
+        if (this.pipeline && this.pipelineCtx) {
+          await this.trace.log('user-action', `pipeline node done: ${msg.nodeId}`, { detail: { nodeId: msg.nodeId } });
+          await this.pipeline.userCompleted(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+        }
+        break;
       case 'resume':
         send({ type: 'agentReady', version: 'pmh-agent/debug' });
         break;
@@ -84,6 +99,21 @@ export class DebugAgentDriver implements AgentDriver {
         await this.abort(msg.taskId);
         break;
     }
+  }
+
+  private async launchPipeline(
+    handle: Handle,
+    prep: PreparationConfig,
+    services: ServiceId[],
+    domains: string[],
+    send: (e: AgentToUi) => void,
+  ): Promise<void> {
+    await this.trace.log('run-start', `pipeline launch for "${handle}"`, {
+      detail: { email: prep.email, registrar: prep.registrar, services: services.length, domains: domains.length },
+    });
+    this.pipeline = new PipelineOrchestrator(this.manager, send);
+    this.pipelineCtx = { handle, prep };
+    await this.pipeline.launch(handle, prep, services, domains);
   }
 
   /** Enqueue a task and kick the sequential pump. */

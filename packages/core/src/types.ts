@@ -8,6 +8,7 @@
  */
 
 import type { CheckMethod, CheckProbe } from "./checks.js";
+import type { PreparationConfig, PipelineNodeView } from "./registration.js";
 
 // ---------------------------------------------------------------------------
 // Handle and Service
@@ -258,7 +259,23 @@ export type UiToAgent =
   /** Stop streaming a sandbox session. */
   | { type: "closeSandboxView"; service: ServiceId }
   /** Forward a user input event into a backend sandbox (manual control). */
-  | { type: "sandboxInput"; service: ServiceId; input: SandboxInput };
+  | { type: "sandboxInput"; service: ServiceId; input: SandboxInput }
+  /**
+   * Launch the full registration pipeline. The agent builds the foundation-first
+   * order (email -> registrar -> services) and runs it sequentially, opening a
+   * sandbox per node and keeping it open for live view/manual control.
+   */
+  | {
+      type: "launchPipeline";
+      handle: Handle;
+      preparation: PreparationConfig;
+      /** Service ids to attempt, in priority order (from the confirmed plan). */
+      services: ServiceId[];
+      /** Domain fqdns to register, if any (e.g. "brand.com"). */
+      domains?: string[];
+    }
+  /** Mark the node the user is currently done with (resume the pipeline). */
+  | { type: "pipelineUserCompleted"; nodeId: string };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -308,7 +325,11 @@ export type AgentToUi =
       height: number;
     }
   /** Confirms a sandbox view is now streaming (or reports it can't). */
-  | { type: "sandboxViewOpened"; service: ServiceId; ok: boolean; reason?: string };
+  | { type: "sandboxViewOpened"; service: ServiceId; ok: boolean; reason?: string }
+  /** Full pipeline snapshot: ordered nodes + their live session status. */
+  | { type: "pipeline"; nodes: PipelineNodeView[] }
+  /** A single node's status changed. */
+  | { type: "pipelineNode"; node: PipelineNodeView };
 
 /** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
 export interface AgentControlChannel {

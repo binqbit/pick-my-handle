@@ -1,4 +1,4 @@
-import type { ServiceId } from "./types.js";
+import type { HumanReason, ServiceId } from "./types.js";
 
 /**
  * Registration foundations chosen in the Preparation step. These are set up
@@ -141,6 +141,23 @@ export interface SessionView {
   status: SessionStatusKind;
   /** Short line describing the current action or why it's paused. */
   detail: string;
+}
+
+/**
+ * A pipeline node as shown in the UI: identity + live session status. `service`
+ * is the id used to open a live view (for service/domain nodes); foundation
+ * nodes use their nodeId.
+ */
+export interface PipelineNodeView {
+  nodeId: string;
+  kind: PipelineKind;
+  displayName: string;
+  /** Key to open a live sandbox view for this node (service id or nodeId). */
+  viewKey: string;
+  status: SessionStatusKind;
+  detail: string;
+  /** Present when paused for a human. */
+  humanReason?: HumanReason;
 }
 
 /**

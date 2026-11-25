@@ -822,6 +822,39 @@ code {
 .spin { display: inline-block; animation: spin 1.1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* ── Registration pipeline (2-per-row session cards) ───────────────────── */
+.pmh-pipe-grid {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.9rem;
+}
+@media (max-width: 720px) { .pmh-pipe-grid { grid-template-columns: 1fr; } }
+.pmh-pipe-card {
+  padding: 0.9rem 1rem; border-radius: var(--radius);
+  background: linear-gradient(180deg, var(--pmh-bg-card), var(--pmh-bg-card-hi));
+  border: 1px solid var(--pmh-border); box-shadow: var(--shadow);
+  animation: cardIn 0.3s var(--ease) both;
+  transition: border-color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+}
+.pmh-pipe-card.needsHuman {
+  border-color: var(--pmh-pumpkin);
+  box-shadow: 0 0 0 1px var(--pmh-pumpkin) inset, 0 0 22px rgba(255,122,26,0.18);
+  animation: needPulse 2s ease-in-out infinite;
+}
+.pmh-pipe-card.done { border-color: rgba(104,227,106,0.4); }
+.pmh-pipe-card.working, .pmh-pipe-card.opening { border-color: var(--pmh-border-hi); }
+.pmh-pipe-top { display: flex; align-items: center; gap: 0.5rem; }
+.pmh-pipe-kind { font-size: 1.1rem; }
+.pmh-pipe-name { font-weight: 800; }
+.pmh-pipe-badge {
+  margin-left: auto; font-size: 0.68rem; font-weight: 800; text-transform: uppercase;
+  letter-spacing: 0.4px; padding: 0.2rem 0.5rem; border-radius: 999px;
+  background: var(--pmh-bg-elev); border: 1px solid var(--pmh-border); color: var(--pmh-muted);
+}
+.pmh-pipe-badge.needsHuman { color: var(--pmh-pumpkin); border-color: var(--pmh-pumpkin); }
+.pmh-pipe-badge.done { color: var(--state-available); border-color: rgba(104,227,106,0.4); }
+.pmh-pipe-badge.working, .pmh-pipe-badge.opening { color: var(--state-invalid); }
+.pmh-pipe-detail { color: var(--pmh-muted); font-size: 0.84rem; margin: 0.5rem 0 0.7rem; line-height: 1.45; }
+.pmh-pipe-actions { display: flex; gap: 0.5rem; }
+
 /* ── Status pills ──────────────────────────────────────────────────────── */
 .pmh-pill {
   font-size: 0.7rem; font-weight: 800; padding: 0.15rem 0.55rem;

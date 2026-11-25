@@ -1,196 +1,149 @@
 import { useCallback, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { SERVICE_CATALOG, type AgentToUi, type HumanReason } from '@pmh/core';
+import type { AgentToUi, PipelineNodeView } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
 import { useLaunch } from '../state/LaunchContext.js';
 import { SandboxView } from '../components/SandboxView.js';
 
-interface QueueRow {
-  taskId: string;
-  service: string;
-  message: string;
-  needsHuman: boolean;
-  reason?: HumanReason;
-  done: boolean;
-}
-
-const displayName = new Map(SERVICE_CATALOG.map((s) => [s.id, s.displayName]));
+const STATUS_EMOJI: Record<PipelineNodeView['status'], string> = {
+  queued: '⏳',
+  opening: '🌀',
+  working: '⚙️',
+  needsHuman: '🙋',
+  done: '🎃',
+  failed: '💀',
+};
+const KIND_EMOJI = { email: '📬', registrar: '🌐', service: '🧩' } as const;
 
 /**
- * Visible action queue wired to the local agent, driven by the CONFIRMED plan.
- * Shows the full handoff + resume contract: current action -> NEEDS_HUMAN ->
- * explicit "I'm done" -> confirmed done.
+ * Register — runs the foundation-first pipeline (email → registrar → services).
+ * The agent orchestrates sequentially; each node is an isolated backend session
+ * the user can watch live and take control of (embedded screencast). The agent
+ * pauses a node ("needsHuman") and waits for "I'm done".
  */
 export function LaunchPage() {
   const launch = useLaunch();
   const navigate = useNavigate();
-  const [rows, setRows] = useState<Record<string, QueueRow>>({});
-  /** Service whose live session is currently viewed (embedded screencast). */
-  const [viewing, setViewing] = useState<string | null>(null);
+  const [nodes, setNodes] = useState<PipelineNodeView[]>([]);
+  const [launched, setLaunched] = useState(false);
+  const [viewing, setViewing] = useState<string | null>(null); // viewKey
 
   const onEvent = useCallback((e: AgentToUi) => {
-    setRows((prev) => {
-      switch (e.type) {
-        case 'currentAction':
-          return {
-            ...prev,
-            [e.taskId]: {
-              taskId: e.taskId,
-              service: e.service,
-              message: e.description,
-              needsHuman: false,
-              done: prev[e.taskId]?.done ?? false,
-            },
-          };
-        case 'needsHuman':
-          return {
-            ...prev,
-            [e.taskId]: {
-              taskId: e.taskId,
-              service: prev[e.taskId]?.service ?? 'service',
-              message: e.instructions,
-              needsHuman: true,
-              reason: e.reason,
-              done: false,
-            },
-          };
-        case 'status':
-          if (e.value === 'done') {
-            const match = Object.values(prev).find((r) => r.service === e.service);
-            if (match) {
-              return {
-                ...prev,
-                [match.taskId]: {
-                  ...match,
-                  needsHuman: false,
-                  done: true,
-                  message: `Registration confirmed (${e.source.kind}).`,
-                },
-              };
-            }
-          }
-          return prev;
-        default:
-          return prev;
-      }
-    });
+    if (e.type === 'pipeline') setNodes(e.nodes);
+    if (e.type === 'pipelineNode') {
+      setNodes((prev) => {
+        const i = prev.findIndex((n) => n.nodeId === e.node.nodeId);
+        if (i === -1) return [...prev, e.node];
+        const next = [...prev];
+        next[i] = e.node;
+        return next;
+      });
+    }
   }, []);
 
   const { status, send } = useAgent(onEvent);
 
   const plan = launch.plan;
+  const prep = launch.preparation;
 
-  const startLaunch = () => {
-    if (!plan || !plan.confirmed) return;
-    for (const svc of plan.services) {
-      if (!svc.willAttempt) continue;
-      const taskId = `task_${svc.service}_${Date.now()}`;
-      send({ type: 'start', taskId, service: svc.service, plan });
-    }
-  };
-
-  const imDone = (taskId: string) => send({ type: 'userCompleted', taskId });
-
-  const queue = Object.values(rows);
-  const attempting = plan?.services.filter((s) => s.willAttempt) ?? [];
-
-  // Gate: automation cannot start without a confirmed plan (design Property 2).
+  // Gates.
   if (!plan || !plan.confirmed) {
     return (
-      <div className="pmh-soon">
-        <span className="emoji">🔒</span>
-        <h2>No confirmed plan</h2>
-        <p>
-          The agent only starts after you confirm a launch plan. Head to the Plan stage,
-          pick a coverage mode, review the services, and confirm.
-        </p>
-        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/plan')}>
-          → Go to plan
-        </button>
-      </div>
+      <Gate emoji="🔒" title="No confirmed plan"
+        text="The agent only starts after you confirm a launch plan."
+        cta="→ Go to plan" onClick={() => navigate('/plan')} />
+    );
+  }
+  if (!prep) {
+    return (
+      <Gate emoji="🧪" title="Preparation needed"
+        text="Set up the foundations — profile, primary email, and (if claiming domains) the registrar."
+        cta="→ Go to preparation" onClick={() => navigate('/prepare')} />
     );
   }
 
-  if (!launch.preparation) {
-    return (
-      <div className="pmh-soon">
-        <span className="emoji">🧪</span>
-        <h2>Preparation needed</h2>
-        <p>
-          Before registering, set up the foundations — your brand profile, the primary email,
-          and (if claiming domains) the registrar.
-        </p>
-        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/prepare')}>
-          → Go to preparation
-        </button>
-      </div>
-    );
-  }
+  const services = plan.services.filter((s) => s.willAttempt && !s.service.startsWith('domain:')).map((s) => s.service);
+  const domains = plan.services
+    .filter((s) => s.willAttempt && s.service.startsWith('domain:'))
+    .map((s) => `${plan.name}.${s.service.slice(7)}`);
+
+  const startLaunch = () => {
+    setLaunched(true);
+    send({ type: 'launchPipeline', handle: plan.name, preparation: prep, services, domains });
+  };
+
+  const imDone = (nodeId: string) => send({ type: 'pipelineUserCompleted', nodeId });
+
+  const doneCount = nodes.filter((n) => n.status === 'done').length;
 
   return (
     <div>
       <h1 className="pmh-page-title">Register 🪄</h1>
       <p className="pmh-page-sub">
-        Launching <strong>{plan.name}</strong> across {attempting.length} confirmed
-        service{attempting.length === 1 ? '' : 's'}. The agent works in visible, isolated
-        sessions — it's clear what's done and where you're needed. Agent is{' '}
-        <strong>{status}</strong>.
+        Foundation-first: the agent sets up your <strong>email</strong>
+        {domains.length > 0 ? ' and registrar' : ''}, then registers each service in priority
+        order. Sessions run on the backend — watch any one live and take control when needed.
+        Agent is <strong>{status}</strong>.
+        {nodes.length > 0 && <> · {doneCount}/{nodes.length} done</>}
       </p>
 
-      <div className="pmh-search">
-        <button
-          className="pmh-btn candy"
-          onClick={startLaunch}
-          disabled={status !== 'online' || attempting.length === 0}
-        >
-          ▶ Start launch ({attempting.length})
-        </button>
-        {status !== 'online' && (
-          <span className="pmh-page-sub" style={{ margin: 0, alignSelf: 'center' }}>
-            Start the agent: <code>pnpm dev:agent</code>
-          </span>
-        )}
-      </div>
-
-      <div className="pmh-queue">
-        {queue.length === 0 && (
-          <div className="pmh-queue-item">
-            <span className="msg">🕸️ No actions yet. Press “Start launch” to begin.</span>
-          </div>
-        )}
-        {queue.map((r) => (
-          <div
-            key={r.taskId}
-            className={`pmh-queue-item ${r.needsHuman ? 'needs-human' : ''} ${r.done ? 'done' : ''}`}
-          >
-            <span className="svc">{displayName.get(r.service) ?? r.service}</span>
-            <span className="msg">
-              {r.done ? '✅ ' : r.needsHuman ? '🙋 ' : <span className="spin">⏳</span>}{' '}
-              {r.message}
+      {!launched ? (
+        <div className="pmh-search">
+          <button className="pmh-btn candy" onClick={startLaunch} disabled={status !== 'online'}>
+            ▶ Start launch ({services.length + domains.length} targets)
+          </button>
+          {status !== 'online' && (
+            <span className="pmh-page-sub" style={{ margin: 0, alignSelf: 'center' }}>
+              Start the agent: <code>pnpm dev:agent</code>
             </span>
-            {r.done && <span className="pmh-pill done">🎃 done</span>}
-            {!r.done && (
-              <button
-                className="pmh-btn ghost sm"
-                onClick={() => setViewing(viewing === r.service ? null : r.service)}
-              >
-                {viewing === r.service ? 'Hide' : '🖥️ View'}
-              </button>
-            )}
-            {r.needsHuman && (
-              <button className="pmh-btn" onClick={() => imDone(r.taskId)}>
-                I'm done
-              </button>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {viewing && (
-        <div style={{ marginTop: '1.25rem' }}>
-          <SandboxView service={viewing} onClose={() => setViewing(null)} />
+          )}
+        </div>
+      ) : (
+        <div className="pmh-pipe-grid">
+          {nodes.map((n) => (
+            <div key={n.nodeId} className={`pmh-pipe-card ${n.status}`}>
+              <div className="pmh-pipe-top">
+                <span className="pmh-pipe-kind">{KIND_EMOJI[n.kind]}</span>
+                <span className="pmh-pipe-name">{n.displayName}</span>
+                <span className={`pmh-pipe-badge ${n.status}`}>
+                  {STATUS_EMOJI[n.status]} {n.status === 'needsHuman' ? 'needs you' : n.status}
+                </span>
+              </div>
+              <div className="pmh-pipe-detail">{n.detail}</div>
+              <div className="pmh-pipe-actions">
+                <button
+                  className="pmh-btn ghost sm"
+                  onClick={() => setViewing(viewing === n.viewKey ? null : n.viewKey)}
+                  disabled={n.status === 'queued'}
+                >
+                  {viewing === n.viewKey ? 'Hide' : '🖥️ View'}
+                </button>
+                {n.status === 'needsHuman' && (
+                  <button className="pmh-btn sm" onClick={() => imDone(n.nodeId)}>
+                    I'm done
+                  </button>
+                )}
+              </div>
+              {viewing === n.viewKey && (
+                <div style={{ marginTop: '0.6rem' }}>
+                  <SandboxView service={n.viewKey} onClose={() => setViewing(null)} />
+                </div>
+              )}
+            </div>
+          ))}
         </div>
       )}
+    </div>
+  );
+}
+
+function Gate({ emoji, title, text, cta, onClick }: { emoji: string; title: string; text: string; cta: string; onClick: () => void }) {
+  return (
+    <div className="pmh-soon">
+      <span className="emoji">{emoji}</span>
+      <h2>{title}</h2>
+      <p>{text}</p>
+      <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={onClick}>{cta}</button>
     </div>
   );
 }
