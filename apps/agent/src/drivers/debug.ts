@@ -124,6 +124,14 @@ export class DebugAgentDriver implements AgentDriver {
           else await this.pipeline.resumeRun(this.pipelineCtx.handle, this.pipelineCtx.prep);
         }
         break;
+      case 'pipelineReorder':
+        if (this.pipeline) this.pipeline.reorderPending(msg.order);
+        break;
+      case 'pipelineStartNode':
+        if (this.pipeline && this.pipelineCtx) {
+          await this.pipeline.startNodeNext(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+        }
+        break;
       case 'resume':
         send({ type: 'agentReady', version: 'pmh-agent/debug' });
         if (this.pipeline && this.pipelineCtx) await this.pipeline.syncSnapshot(this.pipelineCtx.handle);

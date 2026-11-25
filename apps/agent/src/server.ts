@@ -183,8 +183,14 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
         return;
       }
 
-      // A reconnected UI asks to resync the pipeline + credentials.
-      if (msg.type === 'pipelineSync' || msg.type === 'pipelineControl') {
+      // A reconnected UI asks to resync the pipeline + credentials; run control;
+      // queue reorder / start-next.
+      if (
+        msg.type === 'pipelineSync' ||
+        msg.type === 'pipelineControl' ||
+        msg.type === 'pipelineReorder' ||
+        msg.type === 'pipelineStartNode'
+      ) {
         void driver.handle(msg, send).catch(() => undefined);
         return;
       }

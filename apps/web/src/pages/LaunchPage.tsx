@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { AgentToUi, PipelineNodeView } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
@@ -110,6 +110,28 @@ export function LaunchPage() {
     setStopped(false);
     send({ type: 'pipelineControl', action: 'resume' });
   };
+  const startNodeNow = (nodeId: string) => send({ type: 'pipelineStartNode', nodeId });
+
+  // Drag & drop reordering of PENDING (queued) nodes. We reorder locally for an
+  // instant response, then tell the agent the new order of the queued nodes.
+  const dragId = useRef<string | null>(null);
+  const onDrop = (targetId: string) => {
+    const from = dragId.current;
+    dragId.current = null;
+    if (!from || from === targetId) return;
+    setNodes((prev) => {
+      const next = [...prev];
+      const fromIdx = next.findIndex((n) => n.nodeId === from);
+      const toIdx = next.findIndex((n) => n.nodeId === targetId);
+      if (fromIdx === -1 || toIdx === -1) return prev;
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved!);
+      // Send the new order of the QUEUED nodes only.
+      const order = next.filter((n) => n.status === 'queued').map((n) => n.nodeId);
+      send({ type: 'pipelineReorder', order });
+      return next;
+    });
+  };
 
   const doneCount = nodes.filter((n) => n.status === 'done').length;
 
@@ -140,9 +162,14 @@ export function LaunchPage() {
           {nodes.map((n) => (
             <div
               key={n.nodeId}
-              className={`pmh-pipe-card ${n.status} ${viewing === n.viewKey ? 'viewing' : ''}`}
+              className={`pmh-pipe-card ${n.status} ${viewing === n.viewKey ? 'viewing' : ''} ${n.status === 'queued' ? 'draggable' : ''}`}
+              draggable={n.status === 'queued'}
+              onDragStart={() => { if (n.status === 'queued') dragId.current = n.nodeId; }}
+              onDragOver={(e) => { if (n.status === 'queued') e.preventDefault(); }}
+              onDrop={() => onDrop(n.nodeId)}
             >
               <div className="pmh-pipe-top">
+                {n.status === 'queued' && <span className="pmh-pipe-grip" title="Drag to reorder">⠿</span>}
                 <span className="pmh-pipe-kind">{KIND_EMOJI[n.kind]}</span>
                 <span className="pmh-pipe-name">{n.displayName}</span>
                 <span className={`pmh-pipe-badge ${n.status}`}>
@@ -157,13 +184,23 @@ export function LaunchPage() {
                 </div>
               )}
               <div className="pmh-pipe-actions">
-                <button
-                  className="pmh-btn ghost sm"
-                  onClick={() => setViewing(viewing === n.viewKey ? null : n.viewKey)}
-                  disabled={n.status === 'queued'}
-                >
-                  {viewing === n.viewKey ? 'Hide' : '🖥️ View'}
-                </button>
+                {n.status === 'queued' ? (
+                  <button
+                    className="pmh-btn sm"
+                    onClick={() => startNodeNow(n.nodeId)}
+                    disabled={status !== 'online'}
+                    title="Run this one next"
+                  >
+                    ▶ Start next
+                  </button>
+                ) : (
+                  <button
+                    className="pmh-btn ghost sm"
+                    onClick={() => setViewing(viewing === n.viewKey ? null : n.viewKey)}
+                  >
+                    {viewing === n.viewKey ? 'Hide' : '🖥️ View'}
+                  </button>
+                )}
                 {/* Stop / Continue right where you're looking — on the card of
                     the node the agent is working on (or any live node). */}
                 {n.status !== 'done' && n.status !== 'failed' && n.status !== 'queued' && (

@@ -838,6 +838,48 @@ export class PipelineOrchestrator {
     return this.nodes.map((n) => this.status.get(n.id)!);
   }
 
+  /**
+   * Reorder the PENDING nodes (those at/after the cursor that aren't done).
+   * `order` is the desired nodeId sequence for the remaining queue. Nodes before
+   * the cursor (already handled) and any currently-waiting node stay put.
+   */
+  reorderPending(order: string[]): void {
+    const doneOrActive = this.nodes.slice(0, this.cursor);
+    const pending = this.nodes.slice(this.cursor);
+    const byId = new Map(pending.map((n) => [n.id, n]));
+    const reordered: PipelineNode[] = [];
+    for (const id of order) {
+      const n = byId.get(id);
+      if (n) {
+        reordered.push(n);
+        byId.delete(id);
+      }
+    }
+    // Append any pending nodes not mentioned in `order` (safety).
+    for (const n of pending) if (byId.has(n.id)) reordered.push(n);
+    this.nodes = [...doneOrActive, ...reordered];
+    this.snapshot();
+    this.sayToChat('↕ Reordered the remaining queue as you arranged it.');
+  }
+
+  /**
+   * Move a pending node to the FRONT of the queue so it runs next. If nothing is
+   * currently running, start it immediately.
+   */
+  async startNodeNext(nodeId: string, handle: Handle, prep: PreparationConfig): Promise<void> {
+    const idx = this.nodes.findIndex((n, i) => i >= this.cursor && n.id === nodeId);
+    if (idx === -1) return;
+    const [node] = this.nodes.splice(idx, 1);
+    this.nodes.splice(this.cursor, 0, node!);
+    this.snapshot();
+    this.sayToChat(`▶ Starting ${node!.displayName} next.`, this.viewKey(node!));
+    // If idle (not mid-node and not waiting on a human), kick the run now.
+    if (!this.running && !this.waiting && !this.paused) {
+      this.paused = false;
+      await this.runFrom(handle, prep);
+    }
+  }
+
   /** Explicit Stop button: halt the agent ASAP and wait. */
   stop(): void {
     this.paused = true;

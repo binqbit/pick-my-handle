@@ -877,6 +877,10 @@ code {
 }
 .pmh-pipe-card.done { border-color: rgba(104,227,106,0.4); }
 .pmh-pipe-card.working, .pmh-pipe-card.opening { border-color: var(--pmh-border-hi); }
+.pmh-pipe-card.draggable { cursor: grab; }
+.pmh-pipe-card.draggable:active { cursor: grabbing; }
+.pmh-pipe-card.draggable:hover { border-color: var(--pmh-border-hi); }
+.pmh-pipe-grip { color: var(--pmh-faint); font-size: 1rem; cursor: grab; user-select: none; }
 .pmh-pipe-top { display: flex; align-items: center; gap: 0.5rem; }
 .pmh-pipe-kind { font-size: 1.1rem; }
 .pmh-pipe-name { font-weight: 800; }

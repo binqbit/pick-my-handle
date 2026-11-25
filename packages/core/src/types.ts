@@ -302,7 +302,15 @@ export type UiToAgent =
    * as possible and waits; "resume" continues from where it stopped. These are
    * reliable buttons, independent of the free-text chat.
    */
-  | { type: "pipelineControl"; action: "stop" | "resume" };
+  | { type: "pipelineControl"; action: "stop" | "resume" }
+  /**
+   * Reorder the PENDING (not-yet-started) nodes. `order` is the desired list of
+   * nodeIds for the remaining queue; already-done / in-progress nodes keep their
+   * place. Lets the user drag cards to change which service is tackled next.
+   */
+  | { type: "pipelineReorder"; order: string[] }
+  /** Jump the given node to the FRONT of the pending queue and run it next. */
+  | { type: "pipelineStartNode"; nodeId: string };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
