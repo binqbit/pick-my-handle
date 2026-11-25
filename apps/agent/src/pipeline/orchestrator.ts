@@ -113,7 +113,18 @@ export class PipelineOrchestrator {
       {
         label: 'phone',
         value: p.phone ?? '',
-        selectors: ["input[type='tel']", "input[name*='phone' i]", "input[autocomplete='tel']"],
+        selectors: [
+          "input[type='tel']",
+          "input[autocomplete='tel']",
+          "input[autocomplete='tel-national']",
+          "input[inputmode='tel']",
+          "input[name*='phone' i]",
+          "input[id*='phone' i]",
+          "input[name*='mobile' i]",
+          "input[id*='mobile' i]",
+          "input[aria-label*='phone' i]",
+          "input[placeholder*='phone' i]",
+        ],
       },
       {
         label: 'bio',

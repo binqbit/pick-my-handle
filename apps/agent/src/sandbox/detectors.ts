@@ -48,14 +48,9 @@ export const BUILTIN_DETECTORS: HandoffDetector[] = [
       );
     },
   },
-  {
-    id: 'phone-field',
-    reason: 'phone',
-    highlightSelector: "input[type='tel']",
-    async matches(sb) {
-      return sb.hasSelector("input[type='tel']");
-    },
-  },
+  // NOTE: a phone FIELD is not a handoff on its own — the agent auto-fills it
+  // from the profile when available. Only a phone *verification code* (OTP),
+  // password, CAPTCHA, or payment requires the human (handled above/below).
   {
     id: 'password-field',
     reason: 'login',
