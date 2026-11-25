@@ -85,22 +85,69 @@ export class BrowserSandbox {
       ...(restoreFrom?.storageState ? { storageState: restoreFrom.storageState as never } : {}),
     });
 
-    // Strip the most common automation fingerprints before any page script runs.
+    // Strip the common headless/automation fingerprints BEFORE any page script
+    // runs, so anti-bot checks (GitHub/Google) don't flag us. Covers:
+    // navigator.webdriver, languages, a real chrome object, non-empty plugins/
+    // mimeTypes, permissions.query, hardwareConcurrency/deviceMemory, and the
+    // WebGL vendor/renderer (headless reports SwiftShader → an instant tell).
     await this.context.addInitScript(() => {
-      const w = globalThis as unknown as { navigator?: unknown; chrome?: unknown };
-      const nav = w.navigator as object;
-      try {
-        Object.defineProperty(nav, 'webdriver', { get: () => undefined });
-      } catch {
-        /* some engines disallow redefining */
+      const w = globalThis as unknown as Record<string, unknown>;
+      const nav = (w.navigator as object) ?? {};
+      const def = (obj: object, prop: string, get: () => unknown) => {
+        try {
+          Object.defineProperty(obj, prop, { get, configurable: true });
+        } catch {
+          /* some props can't be redefined; ignore */
+        }
+      };
+
+      def(nav, 'webdriver', () => undefined);
+      def(nav, 'languages', () => ['en-US', 'en']);
+      def(nav, 'hardwareConcurrency', () => 8);
+      def(nav, 'deviceMemory', () => 8);
+
+      // Non-empty plugins + mimeTypes (headless has none → a classic bot tell).
+      const fakePlugins = [
+        { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer' },
+        { name: 'Chromium PDF Plugin', filename: 'internal-pdf-viewer' },
+        { name: 'PDF Viewer', filename: 'internal-pdf-viewer' },
+      ];
+      def(nav, 'plugins', () => {
+        const arr = fakePlugins.slice() as unknown as { length: number };
+        arr.length = fakePlugins.length;
+        return arr;
+      });
+      def(nav, 'mimeTypes', () => {
+        const arr = [{ type: 'application/pdf' }] as unknown as { length: number };
+        arr.length = 1;
+        return arr;
+      });
+
+      // A realistic window.chrome object (headless lacks it).
+      if (!w.chrome) w.chrome = { runtime: {}, app: {}, csi: () => undefined, loadTimes: () => undefined };
+
+      // permissions.query should not throw / report 'denied' for notifications.
+      const perms = (nav as { permissions?: { query?: (d: { name: string }) => Promise<unknown> } }).permissions;
+      if (perms && perms.query) {
+        const orig = perms.query.bind(perms);
+        perms.query = (d: { name: string }) =>
+          d.name === 'notifications'
+            ? Promise.resolve({ state: 'default', onchange: null })
+            : orig(d);
       }
-      try {
-        // Plausible languages + a non-empty chrome object (headless lacks it).
-        Object.defineProperty(nav, 'languages', { get: () => ['en-US', 'en'] });
-        if (!w.chrome) w.chrome = { runtime: {} };
-      } catch {
-        /* non-fatal */
-      }
+
+      // Spoof the WebGL vendor/renderer (SwiftShader == headless giveaway).
+      const patchGL = (proto: { getParameter?: (p: number) => unknown } | undefined) => {
+        if (!proto?.getParameter) return;
+        const orig = proto.getParameter;
+        proto.getParameter = function (p: number) {
+          if (p === 37445) return 'Intel Inc.'; // UNMASKED_VENDOR_WEBGL
+          if (p === 37446) return 'Intel Iris OpenGL Engine'; // UNMASKED_RENDERER_WEBGL
+          return orig.call(this, p);
+        };
+      };
+      patchGL((w.WebGLRenderingContext as { prototype?: { getParameter?: (p: number) => unknown } })?.prototype);
+      patchGL((w.WebGL2RenderingContext as { prototype?: { getParameter?: (p: number) => unknown } })?.prototype);
     });
 
     this.page = await this.context.newPage();

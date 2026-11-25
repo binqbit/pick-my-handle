@@ -65,22 +65,15 @@ export class Screencast {
     });
     page.on('load', () => void begin());
 
-    // CDP screencast is change-driven: a fully static page (or one that finished
-    // loading AFTER the last frame, e.g. while the agent is paused) can freeze on
-    // a stale/blank frame. Keep the view live two ways:
-    //  1) a cheap mouse-move nudge to trigger a repaint, and
-    //  2) periodically RE-ARM the screencast, which forces a fresh full frame of
-    //     whatever is on screen right now (fixes the "white frame" after pause/
-    //     late load).
-    let nudgeX = 1;
-    let ticks = 0;
+    // CDP screencast is change-driven: a static page (or one that loaded AFTER
+    // the last frame, e.g. while paused) can freeze on a stale frame. Keep the
+    // view fresh by periodically RE-ARMING the screencast — this forces a new
+    // full frame of whatever is on screen. We intentionally DON'T spam synthetic
+    // mouse moves: anti-bot systems (GitHub) flag "rapid taps/clicks", so a quiet
+    // re-arm every ~2s is both enough and less detectable.
     this.keepAlive = setInterval(() => {
-      nudgeX = nudgeX === 1 ? 2 : 1;
-      this.cdp?.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nudgeX, y: 1 }).catch(() => undefined);
-      ticks += 1;
-      // Every ~1.6s force a fresh full frame regardless of page activity.
-      if (ticks % 4 === 0) void begin();
-    }, 400);
+      void begin();
+    }, 2000);
   }
 
   /** Forward one user input event into the page via CDP. */
