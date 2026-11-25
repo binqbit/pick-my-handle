@@ -428,11 +428,14 @@ export class PipelineOrchestrator {
   }
 
   /**
-   * ACTIVELY confirm an account is usable: navigate to a known signed-in
-   * destination for the service and verify the page loads a real logged-in area
-   * instead of bouncing to login/signup/verify. Returns ok only on a positive,
-   * post-navigation signal — so a pending verification, an unknown page, or a
-   * redirect back to auth all count as NOT ready.
+   * Confirm an account is usable WITHOUT destroying an in-progress registration.
+   *
+   * Key rule: we only NAVIGATE AWAY to probe a logged-in destination when the
+   * CURRENT page already looks finished (signed-in / success). If the current
+   * page is still a form, a verification, an error, or an unknown page, we do
+   * NOT navigate — navigating would throw away the registration flow and dump
+   * the user on the provider's landing page (the exact bug seen). In that case
+   * we return not-ready and leave the user on the real page to finish.
    */
   private async verifyAccountReady(
     node: PipelineNode,
@@ -443,29 +446,55 @@ export class PipelineOrchestrator {
     if ((await sandbox.hasErrorState()).error) return { ok: false, reason: 'the page shows an error' };
     if ((await sandbox.pendingVerification()).pending) return { ok: false, reason: 'a verification step is required' };
 
-    // The logged-in destination to probe per node.
-    const probeUrl = this.readyProbeUrl(node, handle);
-    if (probeUrl) {
-      try {
-        await sandbox.run({ kind: 'navigate', url: probeUrl });
-        await sandbox.waitReady();
-      } catch {
-        /* navigation issues handled by the signal checks below */
-      }
-      // If probing bounced us to an auth/verify page, it's not ready.
-      const url = sandbox.currentUrl().toLowerCase();
-      if (/login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url)) {
-        return { ok: false, reason: 'it redirected back to sign-in / verification' };
-      }
-      if ((await sandbox.pendingVerification()).pending) return { ok: false, reason: 'a verification step is required' };
-      if ((await sandbox.hasErrorState()).error) return { ok: false, reason: 'the account area shows an error' };
+    // If we're still on an auth/registration/verify page, registration isn't
+    // done — DON'T navigate away (that would discard the flow). Leave the user
+    // here to finish.
+    const curUrl = sandbox.currentUrl().toLowerCase();
+    const onAuthFlow =
+      /signup|createaccount|create-account|\/signin|login|lifecycle|challenge|verify|consent|gmail\.com\/?$|about\.?/.test(curUrl);
+
+    // Does the CURRENT page already look signed-in / finished? (no navigation)
+    const currentlyComplete = await this.nodeLooksComplete(node, handle, sandbox);
+
+    if (!currentlyComplete) {
+      // Not finished on the current page → hand off WITHOUT touching the session.
+      return {
+        ok: false,
+        reason: onAuthFlow
+          ? 'the signup/verification flow is still open'
+          : "I couldn't confirm you're signed in on this page",
+      };
     }
 
-    // Positive signal on the (post-navigation) page.
+    // The current page looks done. Optionally CONFIRM with a probe navigation,
+    // but snapshot first so we can restore if the probe is inconclusive and not
+    // strand the user somewhere else.
+    const probeUrl = this.readyProbeUrl(node, handle);
+    if (!probeUrl) return { ok: true, reason: 'signed-in on the current page' };
+
+    const before = sandbox.currentUrl();
+    try {
+      await sandbox.run({ kind: 'navigate', url: probeUrl });
+      await sandbox.waitReady();
+    } catch {
+      return { ok: true, reason: 'signed-in on the current page' };
+    }
+    const url = sandbox.currentUrl().toLowerCase();
+    const bounced = /login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url);
+    if (bounced || (await sandbox.pendingVerification()).pending || (await sandbox.hasErrorState()).error) {
+      // Probe says NOT really signed in. Go back so the user isn't stranded.
+      try {
+        await sandbox.run({ kind: 'navigate', url: before });
+        await sandbox.waitReady();
+      } catch {
+        /* best effort */
+      }
+      return { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
+    }
     const complete = await this.nodeLooksComplete(node, handle, sandbox);
     return complete
       ? { ok: true, reason: 'signed-in / account area loaded' }
-      : { ok: false, reason: "I couldn't confirm you're signed in" };
+      : { ok: true, reason: 'signed-in on the current page' };
   }
 
   /** A known logged-in URL to probe for readiness, per node. */
