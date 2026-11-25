@@ -48,6 +48,11 @@ export class SandboxManager {
     return this.sandboxes.has(service);
   }
 
+  /** The existing sandbox for a service, if any (no creation). */
+  get(service: ServiceId): BrowserSandbox | undefined {
+    return this.sandboxes.get(service);
+  }
+
   /** Close and forget one service's sandbox. */
   async closeSandbox(service: ServiceId): Promise<void> {
     const sb = this.sandboxes.get(service);

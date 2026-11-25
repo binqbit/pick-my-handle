@@ -228,6 +228,18 @@ export type UserDecision =
   | { kind: "acceptAvatar"; accepted: boolean }
   | { kind: "confirmCreate"; confirmed: boolean };
 
+/**
+ * A user input event forwarded into a backend sandbox for manual control.
+ * Coordinates are in the frame's device pixels (the UI normalizes from the
+ * rendered canvas before sending).
+ */
+export type SandboxInput =
+  | { kind: "mousemove"; x: number; y: number }
+  | { kind: "click"; x: number; y: number; button?: "left" | "right" | "middle" }
+  | { kind: "scroll"; x: number; y: number; deltaY: number }
+  | { kind: "key"; key: string }
+  | { kind: "text"; text: string };
+
 /** UI -> Agent (commands). */
 export type UiToAgent =
   | { type: "start"; taskId: TaskId; service: ServiceId; plan: LaunchPlan }
@@ -240,7 +252,13 @@ export type UiToAgent =
   /** Request handle suggestions from raw input (username / brand name / description). */
   | { type: "suggestHandles"; requestId: string; input: string }
   /** Rank services for a brand description (ordered + mandatory/future counts). */
-  | { type: "rankServices"; requestId: string; description: string };
+  | { type: "rankServices"; requestId: string; description: string }
+  /** Open a live screencast view of a backend sandbox session. */
+  | { type: "openSandboxView"; service: ServiceId }
+  /** Stop streaming a sandbox session. */
+  | { type: "closeSandboxView"; service: ServiceId }
+  /** Forward a user input event into a backend sandbox (manual control). */
+  | { type: "sandboxInput"; service: ServiceId; input: SandboxInput };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -278,7 +296,19 @@ export type AgentToUi =
       futureCount: number;
       /** True when an LLM produced the ranking; false for the deterministic fallback. */
       enriched: boolean;
-    };
+    }
+  /** A live frame from a backend sandbox screencast (base64 JPEG). */
+  | {
+      type: "screencastFrame";
+      service: ServiceId;
+      /** base64-encoded JPEG (no data: prefix). */
+      data: string;
+      /** Natural device dimensions of the frame, for input coordinate mapping. */
+      width: number;
+      height: number;
+    }
+  /** Confirms a sandbox view is now streaming (or reports it can't). */
+  | { type: "sandboxViewOpened"; service: ServiceId; ok: boolean; reason?: string };
 
 /** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
 export interface AgentControlChannel {

@@ -160,6 +160,10 @@ export class PlaywrightAgentDriver implements AgentDriver {
     await this.checkpoints.save(cp);
   }
 
+  getSandboxManager(): SandboxManager {
+    return this.manager;
+  }
+
   async dispose(): Promise<void> {
     await this.manager.dispose();
   }

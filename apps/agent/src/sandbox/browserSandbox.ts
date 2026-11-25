@@ -56,6 +56,16 @@ export class BrowserSandbox {
     }
   }
 
+  /** The live page (for the screencast/input proxy). Null until opened. */
+  getPage(): Page | null {
+    return this.page;
+  }
+
+  /** The browser context (for creating a CDP session). Null until opened. */
+  getContext(): BrowserContext | null {
+    return this.context;
+  }
+
   private requirePage(): Page {
     if (!this.page) throw new Error(`sandbox ${this.service} not opened`);
     return this.page;

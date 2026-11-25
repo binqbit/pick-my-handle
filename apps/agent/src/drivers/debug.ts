@@ -288,6 +288,10 @@ export class DebugAgentDriver implements AgentDriver {
     await this.checkpoints.save(cp);
   }
 
+  getSandboxManager(): SandboxManager {
+    return this.manager;
+  }
+
   async dispose(): Promise<void> {
     await this.trace.log('run-end', 'debug run disposed');
     await this.manager.dispose();

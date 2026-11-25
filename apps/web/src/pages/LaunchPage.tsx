@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { SERVICE_CATALOG, type AgentToUi, type HumanReason } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
 import { useLaunch } from '../state/LaunchContext.js';
+import { SandboxView } from '../components/SandboxView.js';
 
 interface QueueRow {
   taskId: string;
@@ -24,6 +25,8 @@ export function LaunchPage() {
   const launch = useLaunch();
   const navigate = useNavigate();
   const [rows, setRows] = useState<Record<string, QueueRow>>({});
+  /** Service whose live session is currently viewed (embedded screencast). */
+  const [viewing, setViewing] = useState<string | null>(null);
 
   const onEvent = useCallback((e: AgentToUi) => {
     setRows((prev) => {
@@ -166,6 +169,14 @@ export function LaunchPage() {
               {r.message}
             </span>
             {r.done && <span className="pmh-pill done">🎃 done</span>}
+            {!r.done && (
+              <button
+                className="pmh-btn ghost sm"
+                onClick={() => setViewing(viewing === r.service ? null : r.service)}
+              >
+                {viewing === r.service ? 'Hide' : '🖥️ View'}
+              </button>
+            )}
             {r.needsHuman && (
               <button className="pmh-btn" onClick={() => imDone(r.taskId)}>
                 I'm done
@@ -174,6 +185,12 @@ export function LaunchPage() {
           </div>
         ))}
       </div>
+
+      {viewing && (
+        <div style={{ marginTop: '1.25rem' }}>
+          <SandboxView service={viewing} onClose={() => setViewing(null)} />
+        </div>
+      )}
     </div>
   );
 }

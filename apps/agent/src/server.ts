@@ -10,6 +10,7 @@ import { runAvailabilityCheck, DEFAULT_RUN_OPTIONS } from './checker/aggregator.
 import { ReportStore } from './checker/reportStore.js';
 import { Suggester } from './suggest/suggester.js';
 import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker/domainChecker.js';
+import { ScreencastManager } from './sandbox/screencast.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -55,12 +56,44 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
     const send = (event: AgentToUi) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
     };
+    // Per-connection screencasts (live sandbox view + manual input).
+    const screencasts = new ScreencastManager();
 
     send({ type: 'agentReady', version: `pmh-agent/${driver.kind}` });
+
+    socket.on('close', () => void screencasts.dispose());
 
     socket.on('message', (raw) => {
       const msg = parseCommand(raw.toString());
       if (!msg) return;
+
+      // Live sandbox view: stream the backend (headless) session to the UI and
+      // proxy user input back — manual control INSIDE the app (no OS window).
+      if (msg.type === 'openSandboxView') {
+        const mgr = driver.getSandboxManager?.();
+        const sandbox = mgr?.get(msg.service);
+        if (!mgr || !sandbox) {
+          send({ type: 'sandboxViewOpened', service: msg.service, ok: false, reason: 'no active session' });
+          return;
+        }
+        void screencasts
+          .open(msg.service, sandbox, (f) =>
+            send({ type: 'screencastFrame', service: msg.service, data: f.data, width: f.width, height: f.height }),
+          )
+          .then(() => send({ type: 'sandboxViewOpened', service: msg.service, ok: true }))
+          .catch((err: unknown) =>
+            send({ type: 'sandboxViewOpened', service: msg.service, ok: false, reason: err instanceof Error ? err.message : String(err) }),
+          );
+        return;
+      }
+      if (msg.type === 'closeSandboxView') {
+        void screencasts.close(msg.service);
+        return;
+      }
+      if (msg.type === 'sandboxInput') {
+        void screencasts.input(msg.service, msg.input);
+        return;
+      }
 
       // Availability checking is handled by the server (not a browser driver).
       if (msg.type === 'checkAvailability') {
