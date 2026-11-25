@@ -14,6 +14,8 @@ export function useAgent(onEvent?: (event: AgentToUi) => void) {
   const socketRef = useRef<WebSocket | null>(null);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
+  /** Messages sent before the socket is OPEN are queued and flushed on open. */
+  const outboxRef = useRef<UiToAgent[]>([]);
 
   useEffect(() => {
     let closedByUs = false;
@@ -31,7 +33,13 @@ export function useAgent(onEvent?: (event: AgentToUi) => void) {
       }
       socketRef.current = socket;
 
-      socket.onopen = () => setStatus('online');
+      socket.onopen = () => {
+        setStatus('online');
+        // Flush anything queued while connecting.
+        const pending = outboxRef.current;
+        outboxRef.current = [];
+        for (const msg of pending) socket.send(JSON.stringify(msg));
+      };
       socket.onmessage = (ev) => {
         try {
           onEventRef.current?.(JSON.parse(ev.data as string) as AgentToUi);
@@ -56,7 +64,12 @@ export function useAgent(onEvent?: (event: AgentToUi) => void) {
 
   const send = useCallback((msg: UiToAgent) => {
     const s = socketRef.current;
-    if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(msg));
+    if (s && s.readyState === WebSocket.OPEN) {
+      s.send(JSON.stringify(msg));
+    } else {
+      // Not open yet (or reconnecting): queue and flush on open.
+      outboxRef.current.push(msg);
+    }
   }, []);
 
   return { status, send };
