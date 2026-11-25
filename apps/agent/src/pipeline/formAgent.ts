@@ -287,7 +287,7 @@ export class FormAgent {
     decisive = false,
     ctx: { goal?: 'login' | 'register'; hint?: string } = {},
   ): Promise<PlanTurn> {
-    if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts);
+    if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts, ctx.goal ?? 'register');
     try {
       const res = await fetch('https://api.openai.com/v1/chat/completions', {
         method: 'POST',
@@ -328,7 +328,7 @@ export class FormAgent {
     } catch (e) {
       // eslint-disable-next-line no-console
       console.warn('⚠️  FormAgent LLM plan failed, using heuristic:', e instanceof Error ? e.message : e);
-      return heuristicPlan(snap, facts);
+      return heuristicPlan(snap, facts, ctx.goal ?? 'register');
     }
   }
 }
@@ -340,9 +340,12 @@ const SYSTEM_PROMPT =
   'gender, bio, username, password), and a list of interactable ELEMENTS, each with: ref, ' +
   'kind (input|textarea|select|button), label, inputType, value, and (for selects) options.\n\n' +
   'GOAL: the input has a "goal" field. If goal="login", your job is to SIGN IN to ' +
-  'an EXISTING account using facts.username (login/email) and facts.password — click ' +
-  'a "Sign in"/"Log in" link if needed, fill the login + password, submit. Do NOT ' +
-  'create a new account. If goal="register", create a new account as usual.\n' +
+  'an EXISTING account using facts.username (login/email) and facts.password. Put ' +
+  'facts.username in the identifier field — it is often labelled "Email or phone", ' +
+  '"Email address", "Username", or "identifier" (NOT only "username"). Then click ' +
+  'Next/Continue, enter facts.password on the next step, and submit. Do NOT create a ' +
+  'new account and NEVER click "Create account"/"Sign up". If goal="register", create ' +
+  'a new account as usual.\n' +
   'If the input has "userInstruction", treat it as a direct order from the user and ' +
   'follow it this turn (it overrides your default plan when they conflict).\n\n' +
   'CORE MINDSET — be decisive, do not stall:\n' +
@@ -458,9 +461,34 @@ function humanVerifyMessage(reason: string | undefined, message?: string): strin
  * Offline planner: label-based matching for the common fields + a primary
  * advance button. Good enough to make progress without a key.
  */
-function heuristicPlan(snap: InteractableSnapshot, facts: Record<string, string>): PlanTurn {
+function heuristicPlan(snap: InteractableSnapshot, facts: Record<string, string>, goal: 'login' | 'register' = 'register'): PlanTurn {
   const actions: FormActionCmd[] = [];
   const match = (label: string, keys: RegExp): boolean => keys.test(label.toLowerCase());
+
+  // LOGIN flow: fill the identifier (email/phone/login) and password only, then
+  // advance. Don't treat the login field as a "username to claim".
+  if (goal === 'login') {
+    for (const it of snap.items) {
+      if (it.disabled || it.value?.trim()) continue;
+      if (it.kind === 'input') {
+        if (it.isOtp) continue;
+        if (it.isPassword) {
+          pushFill(actions, it.ref, facts.password);
+          continue;
+        }
+        // Google uses "Email or phone"; others "Email address"/"Username".
+        if (match(it.label, /email|phone|identifier|user|login|account/)) {
+          pushFill(actions, it.ref, facts.username || facts.email);
+        }
+      }
+    }
+    if (actions.length > 0) return { actions, say: 'Entering your login details.', note: 'login fill' };
+    const next = snap.items.find(
+      (it) => it.kind === 'button' && /next|continue|sign ?in|log ?in|submit/i.test(it.label) && !/create|sign ?up|forgot/i.test(it.label),
+    );
+    if (next) return { actions: [{ kind: 'click', ref: next.ref }], say: 'Continuing to the next sign-in step.', note: 'login advance' };
+    return { actions: [], done: true, note: 'login: nothing to do' };
+  }
 
   for (const it of snap.items) {
     if (it.disabled) continue;

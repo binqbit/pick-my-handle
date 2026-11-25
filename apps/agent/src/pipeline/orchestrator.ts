@@ -20,6 +20,14 @@ import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
 import { EmailCodeReader } from './emailCode.js';
 
+/** Sign-in (NOT signup) URLs per email provider, used when goal=login. */
+const EMAIL_SIGNIN_URL: Record<string, string> = {
+  gmail: 'https://accounts.google.com/signin/v2/identifier?service=mail',
+  microsoft: 'https://login.live.com/',
+  proton: 'https://account.proton.me/login',
+  custom: 'https://accounts.google.com/signin',
+};
+
 /**
  * Orchestrates the foundation-first registration pipeline:
  *   email  ->  registrar (if domains)  ->  services (priority order)
@@ -67,7 +75,16 @@ export class PipelineOrchestrator {
 
   /** nodeId -> the URL to open for that node. */
   private urlForNode(node: PipelineNode, prep: PreparationConfig, handle: Handle): string {
+    // When the node's goal is LOGIN (user gave existing creds / asked to sign
+    // in), open the provider's SIGN-IN page — not the signup page. Otherwise the
+    // agent lands on the registration form and tries to create a new account.
+    const loggingIn = this.override.get(node.id)?.goal === 'login';
+
     if (node.kind === 'email') {
+      if (loggingIn) {
+        const signIn = EMAIL_SIGNIN_URL[prep.email];
+        if (signIn) return signIn;
+      }
       return EMAIL_PROVIDERS.find((e) => e.id === prep.email)?.url || 'about:blank';
     }
     if (node.kind === 'registrar') {
@@ -129,6 +146,21 @@ export class PipelineOrchestrator {
     for (const s of services) names[s] = getService(s)?.displayName ?? s;
 
     this.nodes = buildPipeline(prep, services, names, domains.length > 0);
+
+    // If the user provided existing mailbox credentials, set the email node's
+    // goal to LOGIN UP FRONT — before any navigation — so urlForNode opens the
+    // sign-in page instead of the signup page.
+    if (prep.emailLogin) {
+      const emailNode = this.nodes.find((n) => n.kind === 'email');
+      if (emailNode) {
+        this.override.set(emailNode.id, {
+          goal: 'login',
+          login: prep.emailLogin,
+          ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
+          note: 'existing mailbox credentials from Preparation',
+        });
+      }
+    }
     // Seed all nodes as queued.
     for (const n of this.nodes) {
       this.status.set(n.id, {
