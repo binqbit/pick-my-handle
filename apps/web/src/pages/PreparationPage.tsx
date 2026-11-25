@@ -126,6 +126,16 @@ export function PreparationPage() {
               placeholder="Select your birth date"
             />
           </label>
+          <label className="pmh-field">
+            <span>Phone <em>(optional)</em></span>
+            <input
+              className="pmh-input"
+              type="tel"
+              value={profile.phone ?? ''}
+              placeholder="+1 555 123 4567"
+              onChange={(e) => set('phone', e.target.value)}
+            />
+          </label>
           <label className="pmh-field pmh-field-wide">
             <span>Short description <em>(optional)</em></span>
             <input

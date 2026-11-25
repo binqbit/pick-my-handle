@@ -1,6 +1,7 @@
 import {
   buildPipeline,
   getService,
+  resolveNameForForm,
   EMAIL_PROVIDERS,
   REGISTRARS,
   type AgentToUi,
@@ -52,6 +53,76 @@ export class PipelineOrchestrator {
   /** The key the UI uses to open a live view for this node. */
   private viewKey(node: PipelineNode): string {
     return node.kind === 'service' && node.service ? node.service : node.id;
+  }
+
+  /**
+   * Non-secret values the agent can auto-fill, with generic selectors per field.
+   * Order widest-first; the sandbox picks the first matching empty visible input.
+   */
+  private nonSecretFields(
+    node: PipelineNode,
+    prep: PreparationConfig,
+    handle: Handle,
+  ): Array<{ selectors: string[]; value: string; label: string }> {
+    const p = prep.profile;
+    const names = resolveNameForForm(p);
+    const fields: Array<{ selectors: string[]; value: string; label: string }> = [];
+
+    // Desired handle/username (service nodes).
+    if (node.kind === 'service') {
+      fields.push({
+        label: 'username',
+        value: handle,
+        selectors: [
+          "input[name*='username' i]",
+          "input[id*='username' i]",
+          "input[autocomplete='username']",
+          "input[name*='handle' i]",
+          "input[name='login']",
+        ],
+      });
+    }
+
+    fields.push(
+      {
+        label: 'display name',
+        value: names.displayName,
+        selectors: [
+          "input[name*='displayname' i]",
+          "input[name*='display_name' i]",
+          "input[name='name']",
+          "input[id*='displayname' i]",
+          "input[placeholder*='name' i]:not([name*='user' i])",
+        ],
+      },
+      {
+        label: 'first name',
+        value: names.firstName,
+        selectors: ["input[name*='first' i]", "input[autocomplete='given-name']", "input[id*='first' i]"],
+      },
+      {
+        label: 'last name',
+        value: names.lastName,
+        selectors: ["input[name*='last' i]", "input[autocomplete='family-name']", "input[id*='last' i]"],
+      },
+      {
+        label: 'email',
+        value: prep.existingEmail ?? '',
+        selectors: ["input[type='email']", "input[name*='email' i]", "input[autocomplete='email']"],
+      },
+      {
+        label: 'phone',
+        value: p.phone ?? '',
+        selectors: ["input[type='tel']", "input[name*='phone' i]", "input[autocomplete='tel']"],
+      },
+      {
+        label: 'bio',
+        value: p.shortDescription ?? '',
+        selectors: ["textarea[name*='bio' i]", "textarea[name*='description' i]", "textarea[id*='bio' i]"],
+      },
+    );
+
+    return fields.filter((f) => f.value);
   }
 
   private setStatus(node: PipelineNode, status: SessionStatusKind, detail: string): void {
@@ -115,6 +186,15 @@ export class PipelineOrchestrator {
       if (url.startsWith('http')) {
         this.setStatus(node, 'working', `opening ${url}`);
         await sandbox.run({ kind: 'navigate', url });
+      }
+
+      // Auto-fill everything non-secret we already know, BEFORE handing off, so
+      // the agent does as much as it can on its own. For a service node we also
+      // fill the desired handle/username.
+      this.setStatus(node, 'working', 'filling the details I already have…');
+      const filled = await sandbox.autofillNonSecret(this.nonSecretFields(node, prep, handle));
+      if (filled.length > 0) {
+        this.setStatus(node, 'working', `filled: ${filled.join(', ')}`);
       }
 
       // Does the page need a human right now (captcha/login/…)?

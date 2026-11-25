@@ -95,6 +95,45 @@ export class BrowserSandbox {
     }
   }
 
+  /**
+   * Best-effort fill of NON-SECRET signup fields the agent already knows, using
+   * generic selectors. Only fills empty, visible, non-password/non-OTP inputs.
+   * Returns the labels of fields it filled (for the trace / UI).
+   *
+   * NEVER fills password, one-time-code, or payment fields — those remain for
+   * the human (design Property 9).
+   */
+  async autofillNonSecret(values: Array<{ selectors: string[]; value: string; label: string }>): Promise<string[]> {
+    const page = this.requirePage();
+    const filled: string[] = [];
+    for (const field of values) {
+      if (!field.value) continue;
+      for (const sel of field.selectors) {
+        try {
+          const loc = page.locator(sel).first();
+          if ((await loc.count()) === 0) continue;
+          if (!(await loc.isVisible().catch(() => false))) continue;
+          if (!(await loc.isEditable().catch(() => false))) continue;
+          // Safety: never type into a password / OTP field.
+          const type = (await loc.getAttribute('type').catch(() => '')) ?? '';
+          const name = ((await loc.getAttribute('name').catch(() => '')) ?? '').toLowerCase();
+          const auto = ((await loc.getAttribute('autocomplete').catch(() => '')) ?? '').toLowerCase();
+          if (type === 'password' || auto.includes('one-time-code') || /otp|code|password|cvc|card/.test(name)) {
+            continue;
+          }
+          const existing = (await loc.inputValue().catch(() => '')) || '';
+          if (existing.trim()) continue; // don't overwrite what's there
+          await loc.fill(field.value);
+          filled.push(field.label);
+          break; // this field done; next
+        } catch {
+          // try the next selector
+        }
+      }
+    }
+    return filled;
+  }
+
   /** True when a selector is currently present (used by handoff detectors). */
   async hasSelector(selector: string): Promise<boolean> {
     const page = this.requirePage();

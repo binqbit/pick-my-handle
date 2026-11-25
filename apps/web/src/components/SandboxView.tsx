@@ -18,7 +18,8 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
   const dragging = useRef(false);
   const [connected, setConnected] = useState(false);
   const [zoom, setZoom] = useState(1);
-  const [fs, setFs] = useState(false);
+  /** In-page expanded mode: a large centered overlay (not OS fullscreen). */
+  const [expanded, setExpanded] = useState(false);
 
   const onEvent = useCallback(
     (e: AgentToUi) => {
@@ -95,23 +96,18 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
     else input({ kind: 'key', key: e.key, modifiers: m });
   };
 
-  const toggleFs = () => {
-    const el = wrapRef.current;
-    if (!el) return;
-    if (!document.fullscreenElement) {
-      void el.requestFullscreen?.().then(() => setFs(true)).catch(() => undefined);
-    } else {
-      void document.exitFullscreen?.().then(() => setFs(false)).catch(() => undefined);
-    }
-  };
+  // Close expanded mode on Escape (when not focused in the canvas).
   useEffect(() => {
-    const onFsChange = () => setFs(Boolean(document.fullscreenElement));
-    document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
-  }, []);
+    if (!expanded) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && document.activeElement !== canvasRef.current) setExpanded(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [expanded]);
 
-  return (
-    <div className={`pmh-sandbox-view ${fs ? 'fs' : ''}`} ref={wrapRef}>
+  const view = (
+    <div className={`pmh-sandbox-view ${expanded ? 'expanded' : ''}`} ref={wrapRef}>
       <div className="pmh-sv-bar">
         <span className="pmh-sv-dot" data-on={connected} />
         <span className="pmh-sv-title">🖥️ {service} — live session {connected ? '' : '(connecting…)'}</span>
@@ -122,7 +118,9 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
           <button className="pmh-btn ghost sm" onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))} title="Zoom in">+</button>
           <button className="pmh-btn ghost sm" onClick={() => setZoom(1)} title="Reset zoom">1:1</button>
         </div>
-        <button className="pmh-btn ghost sm" onClick={toggleFs}>{fs ? '🡼 Exit' : '⛶ Fullscreen'}</button>
+        <button className="pmh-btn ghost sm" onClick={() => setExpanded((v) => !v)}>
+          {expanded ? '🗕 Shrink' : '🗖 Expand'}
+        </button>
         <button className="pmh-btn ghost sm" onClick={onClose}>Close</button>
       </div>
       <div className="pmh-sv-scroll">
@@ -142,4 +140,17 @@ export function SandboxView({ service, onClose }: { service: ServiceId; onClose:
       </div>
     </div>
   );
+
+  // Expanded mode renders the view inside a centered overlay (~most of the page,
+  // not true OS fullscreen) with a dimmed backdrop.
+  if (expanded) {
+    return (
+      <div className="pmh-sv-overlay" onClick={() => setExpanded(false)}>
+        <div className="pmh-sv-overlay-inner" onClick={(e) => e.stopPropagation()}>
+          {view}
+        </div>
+      </div>
+    );
+  }
+  return view;
 }

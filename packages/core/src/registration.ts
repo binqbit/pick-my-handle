@@ -62,6 +62,8 @@ export interface BrandProfile {
    * so this is a hard requirement to avoid being blocked mid-registration.
    */
   birthDate: string;
+  /** Optional — phone number (E.164 preferred). Filled where a platform asks. */
+  phone?: string;
   /** Optional one-line bio/description for profiles. */
   shortDescription?: string;
 }
