@@ -58,6 +58,11 @@ export class SandboxManager {
     return this.sandboxes.has(service);
   }
 
+  /** The shared Browser (launching it if needed) — e.g. for a code-reader tab. */
+  async browserInstance(): Promise<Browser> {
+    return this.ensureBrowser();
+  }
+
   /** The existing sandbox for a service, if any (no creation). */
   get(service: ServiceId): BrowserSandbox | undefined {
     return this.sandboxes.get(service);

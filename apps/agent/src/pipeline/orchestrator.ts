@@ -18,6 +18,7 @@ import { detectHandoff } from '../sandbox/detectors.js';
 import { FormAgent } from './formAgent.js';
 import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
+import { EmailCodeReader } from './emailCode.js';
 
 /**
  * Orchestrates the foundation-first registration pipeline:
@@ -404,6 +405,17 @@ export class PipelineOrchestrator {
 
     if (outcome.status === 'needsHuman') {
       const reason = mapReason(outcome.reason, node.kind);
+      // If a verification CODE is needed, first try to read it automatically
+      // from the saved, authenticated mailbox (reuse the Gmail session). Only
+      // pause for the human if that fails.
+      if (outcome.reason === 'code') {
+        const typed = await this.tryAutoCode(node, handle, sandbox);
+        if (typed) {
+          this.sayToChat(`I found the verification code in your ${this.emailDisplayName()} inbox and entered it — continuing${node.kind === 'service' ? ` on ${node.displayName}` : ''}.`, viewKey);
+          // Re-drive the same node now that the code is in.
+          return await this.advanceNode(node, viewKey, handle, prep, sandbox, decisive);
+        }
+      }
       // The FormAgent already posted a friendly explanation via onSay.
       this.pauseForHuman(node, viewKey, reason, false);
       return true;
@@ -528,6 +540,55 @@ export class PipelineOrchestrator {
     return complete
       ? { ok: true, reason: 'signed-in / account area loaded' }
       : { ok: true, reason: 'signed-in on the current page' };
+  }
+
+  /** Human name of the email provider for this run (for chat messages). */
+  private emailDisplayName(): string {
+    return EMAIL_PROVIDERS.find((e) => e.id === this.emailId)?.displayName ?? 'email';
+  }
+
+  /**
+   * Try to read a verification code from the saved, authenticated mailbox and
+   * type it into the current page. Returns true if a code was found AND entered.
+   * Reuses the email session's cookies (storageState) — exactly the "use Gmail
+   * to fetch codes for other services" flow. SMS/phone codes are out of scope.
+   */
+  private async tryAutoCode(
+    node: PipelineNode,
+    handle: Handle,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<boolean> {
+    // Only when we actually have a saved, authenticated mailbox session.
+    const email = await this.registry.get(handle, 'foundation:email');
+    if (!email?.authenticated || !email.storageState || !this.emailId) return false;
+    // Don't try to read a code FROM the mailbox node itself.
+    if (node.id === 'foundation:email') return false;
+
+    this.setStatus(node, 'working', `checking your ${this.emailDisplayName()} inbox for the code…`);
+    try {
+      const browser = await this.manager.browserInstance();
+      const reader = new EmailCodeReader(browser);
+      const code = await reader.fetchCode(email, { providerId: this.emailId });
+      if (!code) return false;
+
+      // Type the code into the current page's OTP/code field and submit.
+      const snap = await sandbox.describeInteractables();
+      const field = snap.items.find(
+        (it) => it.kind === 'input' && (it.isOtp || /code|otp|verif/i.test(it.label)),
+      );
+      if (!field) return false;
+      const res = await sandbox.applyFormAction({ kind: 'fill', ref: field.ref, value: code });
+      if (!res.ok) return false;
+      // Try to advance (Next/Verify/Submit).
+      const submit = snap.items.find(
+        (it) => it.kind === 'button' && /verify|next|continue|submit|confirm|done/i.test(it.label),
+      );
+      if (submit) await sandbox.applyFormAction({ kind: 'click', ref: submit.ref });
+      await sandbox.waitReady();
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /** A known logged-in URL to probe for readiness, per node. */
