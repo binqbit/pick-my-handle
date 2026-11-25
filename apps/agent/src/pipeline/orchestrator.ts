@@ -351,13 +351,15 @@ export class PipelineOrchestrator {
 
     // The agent "completed" the page work — but "completed" doesn't mean the
     // account was really created. NEVER mark done while something still needs
-    // doing. Checks, in order:
+    // doing. Let the page SETTLE first (the last click may have navigated to a
+    // verification page that renders async), then check in order:
     //  1) A verification step that needs the USER (device scan / "check your
     //     phone" / 2FA / SMS code / add phone) — always a human pause.
     //  2) An explicit error/failure page — pause, never done.
     //  3) A FOUNDATION node (email/registrar) must be positively confirmed
     //     (signed in) before advancing; later nodes depend on it.
     //  4) A service node that only ran out of turns must also look complete.
+    await sandbox.waitReady();
     const verify = await sandbox.pendingVerification();
     if (verify.pending) {
       this.sayToChat(
@@ -375,31 +377,31 @@ export class PipelineOrchestrator {
       return true;
     }
 
-    // Foundation nodes ALWAYS require confirmation; service nodes require it only
-    // when they didn't genuinely finish (ran out of turns).
-    const mustConfirm = node.kind !== 'service' || outcome.completion === 'exhausted';
-    if (mustConfirm) {
-      const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
-      if (!confirmed) {
-        const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
-        this.sayToChat(
-          `I've done what I can on ${node.displayName}, but I can't confirm it's fully finished. Could you check it in the live view and finish the last step?`,
-          viewKey,
-        );
-        this.pauseForHuman(node, viewKey, reason, false);
-        return true;
-      }
+    // A node is DONE only when the account is actually USABLE — there is a
+    // positive signal that registration finished (signed in / account exists /
+    // a clear success page). This is REQUIRED for every node, regardless of how
+    // the form loop ended. Running out of steps, reaching an unknown page, or
+    // any pending/required verification is NOT done — it's handed to the user.
+    const confirmed = await this.nodeLooksComplete(node, handle, sandbox);
+    if (!confirmed) {
+      const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
+      this.sayToChat(
+        `I've done what I can on ${node.displayName}, but the account isn't usable yet — there's still a required step (likely a verification). Please finish it in the live view, then confirm.`,
+        viewKey,
+      );
+      this.pauseForHuman(node, viewKey, reason, false);
+      return true;
     }
 
-    this.setStatus(node, 'done', outcome.note ?? 'completed automatically');
+    this.setStatus(node, 'done', 'account is ready to use');
     return false;
   }
 
   /**
-   * Best-effort check that a node is genuinely complete (so we can advance):
-   * a logged-in marker, an account-exists signal, or a visible success cue.
-   * Foundation nodes (email/registrar) REQUIRE a positive signal; service nodes
-   * are allowed to pass on a weaker basis (their failure is less blocking).
+   * True ONLY when the account is genuinely USABLE: a strong signed-in signal,
+   * an account-exists probe, or a clear success/welcome page — AND there is no
+   * error and no pending/required verification. Any mandatory verification means
+   * the account is NOT finished, so this returns false.
    */
   private async nodeLooksComplete(
     node: PipelineNode,
@@ -412,13 +414,30 @@ export class PipelineOrchestrator {
     const verify = await sandbox.pendingVerification();
     if (verify.pending) return false;
 
+    // Require a STRONG signed-in signal. Loose substrings like aria-label
+    // containing "account" caused false positives (e.g. Google's "...before
+    // creating an account" page), so only explicit sign-out controls or an
+    // account-switcher/avatar count.
     let authenticated = false;
     try {
       authenticated =
         (await sandbox.hasSelector("a[href*='logout' i]")) ||
         (await sandbox.hasSelector("a[href*='signout' i]")) ||
-        (await sandbox.hasSelector("[data-testid*='profile' i]")) ||
-        (await sandbox.hasSelector("img[alt*='profile' i], [aria-label*='account' i]"));
+        (await sandbox.hasSelector("a[href*='sign-out' i]")) ||
+        (await sandbox.hasSelector("button[aria-label*='sign out' i]")) ||
+        (await sandbox.hasSelector("[aria-label*='Google Account' i]")) ||
+        (await sandbox.hasSelector("[data-testid='UserAvatar'], [data-testid*='account-switcher' i]"));
+    } catch {
+      /* ignore */
+    }
+
+    // A clear success / welcome page is also a positive "usable" signal.
+    let successPage = false;
+    try {
+      const url = sandbox.currentUrl().toLowerCase();
+      successPage =
+        /myaccount\.|\/home\b|dashboard|welcome|feed|\/u\//.test(url) &&
+        !/signup|signin|login|createaccount|lifecycle|challenge/.test(url);
     } catch {
       /* ignore */
     }
@@ -426,13 +445,14 @@ export class PipelineOrchestrator {
     if (node.kind === 'service' && node.service) {
       try {
         const rec = await reconcileAccount(handle, node.service, { sandbox });
-        return authenticated || rec.accountExists;
+        return authenticated || successPage || rec.accountExists;
       } catch {
-        return authenticated;
+        return authenticated || successPage;
       }
     }
-    // Foundation node: only "complete" when we actually have a signed-in session.
-    return authenticated;
+    // Foundation node (email/registrar): "usable" only with a real signed-in
+    // session or a success page — never on an unknown/intermediate page.
+    return authenticated || successPage;
   }
 
   private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason, announce = true): void {

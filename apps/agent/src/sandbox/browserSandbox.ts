@@ -771,8 +771,11 @@ export class BrowserSandbox {
           [/scan (the|this) (qr|code)|scan it with|use your (phone|camera)/, 'code'],
           [/check your (phone|device)|open the .* app|approve .* on your phone/, 'code'],
           [/2-?step|two-?step|two-?factor|2fa|authenticator/, 'code'],
-          [/verify (it'?s you|your identity|your phone)|confirm it'?s you/, 'code'],
+          [/verify (it'?s you|your identity|your phone|some info)/, 'code'],
+          [/confirm it'?s you|prove you'?re not a robot/, 'code'],
           [/enter the (code|verification)|verification code|we sent (a|you)/, 'code'],
+          [/verify .* before (you can )?(continue|creating)/, 'code'],
+          [/(verify|confirm) .* (device|phone number) before/, 'phone'],
           [/add a phone|confirm your phone|phone number to continue/, 'phone'],
         ];
         for (const [re, reason] of checks) {
