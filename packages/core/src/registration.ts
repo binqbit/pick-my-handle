@@ -142,6 +142,7 @@ export type SessionStatusKind =
   | "queued" // not started yet
   | "opening" // launching the isolated session
   | "working" // agent performing non-secret steps
+  | "waitingForAgent" // paused — waiting on ANOTHER agent (e.g. Gmail for a code)
   | "needsHuman" // paused — waiting for the user (captcha/login/code/…)
   | "done" // finished successfully
   | "failed"; // gave up with a reason

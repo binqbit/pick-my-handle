@@ -605,30 +605,51 @@ export class PipelineOrchestrator {
   }
 
   /**
-   * Try to read a verification code from the saved, authenticated mailbox and
-   * type it into the current page. Returns true if a code was found AND entered.
-   * Reuses the email session's cookies (storageState) — exactly the "use Gmail
-   * to fetch codes for other services" flow. SMS/phone codes are out of scope.
+   * Inter-agent email-code request. The requesting node (e.g. Instagram) does
+   * NOT read the mailbox itself — it ASKS the agent that owns the authenticated
+   * mailbox session. Flow:
+   *   1) look up the mailbox account in the session registry (who has it),
+   *   2) this node enters "waitingForAgent" (not needsHuman) and asks,
+   *   3) the mailbox agent opens ITS OWN isolated session, reads the code, and
+   *      "replies" with it,
+   *   4) the requesting node types the code and continues.
+   * Isolated throughout (separate sessions); SMS/phone codes stay with the user.
+   * Returns true if a code was obtained AND entered.
    */
   private async tryAutoCode(
     node: PipelineNode,
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<boolean> {
-    // Only when we actually have a saved, authenticated mailbox session.
-    const email = await this.registry.get(handle, 'foundation:email');
-    if (!email?.authenticated || !email.storageState || !this.emailId) return false;
-    // Don't try to read a code FROM the mailbox node itself.
-    if (node.id === 'foundation:email') return false;
+    if (node.id === 'foundation:email') return false; // the mailbox doesn't ask itself
 
-    this.setStatus(node, 'working', `checking your ${this.emailDisplayName()} inbox for the code…`);
+    // Who owns an authenticated mailbox we can ask? (registry of sessions)
+    const mailboxes = await this.registry.authenticatedSessions(handle);
+    const mailbox = mailboxes.find((s) => s.kind === 'email' && s.storageState);
+    if (!mailbox || !this.emailId) return false;
+
+    // This node now WAITS ON ANOTHER AGENT, not the user.
+    const viewKey = this.viewKey(node);
+    this.setStatus(node, 'waitingForAgent', `asked the ${mailbox.displayName} agent for the code…`);
+    this.sayToChat(
+      `${node.displayName} needs an email code — I've asked the ${mailbox.displayName} agent (which holds that mailbox session) to fetch it. Waiting for its reply…`,
+      viewKey,
+    );
+
     try {
+      // The mailbox agent runs in ITS OWN isolated session (restored from the
+      // mailbox's saved cookies) and reads the code.
       const browser = await this.manager.browserInstance();
       const reader = new EmailCodeReader(browser);
-      const code = await reader.fetchCode(email, { providerId: this.emailId });
-      if (!code) return false;
+      const code = await reader.fetchCode(mailbox, { providerId: this.emailId });
+      if (!code) {
+        this.sayToChat(`The ${mailbox.displayName} agent couldn't find a code yet.`, viewKey);
+        return false;
+      }
+      this.sayToChat(`The ${mailbox.displayName} agent replied with the code — entering it on ${node.displayName}.`, viewKey);
+      this.setStatus(node, 'working', 'got the code from the mailbox agent — entering it…');
 
-      // Type the code into the current page's OTP/code field and submit.
+      // Back on THIS node's own session: type the code and submit.
       const snap = await sandbox.describeInteractables();
       const field = snap.items.find(
         (it) => it.kind === 'input' && (it.isOtp || /code|otp|verif/i.test(it.label)),
@@ -636,7 +657,6 @@ export class PipelineOrchestrator {
       if (!field) return false;
       const res = await sandbox.applyFormAction({ kind: 'fill', ref: field.ref, value: code });
       if (!res.ok) return false;
-      // Try to advance (Next/Verify/Submit).
       const submit = snap.items.find(
         (it) => it.kind === 'button' && /verify|next|continue|submit|confirm|done/i.test(it.label),
       );
@@ -843,10 +863,16 @@ export class PipelineOrchestrator {
    * `order` is the desired nodeId sequence for the remaining queue. Nodes before
    * the cursor (already handled) and any currently-waiting node stay put.
    */
-  reorderPending(order: string[]): void {
-    const doneOrActive = this.nodes.slice(0, this.cursor);
-    const pending = this.nodes.slice(this.cursor);
-    const byId = new Map(pending.map((n) => [n.id, n]));
+  async reorderPending(order: string[], handle?: Handle, prep?: PreparationConfig): Promise<void> {
+    // "done" nodes are fixed at the front; everything else is movable — INCLUDING
+    // the node currently at the cursor (the active/awaiting one). Moving it down
+    // pauses it (its session is kept) and lets the new top run next.
+    const doneCount = this.nodes.filter((n) => this.status.get(n.id)?.status === 'done').length;
+    const fixed = this.nodes.slice(0, doneCount);
+    const movable = this.nodes.slice(doneCount);
+    const byId = new Map(movable.map((n) => [n.id, n]));
+
+    const prevTopId = movable[0]?.id;
     const reordered: PipelineNode[] = [];
     for (const id of order) {
       const n = byId.get(id);
@@ -855,11 +881,23 @@ export class PipelineOrchestrator {
         byId.delete(id);
       }
     }
-    // Append any pending nodes not mentioned in `order` (safety).
-    for (const n of pending) if (byId.has(n.id)) reordered.push(n);
-    this.nodes = [...doneOrActive, ...reordered];
+    for (const n of movable) if (byId.has(n.id)) reordered.push(n); // safety append
+
+    this.nodes = [...fixed, ...reordered];
+    this.cursor = fixed.length;
     this.snapshot();
-    this.sayToChat('↕ Reordered the remaining queue as you arranged it.');
+    this.sayToChat('↕ Reordered the queue as you arranged it.');
+
+    // If the node that WAS active got moved out of the top slot, requeue it and
+    // start the new top node (when idle). The moved node keeps its saved session.
+    const newTopId = reordered[0]?.id;
+    if (prevTopId && newTopId && prevTopId !== newTopId && (this.waiting || !this.running) && handle && prep) {
+      const movedAway = this.nodes.find((n) => n.id === prevTopId);
+      if (movedAway) this.setStatus(movedAway, 'queued', 'moved down — will resume later from where it stopped');
+      this.waiting = null;
+      this.paused = false;
+      await this.runFrom(handle, prep);
+    }
   }
 
   /**

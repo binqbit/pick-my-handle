@@ -876,7 +876,8 @@ code {
   animation: needPulse 2s ease-in-out infinite;
 }
 .pmh-pipe-card.done { border-color: rgba(104,227,106,0.4); }
-.pmh-pipe-card.working, .pmh-pipe-card.opening { border-color: var(--pmh-border-hi); }
+.pmh-pipe-card.working, .pmh-pipe-card.opening, .pmh-pipe-card.waitingForAgent { border-color: var(--pmh-border-hi); }
+.pmh-pipe-card.waitingForAgent { box-shadow: 0 0 0 1px var(--pmh-ecto) inset, 0 0 18px rgba(88,224,200,0.14); }
 .pmh-pipe-card.draggable { cursor: grab; }
 .pmh-pipe-card.draggable:active { cursor: grabbing; }
 .pmh-pipe-card.draggable:hover { border-color: var(--pmh-border-hi); }
@@ -892,6 +893,7 @@ code {
 .pmh-pipe-badge.needsHuman { color: var(--pmh-pumpkin); border-color: var(--pmh-pumpkin); }
 .pmh-pipe-badge.done { color: var(--state-available); border-color: rgba(104,227,106,0.4); }
 .pmh-pipe-badge.working, .pmh-pipe-badge.opening { color: var(--state-invalid); }
+.pmh-pipe-badge.waitingForAgent { color: var(--pmh-ecto); border-color: rgba(88,224,200,0.4); }
 .pmh-pipe-detail { color: var(--pmh-muted); font-size: 0.84rem; margin: 0.5rem 0 0.7rem; line-height: 1.45; }
 .pmh-pipe-tags { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0 0 0.6rem; }
 .pmh-pipe-tag {

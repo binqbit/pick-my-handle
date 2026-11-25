@@ -9,11 +9,17 @@ const STATUS_EMOJI: Record<PipelineNodeView['status'], string> = {
   queued: '⏳',
   opening: '🌀',
   working: '⚙️',
+  waitingForAgent: '🤝',
   needsHuman: '🙋',
   done: '🎃',
   failed: '💀',
 };
 const KIND_EMOJI = { email: '📬', registrar: '🌐', service: '🧩' } as const;
+
+/** A node can be dragged/reordered unless it's already finished or failed. */
+function isMovable(status: PipelineNodeView['status']): boolean {
+  return status !== 'done' && status !== 'failed';
+}
 
 /**
  * Register — runs the foundation-first pipeline (email → registrar → services).
@@ -126,8 +132,9 @@ export function LaunchPage() {
       if (fromIdx === -1 || toIdx === -1) return prev;
       const [moved] = next.splice(fromIdx, 1);
       next.splice(toIdx, 0, moved!);
-      // Send the new order of the QUEUED nodes only.
-      const order = next.filter((n) => n.status === 'queued').map((n) => n.nodeId);
+      // Send the new order of ALL still-movable nodes (not done/failed) — this
+      // includes an in-progress node, which the agent will pause and requeue.
+      const order = next.filter((n) => isMovable(n.status)).map((n) => n.nodeId);
       send({ type: 'pipelineReorder', order });
       return next;
     });
@@ -162,18 +169,19 @@ export function LaunchPage() {
           {nodes.map((n) => (
             <div
               key={n.nodeId}
-              className={`pmh-pipe-card ${n.status} ${viewing === n.viewKey ? 'viewing' : ''} ${n.status === 'queued' ? 'draggable' : ''}`}
-              draggable={n.status === 'queued'}
-              onDragStart={() => { if (n.status === 'queued') dragId.current = n.nodeId; }}
-              onDragOver={(e) => { if (n.status === 'queued') e.preventDefault(); }}
+              className={`pmh-pipe-card ${n.status} ${viewing === n.viewKey ? 'viewing' : ''} ${isMovable(n.status) ? 'draggable' : ''}`}
+              draggable={isMovable(n.status)}
+              onDragStart={() => { if (isMovable(n.status)) dragId.current = n.nodeId; }}
+              onDragOver={(e) => { if (isMovable(n.status)) e.preventDefault(); }}
               onDrop={() => onDrop(n.nodeId)}
             >
               <div className="pmh-pipe-top">
-                {n.status === 'queued' && <span className="pmh-pipe-grip" title="Drag to reorder">⠿</span>}
+                {isMovable(n.status) && <span className="pmh-pipe-grip" title="Drag to reorder">⠿</span>}
                 <span className="pmh-pipe-kind">{KIND_EMOJI[n.kind]}</span>
                 <span className="pmh-pipe-name">{n.displayName}</span>
                 <span className={`pmh-pipe-badge ${n.status}`}>
-                  {STATUS_EMOJI[n.status]} {n.status === 'needsHuman' ? 'needs you' : n.status}
+                  {STATUS_EMOJI[n.status]}{' '}
+                  {n.status === 'needsHuman' ? 'needs you' : n.status === 'waitingForAgent' ? 'waiting on agent' : n.status}
                 </span>
               </div>
               <div className="pmh-pipe-detail">{n.detail}</div>

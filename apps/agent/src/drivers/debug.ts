@@ -125,7 +125,9 @@ export class DebugAgentDriver implements AgentDriver {
         }
         break;
       case 'pipelineReorder':
-        if (this.pipeline) this.pipeline.reorderPending(msg.order);
+        if (this.pipeline && this.pipelineCtx) {
+          await this.pipeline.reorderPending(msg.order, this.pipelineCtx.handle, this.pipelineCtx.prep);
+        }
         break;
       case 'pipelineStartNode':
         if (this.pipeline && this.pipelineCtx) {
