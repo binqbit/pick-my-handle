@@ -73,81 +73,36 @@ export class BrowserSandbox {
   /** Open a fresh isolated context, or restore one from a saved snapshot. */
   async open(restoreFrom?: SandboxSnapshot): Promise<void> {
     if (this.context) return;
-    // Realistic, consistent browser fingerprint so signup sites (Google) don't
-    // flag the session as automated. A real Chrome UA + locale/timezone/viewport.
+    // IMPORTANT: do NOT override userAgent / platform / WebGL. Running HEADED
+    // (see SandboxManager) the browser already reports a CONSISTENT real
+    // fingerprint — a genuine "Chrome/N" UA and a real GPU. Anti-bot systems
+    // block CONTRADICTIONS (a Windows UA on a Linux engine, SwiftShader under a
+    // real UA), so faking values makes things worse. We only set a locale and a
+    // viewport, and apply minimal safe patches below.
     this.context = await this.browser.newContext({
-      userAgent:
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       locale: 'en-US',
-      timezoneId: 'America/New_York',
       viewport: { width: 1280, height: 800 },
-      deviceScaleFactor: 1,
       ...(restoreFrom?.storageState ? { storageState: restoreFrom.storageState as never } : {}),
     });
 
-    // Strip the common headless/automation fingerprints BEFORE any page script
-    // runs, so anti-bot checks (GitHub/Google) don't flag us. Covers:
-    // navigator.webdriver, languages, a real chrome object, non-empty plugins/
-    // mimeTypes, permissions.query, hardwareConcurrency/deviceMemory, and the
-    // WebGL vendor/renderer (headless reports SwiftShader → an instant tell).
+    // Minimal, SAFE patches that are true on a normal browser and only differ
+    // under automation: hide navigator.webdriver, ensure a window.chrome object,
+    // and make permissions.query behave normally. No contradictory spoofing.
     await this.context.addInitScript(() => {
       const w = globalThis as unknown as Record<string, unknown>;
       const nav = (w.navigator as object) ?? {};
-      const def = (obj: object, prop: string, get: () => unknown) => {
-        try {
-          Object.defineProperty(obj, prop, { get, configurable: true });
-        } catch {
-          /* some props can't be redefined; ignore */
-        }
-      };
-
-      def(nav, 'webdriver', () => undefined);
-      def(nav, 'languages', () => ['en-US', 'en']);
-      def(nav, 'hardwareConcurrency', () => 8);
-      def(nav, 'deviceMemory', () => 8);
-
-      // Non-empty plugins + mimeTypes (headless has none → a classic bot tell).
-      const fakePlugins = [
-        { name: 'Chrome PDF Plugin', filename: 'internal-pdf-viewer' },
-        { name: 'Chromium PDF Plugin', filename: 'internal-pdf-viewer' },
-        { name: 'PDF Viewer', filename: 'internal-pdf-viewer' },
-      ];
-      def(nav, 'plugins', () => {
-        const arr = fakePlugins.slice() as unknown as { length: number };
-        arr.length = fakePlugins.length;
-        return arr;
-      });
-      def(nav, 'mimeTypes', () => {
-        const arr = [{ type: 'application/pdf' }] as unknown as { length: number };
-        arr.length = 1;
-        return arr;
-      });
-
-      // A realistic window.chrome object (headless lacks it).
-      if (!w.chrome) w.chrome = { runtime: {}, app: {}, csi: () => undefined, loadTimes: () => undefined };
-
-      // permissions.query should not throw / report 'denied' for notifications.
+      try {
+        Object.defineProperty(nav, 'webdriver', { get: () => undefined, configurable: true });
+      } catch {
+        /* ignore */
+      }
+      if (!w.chrome) w.chrome = { runtime: {} };
       const perms = (nav as { permissions?: { query?: (d: { name: string }) => Promise<unknown> } }).permissions;
-      if (perms && perms.query) {
+      if (perms?.query) {
         const orig = perms.query.bind(perms);
         perms.query = (d: { name: string }) =>
-          d.name === 'notifications'
-            ? Promise.resolve({ state: 'default', onchange: null })
-            : orig(d);
+          d.name === 'notifications' ? Promise.resolve({ state: 'default', onchange: null }) : orig(d);
       }
-
-      // Spoof the WebGL vendor/renderer (SwiftShader == headless giveaway).
-      const patchGL = (proto: { getParameter?: (p: number) => unknown } | undefined) => {
-        if (!proto?.getParameter) return;
-        const orig = proto.getParameter;
-        proto.getParameter = function (p: number) {
-          if (p === 37445) return 'Intel Inc.'; // UNMASKED_VENDOR_WEBGL
-          if (p === 37446) return 'Intel Iris OpenGL Engine'; // UNMASKED_RENDERER_WEBGL
-          return orig.call(this, p);
-        };
-      };
-      patchGL((w.WebGLRenderingContext as { prototype?: { getParameter?: (p: number) => unknown } })?.prototype);
-      patchGL((w.WebGL2RenderingContext as { prototype?: { getParameter?: (p: number) => unknown } })?.prototype);
     });
 
     this.page = await this.context.newPage();
@@ -706,11 +661,7 @@ export class BrowserSandbox {
           }
         }
         case 'click':
-          // A short "look before you click" pause + hover, like a person.
-          await this.humanPause(200, 500);
-          await loc.hover({ timeout: 2000 }).catch(() => undefined);
-          await this.humanPause(80, 220);
-          await loc.click({ timeout: 3000 });
+          await this.humanClick(loc);
           await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
           return { ok: true };
         default:
@@ -719,6 +670,38 @@ export class BrowserSandbox {
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  /**
+   * Click like a person: scroll into view, move the real mouse pointer to the
+   * target along a few intermediate steps (not an instant teleport), small
+   * pauses before/after, then press. Falls back to a plain click if the
+   * geometry isn't available.
+   */
+  private async humanClick(loc: import('playwright').Locator): Promise<void> {
+    const page = this.requirePage();
+    try {
+      await loc.scrollIntoViewIfNeeded().catch(() => undefined);
+      const box = await loc.boundingBox();
+      if (box) {
+        // Aim at a random point inside the element (not dead center).
+        const tx = box.x + box.width * (0.35 + Math.random() * 0.3);
+        const ty = box.y + box.height * (0.35 + Math.random() * 0.3);
+        // Move in a few steps from a nearby offset to look like a real pointer.
+        const steps = 4 + Math.floor(Math.random() * 4);
+        await page.mouse.move(tx - 40 + Math.random() * 20, ty - 25 + Math.random() * 20);
+        await page.mouse.move(tx, ty, { steps });
+        await this.humanPause(70, 180);
+        await page.mouse.down();
+        await this.humanPause(40, 110);
+        await page.mouse.up();
+        await this.humanPause(80, 200);
+        return;
+      }
+    } catch {
+      /* fall through to a plain click */
+    }
+    await loc.click({ timeout: 3000 }).catch(() => undefined);
   }
 
   /** Random pause in [min, max] ms — makes the pacing look human. */
