@@ -403,7 +403,7 @@ export class BrowserSandbox {
 
       const all = Array.from(
         doc.querySelectorAll(
-          "input, textarea, select, button, input[type='submit'], [role='button'], [role='combobox'], [role='listbox']",
+          "input, textarea, select, button, input[type='submit'], [role='button'], [role='combobox'], [role='listbox'], [aria-haspopup]",
         ),
       );
       for (const node of all) {
@@ -413,7 +413,8 @@ export class BrowserSandbox {
           tagName: string;
           getBoundingClientRect: () => { width: number; height: number };
           value?: string;
-          options?: ArrayLike<{ text: string }>;
+          options?: ArrayLike<{ text: string; value: string; disabled: boolean; hidden: boolean }>;
+          selectedIndex?: number;
           innerText?: string;
           disabled?: boolean;
           labels?: ArrayLike<{ innerText?: string }>;
@@ -434,7 +435,15 @@ export class BrowserSandbox {
         // chosen value after selection (e.g. "Month\nJuly").
         const ariaLabel = el.getAttribute('aria-label') || '';
         const placeholder = el.getAttribute('placeholder') || '';
-        let label = ariaLabel || placeholder || el.getAttribute('name') || '' || el.getAttribute('id') || '';
+        // Instagram's native <select>s carry only title="Month:" / aria-labelledby.
+        const titleAttr = (el.getAttribute('title') || '').replace(/[:\s]+$/, '');
+        let labelledBy = '';
+        const lbId = (el.getAttribute('aria-labelledby') || '').split(' ')[0];
+        if (lbId) {
+          const lbEl = (doc as unknown as { getElementById?: (i: string) => { innerText?: string } | null }).getElementById?.(lbId);
+          labelledBy = (lbEl?.innerText || '').trim();
+        }
+        let label = ariaLabel || placeholder || titleAttr || labelledBy || el.getAttribute('name') || '' || el.getAttribute('id') || '';
         if (!label && el.labels && el.labels.length) label = el.labels[0]?.innerText || '';
         const innerTextTrim = (el.innerText || '').trim();
         if (!label) label = innerTextTrim.split('\n')[0]?.slice(0, 40) || '';
@@ -479,7 +488,17 @@ export class BrowserSandbox {
         // DIFFERS from the field label — expose it so the planner can tell the
         // field is already set and move on instead of re-selecting.
         let value: string | null = null;
-        if (isField) {
+        if (tagName === 'select' && el.options) {
+          // A native select sitting on its placeholder ("Month", "Select…", an
+          // empty/disabled first option) is UNSET, even though it has a selection.
+          const idx = typeof el.selectedIndex === 'number' ? el.selectedIndex : -1;
+          const sel = idx >= 0 ? el.options[idx] : undefined;
+          const txt = (sel?.text || '').trim();
+          const isPlaceholder =
+            !sel || !(sel.value || '').trim() || sel.disabled || sel.hidden ||
+            txt.toLowerCase() === label.toLowerCase() || /^(select|choose|--)/i.test(txt);
+          value = isPlaceholder ? '' : el.value || txt;
+        } else if (isField) {
           value = el.value || '';
         } else if (isAriaDropdown) {
           // The chosen value is the innerText with the label line(s) removed.

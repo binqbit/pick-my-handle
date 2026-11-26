@@ -75,16 +75,21 @@ export class FormAgent {
     f.displayName = brand || first;
     f.firstName = first || brand;
     if (profile.lastName) f.lastName = profile.lastName;
-    if (profile.birthDate) {
-      const [y, m, d] = profile.birthDate.split('-');
+    // Never stall on a birthday: when the profile has none, derive a stable adult
+    // date from the per-node password (persisted with the node), so retries and
+    // restarts always type the same value.
+    const birthDate = /^\d{4}-\d{2}-\d{2}$/.test(profile.birthDate ?? '')
+      ? profile.birthDate
+      : defaultBirthDate(extra.password);
+    if (birthDate) {
+      const [y, m, d] = birthDate.split('-');
       f.birthYear = y ?? '';
       f.birthMonth = m ?? '';
       f.birthDay = d ?? '';
-      f.birthDateIso = profile.birthDate;
+      f.birthDateIso = birthDate;
       // Also provide the month NAME — many dropdowns show "July", not "07".
-      const names = ['January','February','March','April','May','June','July','August','September','October','November','December'];
       const mi = Number(m) - 1;
-      if (mi >= 0 && mi < 12) f.birthMonthName = names[mi]!;
+      if (mi >= 0 && mi < 12) f.birthMonthName = MONTH_NAMES[mi]!;
     }
     if (profile.phone) f.phone = profile.phone;
     // Gender: user's choice, else neutral default.
@@ -112,18 +117,13 @@ export class FormAgent {
     for (const it of snap.items) {
       if (it.kind === 'button' || it.disabled) continue;
       if ((it.value ?? '').trim()) continue; // already set
-      const label = it.label.toLowerCase();
-      // Only act on clearly date-of-birth-related fields.
-      const isMonth = /month|\bmm\b/.test(label);
-      const isDay = /\bday\b|\bdd\b/.test(label);
-      const isYear = /year|\byyyy\b/.test(label);
-      if (!isMonth && !isDay && !isYear) continue;
-
-      let value = '';
-      if (isMonth) value = it.kind === 'select' ? facts.birthMonthName || facts.birthMonth : facts.birthMonth;
-      else if (isDay) value = facts.birthDay;
-      else if (isYear) value = facts.birthYear;
+      const value = dobValueFor(it, facts);
       if (!value) continue;
+      // Bounded retries per field: if a widget ignores us, leave it to the
+      // planner/hand-off instead of looping on it forever.
+      const tries = this.dobTries.get(it.ref) ?? 0;
+      if (tries >= 2) continue;
+      this.dobTries.set(it.ref, tries + 1);
 
       const action = it.kind === 'select' ? ('select' as const) : ('fill' as const);
       const res = await sandbox.applyFormAction({ kind: action, ref: it.ref, value });
@@ -131,6 +131,7 @@ export class FormAgent {
     }
     return changed;
   }
+  private dobTries = new Map<string, number>();
 
   /**
    * Run the smart fill/advance loop on the current page until the step is done,
@@ -401,8 +402,10 @@ const SYSTEM_PROMPT =
   '- A field whose "value" is already non-empty is DONE — never fill or select it again. ' +
   'Once every field you can fill has a value, CLICK the advance button.\n' +
   '- Fill empty fields you have a fact for, mapping intelligently by label.\n' +
-  '- Do NOT fill or select date-of-birth fields (Month/Day/Year/birthday) — handled ' +
-  'separately. Skip them.\n' +
+  '- Date-of-birth fields (Month/Day/Year/birthday/age) are normally filled for you ' +
+  'from facts.birthYear/birthMonthName/birthDay. If one is STILL empty, fill/select it ' +
+  'yourself from those facts (never invent a different date, never stop for it). ' +
+  'Day options may be "7" not "07". Never click advance while a birthday dropdown is empty.\n' +
   '- For a <select> or custom dropdown (role=combobox/listbox), use kind:"select" with ' +
   'value = the exact visible OPTION text (closest match).\n' +
   '- Gender: pick the option matching the gender fact, else a neutral one ("Rather not ' +
@@ -424,6 +427,41 @@ const SYSTEM_PROMPT =
   'Reply ONLY with JSON: {"actions":[{"kind":"fill|select|click|scroll","ref":"pmhN",' +
   '"value":"...","dy":600}],"needsHuman":{"reason":"captcha|code|payment|login","note":"..."},' +
   '"done":false,"say":"what I am doing now","note":"short status"}. Omit needsHuman unless truly blocked.';
+
+const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+
+/**
+ * Deterministic adult birth date (1995-01-01 .. 2000-12-28) derived from a seed
+ * (the per-node password, which is persisted), so the same node always gets the
+ * same date across retries and restarts. Day is capped at 28 to stay valid in
+ * every month.
+ */
+export function defaultBirthDate(seed: string): string {
+  let h = 2166136261;
+  for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
+  const year = 1995 + (h % 6);
+  const month = 1 + ((h >>> 8) % 12);
+  const day = 1 + ((h >>> 16) % 28);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/**
+ * The value to enter for a date-of-birth field (month/day/year) given its label,
+ * or '' when the field is not a DOB part. Selects get the month NAME.
+ */
+export function dobValueFor(
+  it: { kind: string; label: string },
+  facts: Record<string, string>,
+): string {
+  const label = it.label.toLowerCase();
+  const isMonth = /month|\bmm\b/.test(label);
+  const isDay = /\bday\b|\bdd\b/.test(label);
+  const isYear = /year|\byyyy\b/.test(label);
+  if (isMonth) return it.kind === 'select' ? facts.birthMonthName || facts.birthMonth || '' : facts.birthMonth || '';
+  if (isDay) return it.kind === 'select' ? String(Number(facts.birthDay)) : facts.birthDay || '';
+  if (isYear) return facts.birthYear || '';
+  return '';
+}
 
 /**
  * A compact signature of the page's interactable state: the URL plus each
