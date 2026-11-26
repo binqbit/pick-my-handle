@@ -164,6 +164,9 @@ export class FormAgent {
     const decisive = extra.decisive === true;
     const where = extra.serviceName ? ` on ${extra.serviceName}` : '';
     const goal: 'login' | 'register' = extra.goal ?? 'register';
+    // Count consecutive turns that clicked but changed NOTHING on the page — so
+    // we don't spam the same Submit click forever (a dead giveaway to anti-bot).
+    let noProgress = 0;
 
     // Opening line so the chat reads like a conversation, not a log.
     if (goal === 'login') {
@@ -182,6 +185,7 @@ export class FormAgent {
       }
       await sandbox.waitReady();
       const snap = await sandbox.describeInteractables();
+      const sig = pageSignature(snap);
 
       // Hard safety: a CAPTCHA/OTP/payment present always means the human acts.
       const blocker = detectBlocker(snap);
@@ -211,9 +215,30 @@ export class FormAgent {
         continue;
       }
 
+      // Empty, visible, fillable NON-secret inputs still on the page. If these
+      // remain, we must NOT keep hammering a Submit button — fill them first, or
+      // hand off if we can't.
+      const emptyFillable = snap.items.filter(
+        (it) => (it.kind === 'input' || it.kind === 'textarea' || it.kind === 'select') &&
+          !it.disabled && !it.isOtp && !it.isPassword && !(it.value && it.value.trim()),
+      );
+
       const plan = await this.plan(snap, facts, decisive, { goal, hint: turn === 0 ? extra.hint : undefined });
       // Relay the planner's own human sentence about this step.
       if (plan.say) this.say(plan.say);
+
+      // ANTI-LOOP: we've clicked a couple of times with NO change to the page
+      // (counter maintained at the end of each turn) and there are still empty
+      // fields we can't fill → we're stuck re-submitting an invalid form. Stop
+      // clicking and hand off, instead of spamming Submit (a bot giveaway).
+      if (noProgress >= 2 && emptyFillable.length > 0) {
+        const labels = emptyFillable.map((f) => f.label || f.inputType || 'a field').slice(0, 4).join(', ');
+        this.report(`stuck: form not advancing, still empty: ${labels}`);
+        this.say(
+          `I'm stuck on ${extra.serviceName ?? 'this step'}: the form won't submit because some required fields are still empty (${labels}) and I don't have values for them. Could you fill them in the live view, then press “✓ I did it”? (Or “🤖 You decide” to let me pick.)`,
+        );
+        return { status: 'needsHuman', reason: 'login' as const, note: 'form not advancing; missing required fields' };
+      }
 
       if (plan.needsHuman && decisive) {
         // The user explicitly handed the choice to us — don't pause, just try to
@@ -243,13 +268,20 @@ export class FormAgent {
       }
 
       // Apply actions in order, verifying each. A small gap between actions
-      // keeps the pacing human rather than firing them back-to-back.
+      // keeps the pacing human rather than firing them back-to-back. If the plan
+      // mixes fills and a click, DO the fills but DEFER the click to next turn,
+      // so we never submit a form we just (partially) filled without re-checking.
       let clickedAdvance = false;
+      let filledSomething = false;
+      const willFill = plan.actions.some((a) => a.kind === 'fill' || a.kind === 'select');
       for (const action of plan.actions) {
         if (this.opts.shouldStop?.()) {
           this.say('Stopped. Press Continue when you want me to carry on.');
           return { status: 'stopped', note: 'stopped by user' };
         }
+        // Skip a Submit/advance click this turn if we also filled fields — let
+        // the next turn re-read the page and validate before advancing.
+        if (action.kind === 'click' && willFill) continue;
         await new Promise((r) => setTimeout(r, 250 + Math.floor(Math.random() * 500)));
         const res = await sandbox.applyFormAction(action);
         const what = action.value ? `"${truncate(action.value)}" ` : '';
@@ -259,14 +291,22 @@ export class FormAgent {
             : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
         );
         if (action.kind === 'click' && res.ok) clickedAdvance = true;
+        if ((action.kind === 'fill' || action.kind === 'select') && res.ok) filledSomething = true;
       }
 
-      // After a click that likely advanced, let the next page settle; the loop
-      // re-snapshots and continues. If the planner says it's done, stop.
-      if (plan.done && !clickedAdvance) {
+      // Let the resulting page settle, then recompute the signature. A click is
+      // only PROGRESS if it actually changed the page (navigation or a field
+      // changed). A "successful" click that leaves the page identical is a no-op
+      // — exactly the stuck-Submit case — so it must NOT reset the counter.
+      await sandbox.waitReady(6_000);
+      const afterSig = pageSignature(await sandbox.describeInteractables());
+      const changed = afterSig !== sig;
+      if (filledSomething || changed) noProgress = 0;
+      else if (clickedAdvance) noProgress += 1; // clicked but nothing moved
+
+      if (plan.done && !clickedAdvance && !filledSomething) {
         return { status: 'completed', completion: 'formDone', note: plan.note };
       }
-      await sandbox.waitReady(6_000);
     }
 
     // Budget exhausted without a hard blocker. The caller decides what to do:
@@ -384,6 +424,20 @@ const SYSTEM_PROMPT =
   'Reply ONLY with JSON: {"actions":[{"kind":"fill|select|click|scroll","ref":"pmhN",' +
   '"value":"...","dy":600}],"needsHuman":{"reason":"captcha|code|payment|login","note":"..."},' +
   '"done":false,"say":"what I am doing now","note":"short status"}. Omit needsHuman unless truly blocked.';
+
+/**
+ * A compact signature of the page's interactable state: the URL plus each
+ * field's label + whether it's filled. Two turns with the SAME signature means
+ * nothing changed (no navigation, no field got filled) — used to detect a
+ * stuck "keep clicking Submit" loop.
+ */
+function pageSignature(snap: InteractableSnapshot): string {
+  const fields = snap.items
+    .filter((it) => it.kind === 'input' || it.kind === 'textarea' || it.kind === 'select')
+    .map((it) => `${it.label}:${it.value && it.value.trim() ? '1' : '0'}`)
+    .join('|');
+  return `${snap.url}#${fields}`;
+}
 
 /** A hard safety net independent of the LLM: detect blockers from the snapshot. */
 function detectBlocker(snap: InteractableSnapshot): 'captcha' | 'code' | 'payment' | null {
