@@ -57,7 +57,7 @@ export class Screencast {
         .catch(() => undefined);
     await begin();
 
-    // When the FormAgent navigates the page (clicks Next → new document), CDP
+    // When the decision pipeline navigates the page (clicks Next → new document), CDP
     // can pause the screencast; re-arm it so the live view keeps streaming
     // instead of freezing on the old frame.
     this.cdp.on('Page.frameNavigated', () => {

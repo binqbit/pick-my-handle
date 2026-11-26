@@ -3,7 +3,6 @@ import {
   getService,
   type AgentToUi,
   type AutomationCheckpoint,
-  type HumanReason,
   type ServiceId,
   type TaskId,
   type UiToAgent,
@@ -11,7 +10,6 @@ import {
 import type { AgentDriver } from './types.js';
 import { SandboxManager } from '../sandbox/manager.js';
 import { CheckpointStore } from '../sandbox/checkpointStore.js';
-import { detectHandoff } from '../sandbox/detectors.js';
 
 interface TaskContext {
   taskId: TaskId;
@@ -92,22 +90,8 @@ export class PlaywrightAgentDriver implements AgentDriver {
     await this.checkpoint(ctx, sandbox);
     send({ type: 'checkpointed', taskId, cursor: 1 });
 
-    // Reactive detection: does this page already need a human?
-    const handoff = await detectHandoff(sandbox);
-    if (handoff) {
-      await sandbox.handToUser({
-        reason: handoff.reason,
-        instructions: humanInstructions(handoff.reason),
-        ...(handoff.highlightSelector ? { highlightSelector: handoff.highlightSelector } : {}),
-      });
-      await this.checkpoint(ctx, sandbox, handoff.reason);
-      send({ type: 'status', service, kind: 'registration', value: 'needsHuman', source: { kind: 'platform', via: 'browser' } });
-      send({ type: 'needsHuman', taskId, reason: handoff.reason, instructions: humanInstructions(handoff.reason) });
-      return;
-    }
-
-    // No handoff needed in this infra demo: the prep step is complete. A real
-    // registration flow would continue with more scripted non-secret steps.
+    // The prep step is complete. A real registration flow would continue with
+    // more scripted non-secret steps (handoffs come from the decision pipeline).
     send({ type: 'currentAction', taskId, service, description: 'Session ready. Registration steps will run here.' });
     send({ type: 'checkpointed', taskId, cursor: 2 });
   }
@@ -139,7 +123,6 @@ export class PlaywrightAgentDriver implements AgentDriver {
   private async checkpoint(
     ctx: TaskContext,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
-    pendingHumanReason?: HumanReason,
   ): Promise<void> {
     const snapshot = await sandbox.snapshot();
     const cp: AutomationCheckpoint = {
@@ -154,9 +137,6 @@ export class PlaywrightAgentDriver implements AgentDriver {
         taskCursor: 1,
       },
     };
-    if (pendingHumanReason) {
-      cp.pendingHuman = { reason: pendingHumanReason, instructions: humanInstructions(pendingHumanReason) };
-    }
     await this.checkpoints.save(cp);
   }
 
@@ -166,22 +146,5 @@ export class PlaywrightAgentDriver implements AgentDriver {
 
   async dispose(): Promise<void> {
     await this.manager.dispose();
-  }
-}
-
-function humanInstructions(reason: string): string {
-  switch (reason) {
-    case 'captcha':
-      return 'Solve the CAPTCHA in the visible browser, then click "I\'m done".';
-    case 'login':
-      return 'Enter your password in the visible browser, then click "I\'m done".';
-    case 'code':
-      return 'Enter the verification code in the visible browser, then click "I\'m done".';
-    case 'phone':
-      return 'Enter your phone number in the visible browser, then click "I\'m done".';
-    case 'payment':
-      return 'Complete payment in the visible browser, then click "I\'m done".';
-    default:
-      return 'Complete the required step in the visible browser, then click "I\'m done".';
   }
 }

@@ -14,8 +14,13 @@ import {
   type SessionStatusKind,
 } from '@pmh/core';
 import type { SandboxManager } from '../sandbox/manager.js';
-import { detectHandoff } from '../sandbox/detectors.js';
-import { FormAgent } from './formAgent.js';
+import type { BrowserSandbox } from '../sandbox/browserSandbox.js';
+import { analyzeEnvironment } from './decision/analysis.js';
+import type { TraceLogger } from '../debug/trace.js';
+import { DecisionPipelineAgent } from './decision/pipeline.js';
+import { createDecisionLogger } from './decision/decisionLog.js';
+import { humanCardText } from './decision/handoff.js';
+import type { DecisionPipelineOutcome, EnvironmentSnapshot } from './decision/types.js';
 import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
 import { EmailCodeReader } from './emailCode.js';
@@ -57,6 +62,153 @@ const SERVICE_URLS: Record<string, { signup: string; signin: string }> = {
   producthunt: { signup: 'https://www.producthunt.com/', signin: 'https://www.producthunt.com/' },
 };
 
+/** What the orchestrator should do for a pipeline outcome (pure; see `applyOutcome`). */
+export type NodeUpdate =
+  | {
+      status: 'needsHuman';
+      humanReason?: HumanReason;
+      detail: string;
+      /** Hand-off / credentials text for the chat (already posted by the agent via onSay). */
+      chatText?: string;
+    }
+  | { status: 'needsConfig'; humanReason: HumanReason; detail: string }
+  | {
+      /** Go through the usability check. */
+      status: 'check';
+      /** True when the agent ran out of turns with no confirmed blocker (Req 7.4: never pause). */
+      exhausted: boolean;
+      /** Service nodes may continue when not usable; foundation nodes must be usable. */
+      mayContinue: boolean;
+    };
+
+/** Pure mapping from a DecisionPipelineOutcome to the node status update. */
+export function mapOutcomeToNodeUpdate(
+  outcome: DecisionPipelineOutcome,
+  nodeKind: PipelineNode['kind'],
+): NodeUpdate {
+  switch (outcome.status) {
+    case 'handoff':
+      return {
+        status: 'needsHuman',
+        humanReason: outcome.blockerType,
+        detail: humanCardText(outcome.blockerType),
+        chatText: outcome.message.chatText,
+      };
+    case 'credentialsRequest':
+      return {
+        status: 'needsHuman',
+        humanReason: 'credentials',
+        detail: humanCardText('credentials'),
+        chatText: outcome.message.chatText,
+      };
+    case 'noKey':
+      return {
+        status: 'needsConfig',
+        humanReason: 'noKey',
+        detail: humanCardText('noKey'),
+      };
+    case 'stopped':
+      return { status: 'needsHuman', detail: 'stopped — press Continue to resume' };
+    case 'completed':
+      return {
+        status: 'check',
+        exhausted: outcome.completion === 'exhausted',
+        mayContinue: nodeKind === 'service',
+      };
+  }
+}
+
+export interface UsableResult {
+  ok: boolean;
+  reason?: string;
+}
+
+/**
+ * Pure decision core of the completion check. Never ok under an error state or
+ * a visible blocker candidate; otherwise ok only when the page looks signed in.
+ */
+export function decideAccountUsable(
+  env: Pick<EnvironmentSnapshot, 'url' | 'blockerCandidates'>,
+  errorState: boolean,
+  looksSignedIn: boolean,
+): UsableResult {
+  if (errorState) return { ok: false, reason: 'the page shows an error' };
+  if (env.blockerCandidates.length > 0) return { ok: false, reason: 'a verification step is required' };
+  if (!looksSignedIn) {
+    const onAuthFlow =
+      /signup|createaccount|create-account|\/signin|login|lifecycle|challenge|verify|consent|gmail\.com\/?$|about\.?/.test(
+        env.url.toLowerCase(),
+      );
+    return {
+      ok: false,
+      reason: onAuthFlow
+        ? 'the signup/verification flow is still open'
+        : "I couldn't confirm you're signed in on this page",
+    };
+  }
+  return { ok: true };
+}
+
+/**
+ * Confirm an account is usable WITHOUT destroying an in-progress registration.
+ * A fresh `analyzeEnvironment()` always runs before any ok:true result. We only
+ * NAVIGATE AWAY to probe a logged-in URL when the current page already looks
+ * signed in; an unfinished flow is never navigated away from.
+ */
+export async function checkAccountUsable(
+  sandbox: BrowserSandbox,
+  opts: {
+    probeUrl: string | null;
+    looksSignedIn: () => Promise<boolean>;
+    vision?: boolean;
+  },
+): Promise<UsableResult> {
+  const vision = opts.vision ?? false;
+  let env: EnvironmentSnapshot;
+  try {
+    env = await analyzeEnvironment(sandbox, { vision: false });
+  } catch {
+    return { ok: false, reason: "I couldn't analyse the page to confirm the account" };
+  }
+  const errorState = (await sandbox.hasErrorState()).error;
+  const signedIn = errorState || env.blockerCandidates.length > 0 ? false : await opts.looksSignedIn();
+  const first = decideAccountUsable(env, errorState, signedIn);
+  if (!first.ok || !opts.probeUrl) return first;
+
+  const before = sandbox.currentUrl();
+  try {
+    await sandbox.run({ kind: 'navigate', url: opts.probeUrl });
+    await sandbox.waitReady();
+  } catch {
+    return first;
+  }
+  const url = sandbox.currentUrl().toLowerCase();
+  const bounced = /login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url);
+  let after: UsableResult;
+  if (bounced) {
+    after = { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
+  } else {
+    try {
+      const env2 = await analyzeEnvironment(sandbox, { vision });
+      const err2 = (await sandbox.hasErrorState()).error;
+      after = decideAccountUsable(env2, err2, true);
+      if (!after.ok) after = { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
+    } catch {
+      return first;
+    }
+  }
+  if (!after.ok) {
+    // Probe says NOT really signed in. Go back so the user isn't stranded.
+    try {
+      await sandbox.run({ kind: 'navigate', url: before });
+      await sandbox.waitReady();
+    } catch {
+      /* best effort */
+    }
+  }
+  return after;
+}
+
 /**
  * Orchestrates the foundation-first registration pipeline:
  *   email  ->  registrar (if domains)  ->  services (priority order)
@@ -82,11 +234,17 @@ export class PipelineOrchestrator {
   private activeNodeId: string | null = null;
   /**
    * Per-node override set from the chat, e.g. switch the goal to "login" with
-   * provided credentials instead of registering. The FormAgent reads this.
+   * provided credentials instead of registering. The agent reads this.
    */
   private override = new Map<string, { goal: 'login'; login?: string; password?: string; note?: string }>();
-  /** A free-text hint from the chat to inject into the next FormAgent turn. */
+  /** A free-text hint from the chat to inject into the next agent turn. */
   private hint = new Map<string, string>();
+  /**
+   * One DecisionPipelineAgent per node, so the agent remembers its last
+   * hand-off across drives (resume re-verification, Req 5.9) without passing
+   * `resumeFrom` explicitly.
+   */
+  private agents = new Map<string, DecisionPipelineAgent>();
 
   private readonly registry: SessionRegistry;
 
@@ -101,6 +259,8 @@ export class PipelineOrchestrator {
       openAiModel: 'gpt-4o-mini',
     },
     dataDir = '.pmh',
+    /** Debug trace; when present the Decision_Log is written to it. */
+    private readonly trace?: TraceLogger,
   ) {
     this.send = send;
     this.registry = new SessionRegistry(dataDir);
@@ -416,7 +576,7 @@ export class PipelineOrchestrator {
     handle: Handle,
     prep: PreparationConfig,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
-    decisive = false,
+    resuming = false,
   ): Promise<boolean> {
     this.activeNodeId = node.id;
 
@@ -428,13 +588,6 @@ export class PipelineOrchestrator {
     }
 
     await sandbox.waitReady();
-
-    // Fast safety check before invoking the brain — an obvious CAPTCHA/OTP.
-    const pre = await detectHandoff(sandbox);
-    if (pre) {
-      this.pauseForHuman(node, viewKey, pre.reason);
-      return true;
-    }
 
     // If the user provided EXISTING mailbox credentials in Preparation, the
     // email node's goal is to SIGN IN (not create). Seed the override once.
@@ -469,10 +622,36 @@ export class PipelineOrchestrator {
     const hint = this.hint.get(node.id);
     this.hint.delete(node.id);
 
-    // Hand the page to the smart FormAgent: it reads the real interactable
-    // elements, decides actions (fill/select/click/scroll), applies and verifies
-    // them, and loops across steps until done or a genuine blocker.
-    const agent = new FormAgent({
+    // Hand the page to the DecisionPipelineAgent: it analyses the real page,
+    // plans actions, applies them, and only hands off after a verified blocker.
+    // One agent instance per node so it remembers its last hand-off (resume
+    // re-verification); it is reused across drives of the same node.
+    let agent = this.agents.get(node.id);
+    if (!agent) {
+      agent = this.createAgent(node);
+      this.agents.set(node.id, agent);
+    }
+
+    const outcome = await agent.drive(
+      sandbox,
+      prep.profile,
+      {
+        password,
+        nodeId: node.id,
+        serviceName: node.displayName,
+        resuming,
+        ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
+        ...(hint ? { hint } : {}),
+        ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
+        ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
+      },
+    );
+
+    return await this.applyOutcome(node, viewKey, handle, prep, sandbox, outcome);
+  }
+
+  private createAgent(node: PipelineNode): DecisionPipelineAgent {
+    return new DecisionPipelineAgent({
       openAiApiKey: this.llm.openAiApiKey,
       openAiModel: this.llm.openAiModel,
       ...(this.llm.reasoningEffort ? { reasoningEffort: this.llm.reasoningEffort } : {}),
@@ -481,166 +660,97 @@ export class PipelineOrchestrator {
       onProgress: (line) => this.setStatus(node, 'working', line),
       onSay: (message) => this.sayToChat(message, this.viewKey(node)),
       shouldStop: () => this.paused,
+      ...(this.trace ? { decisionLogger: createDecisionLogger(this.trace) } : {}),
     });
+  }
 
-    const outcome = await agent.drive(
-      sandbox,
-      prep.profile,
-      {
-        password,
-        decisive,
-        serviceName: node.displayName,
-        resuming: decisive,
-        ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
-        ...(hint ? { hint } : {}),
-        ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
-        ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
-      },
-    );
+  /**
+   * Apply a pipeline outcome to the node. Returns true when the node is paused
+   * (the run must not advance past it). Status mapping is `mapOutcomeToNodeUpdate`.
+   */
+  private async applyOutcome(
+    node: PipelineNode,
+    viewKey: string,
+    handle: Handle,
+    prep: PreparationConfig,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+    outcome: DecisionPipelineOutcome,
+  ): Promise<boolean> {
+    const update = mapOutcomeToNodeUpdate(outcome, node.kind);
 
-    if (outcome.status === 'stopped') {
-      this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
+    if (update.status === 'needsConfig') {
+      this.setStatus(node, 'needsConfig', update.detail);
+      this.patchView(node, { humanReason: update.humanReason });
       this.waiting = node.id;
       return true;
     }
 
-    if (outcome.status === 'needsHuman') {
-      const reason = mapReason(outcome.reason, node.kind);
-      // If a verification CODE is needed, first try to read it automatically
-      // from the saved, authenticated mailbox (reuse the Gmail session). Only
-      // pause for the human if that fails.
-      if (outcome.reason === 'code') {
+    if (update.status === 'needsHuman') {
+      if (outcome.status === 'stopped') {
+        this.setStatus(node, 'needsHuman', update.detail);
+        this.waiting = node.id;
+        return true;
+      }
+      // A verified CODE blocker: first try to read it from the authenticated
+      // mailbox (inter-agent flow). Only pause for the human if that fails.
+      if (outcome.status === 'handoff' && outcome.blockerType === 'code') {
         const typed = await this.tryAutoCode(node, handle, sandbox);
         if (typed) {
-          this.sayToChat(`I found the verification code in your ${this.emailDisplayName()} inbox and entered it — continuing${node.kind === 'service' ? ` on ${node.displayName}` : ''}.`, viewKey);
-          // Re-drive the same node now that the code is in.
-          return await this.advanceNode(node, viewKey, handle, prep, sandbox, decisive);
+          this.sayToChat(
+            `I found the verification code in your ${this.emailDisplayName()} inbox and entered it — continuing${node.kind === 'service' ? ` on ${node.displayName}` : ''}.`,
+            viewKey,
+          );
+          return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
         }
       }
-      // The FormAgent already posted a friendly explanation via onSay.
-      this.pauseForHuman(node, viewKey, reason, false);
+      // The agent already posted the hand-off / credentials message via onSay.
+      this.pauseForHuman(node, viewKey, update.humanReason ?? 'credentials', false);
       return true;
     }
 
-    // The agent "completed" the page work — but "completed" doesn't mean the
-    // account was really created. NEVER mark done while something still needs
-    // doing. Let the page SETTLE first (the last click may have navigated to a
-    // verification page that renders async), then check in order:
-    //  1) A verification step that needs the USER (device scan / "check your
-    //     phone" / 2FA / SMS code / add phone) — always a human pause.
-    //  2) An explicit error/failure page — pause, never done.
-    //  3) A FOUNDATION node (email/registrar) must be positively confirmed
-    //     (signed in) before advancing; later nodes depend on it.
-    //  4) A service node that only ran out of turns must also look complete.
+    // completed: DONE only after an active usability check of the current page.
     await sandbox.waitReady();
-    const verify = await sandbox.pendingVerification();
-    if (verify.pending) {
-      this.sayToChat(
-        `I've entered everything on ${node.displayName}. Now it needs you to verify (${verify.message ?? 'confirm it\'s you'}). Please do that in the live view, then confirm.`,
-        viewKey,
-      );
-      this.pauseForHuman(node, viewKey, verify.reason ?? 'confirmAccount', false);
-      return true;
-    }
-
-    const err = await sandbox.hasErrorState();
-    if (err.error) {
-      this.sayToChat(`${node.displayName} reported a problem: "${err.message ?? 'error'}". Could you take a look in the live view?`, viewKey);
-      this.pauseForHuman(node, viewKey, node.kind === 'service' ? 'confirmAccount' : 'login', false);
-      return true;
-    }
-
-    // A node is DONE only after an ACTIVE verification that the account is
-    // usable — the agent navigates to a known logged-in destination and checks
-    // it actually loads (not bounced to a login/signup/verify page). Passive
-    // "I don't see a problem on the current page" is NOT enough: a slow or
-    // unexpected page must never be mistaken for success.
     this.setStatus(node, 'working', 'checking the account is really ready…');
-    const ready = await this.verifyAccountReady(node, handle, sandbox);
-    if (!ready.ok) {
-      const reason: HumanReason = node.kind === 'service' ? 'confirmAccount' : 'login';
-      const where = await sandbox.pageSummary();
-      this.sayToChat(
-        `Here's where things stand on ${node.displayName}: I filled in the details I had and clicked through, but I couldn't confirm the account is usable yet — ${ready.reason}. Right now the page is: ${where}. Could you finish this step in the live view (it's probably a verification), then press “✓ I did it”? If it's actually a choice you'd rather I make, press “🤖 You decide”.`,
-        viewKey,
-      );
-      this.pauseForHuman(node, viewKey, reason, false);
-      return true;
+    const ready = await this.checkUsable(node, handle, sandbox);
+    if (ready.ok) {
+      this.sayToChat(`✅ Confirmed: your ${node.displayName} account is ready to use.`, viewKey);
+      this.setStatus(node, 'done', 'account verified — ready to use');
+      return false;
     }
 
-    this.sayToChat(`✅ Confirmed: your ${node.displayName} account is ready to use.`, viewKey);
-    this.setStatus(node, 'done', 'account verified — ready to use');
+    // Not usable and no confirmed blocker: record "not done" with the reason and
+    // NEVER pause for a human (Req 7.4). Foundation nodes must be usable, so the
+    // run stops there (user can resume); service nodes let the run continue.
+    const note = outcome.status === 'completed' && outcome.note ? ` (${outcome.note})` : '';
+    const reason = `not done: ${ready.reason ?? 'unknown'}${note}`;
+    this.setStatus(node, 'failed', reason);
+    if (!update.mayContinue) {
+      this.waiting = node.id;
+      return true;
+    }
     return false;
   }
 
-  /**
-   * Confirm an account is usable WITHOUT destroying an in-progress registration.
-   *
-   * Key rule: we only NAVIGATE AWAY to probe a logged-in destination when the
-   * CURRENT page already looks finished (signed-in / success). If the current
-   * page is still a form, a verification, an error, or an unknown page, we do
-   * NOT navigate — navigating would throw away the registration flow and dump
-   * the user on the provider's landing page (the exact bug seen). In that case
-   * we return not-ready and leave the user on the real page to finish.
-   */
-  private async verifyAccountReady(
+  /** Merge extra fields into the stored node view and re-emit it. */
+  private patchView(node: PipelineNode, patch: Partial<PipelineNodeView>): void {
+    const prev = this.status.get(node.id);
+    if (!prev) return;
+    const next = { ...prev, ...patch };
+    this.status.set(node.id, next);
+    this.send({ type: 'pipelineNode', node: next });
+  }
+
+  /** Class wrapper: wires node-specific signals into the exported `checkAccountUsable`. */
+  private checkUsable(
     node: PipelineNode,
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
-  ): Promise<{ ok: boolean; reason: string }> {
-    // Never "ready" while an error or verification is on the current page.
-    if ((await sandbox.hasErrorState()).error) return { ok: false, reason: 'the page shows an error' };
-    if ((await sandbox.pendingVerification()).pending) return { ok: false, reason: 'a verification step is required' };
-
-    // If we're still on an auth/registration/verify page, registration isn't
-    // done — DON'T navigate away (that would discard the flow). Leave the user
-    // here to finish.
-    const curUrl = sandbox.currentUrl().toLowerCase();
-    const onAuthFlow =
-      /signup|createaccount|create-account|\/signin|login|lifecycle|challenge|verify|consent|gmail\.com\/?$|about\.?/.test(curUrl);
-
-    // Does the CURRENT page already look signed-in / finished? (no navigation)
-    const currentlyComplete = await this.nodeLooksComplete(node, handle, sandbox);
-
-    if (!currentlyComplete) {
-      // Not finished on the current page → hand off WITHOUT touching the session.
-      return {
-        ok: false,
-        reason: onAuthFlow
-          ? 'the signup/verification flow is still open'
-          : "I couldn't confirm you're signed in on this page",
-      };
-    }
-
-    // The current page looks done. Optionally CONFIRM with a probe navigation,
-    // but snapshot first so we can restore if the probe is inconclusive and not
-    // strand the user somewhere else.
-    const probeUrl = this.readyProbeUrl(node, handle);
-    if (!probeUrl) return { ok: true, reason: 'signed-in on the current page' };
-
-    const before = sandbox.currentUrl();
-    try {
-      await sandbox.run({ kind: 'navigate', url: probeUrl });
-      await sandbox.waitReady();
-    } catch {
-      return { ok: true, reason: 'signed-in on the current page' };
-    }
-    const url = sandbox.currentUrl().toLowerCase();
-    const bounced = /login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url);
-    if (bounced || (await sandbox.pendingVerification()).pending || (await sandbox.hasErrorState()).error) {
-      // Probe says NOT really signed in. Go back so the user isn't stranded.
-      try {
-        await sandbox.run({ kind: 'navigate', url: before });
-        await sandbox.waitReady();
-      } catch {
-        /* best effort */
-      }
-      return { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
-    }
-    const complete = await this.nodeLooksComplete(node, handle, sandbox);
-    return complete
-      ? { ok: true, reason: 'signed-in / account area loaded' }
-      : { ok: true, reason: 'signed-in on the current page' };
+  ): Promise<UsableResult> {
+    return checkAccountUsable(sandbox, {
+      probeUrl: this.readyProbeUrl(node, handle),
+      looksSignedIn: () => this.nodeLooksComplete(node, handle, sandbox),
+      ...(this.llm.vision !== undefined ? { vision: this.llm.vision } : {}),
+    });
   }
 
   /** Human name of the email provider for this run (for chat messages). */
@@ -731,22 +841,16 @@ export class PipelineOrchestrator {
   }
 
   /**
-   * True ONLY when the account is genuinely USABLE: a strong signed-in signal,
-   * an account-exists probe, or a clear success/welcome page — AND there is no
-   * error and no pending/required verification. Any mandatory verification means
-   * the account is NOT finished, so this returns false.
+   * True ONLY when the current page shows a genuinely USABLE account: a strong
+   * signed-in signal, an account-exists probe, or a clear success/welcome page.
+   * Error and blocker state are NOT checked here; `decideAccountUsable` gates
+   * those from a fresh environment analysis.
    */
   private async nodeLooksComplete(
     node: PipelineNode,
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<boolean> {
-    // An error page or a pending verification step is never "complete".
-    const err = await sandbox.hasErrorState();
-    if (err.error) return false;
-    const verify = await sandbox.pendingVerification();
-    if (verify.pending) return false;
-
     // Require a STRONG signed-in signal. Loose substrings like aria-label
     // containing "account" caused false positives (e.g. Google's "...before
     // creating an account" page), so only explicit sign-out controls or an
@@ -794,13 +898,13 @@ export class PipelineOrchestrator {
       displayName: node.displayName,
       viewKey,
       status: 'needsHuman',
-      detail: humanDetail(reason, node.kind),
+      detail: humanCardText(reason),
       humanReason: reason,
     };
     this.status.set(node.id, view);
     this.send({ type: 'pipelineNode', node: view });
     // Only announce in chat when the caller hasn't already said something human
-    // (the FormAgent emits its own friendly explanation before pausing).
+    // (the agent emits its own friendly explanation before pausing).
     if (announce) this.sayToChat(`⏸ I've paused on ${node.displayName}. ${view.detail}`, viewKey);
     this.waiting = node.id;
   }
@@ -831,49 +935,22 @@ export class PipelineOrchestrator {
     const askedFor = pausedView?.detail ?? 'a manual step';
 
     if (mode === 'didItMyself') {
-      // The user EXPLICITLY confirmed they finished this step. TRUST them: mark
-      // the node done and move on — do NOT re-run the form and re-gate on a
-      // perfect signed-in signal (that caused an endless re-pause loop). We only
-      // refuse if the page STILL clearly shows the same hard blocker (e.g. the
-      // CAPTCHA/verification is visibly still there), meaning it wasn't actually
-      // done.
-      this.setStatus(node, 'working', 'thanks — recording that you finished this…');
+      // The user says they finished this step. Do not trust or dismiss it by
+      // string matching: re-enter the pipeline loop with resuming=true. The
+      // pipeline re-analyses the page and re-verifies a still-visible blocker
+      // itself; otherwise the node goes through the normal completed ->
+      // checkAccountUsable path.
+      this.setStatus(node, 'working', 'thanks — checking what changed…');
       await sandbox.waitReady();
       await this.reconcileNode(node, handle, sandbox);
-      const stillBlocked =
-        (await sandbox.pendingVerification()).pending || (await detectHandoff(sandbox)) !== null;
-
-      if (stillBlocked) {
-        await this.registry.recordUserAction(handle, node.id, {
-          at: Date.now(),
-          askedFor,
-          observed: 'user pressed "I did it" but the blocker is still on screen',
-        });
-        this.sayToChat(
-          `I still see the same step on screen, so it doesn't look finished yet. Please complete it in the live view, then press “✓ I did it” again. (If you want me to just move on, use “🤖 You decide”.)`,
-          viewKey,
-        );
-        this.pauseForHuman(node, viewKey, pausedView?.humanReason ?? 'confirmAccount', false);
-        return;
-      }
-
-      // Trusted done: persist, mark done, continue to the next node.
       await this.registry.recordUserAction(handle, node.id, {
         at: Date.now(),
         askedFor,
         observed: 'user confirmed they completed this step',
       });
-      await this.registry.upsert(handle, node.id, {
-        viewKey,
-        kind: node.kind,
-        displayName: node.displayName,
-        accountExists: true,
-        authenticated: true,
-        resumeStage: 'brandSetup',
-      });
+      const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
       await this.persistNode(node, handle, sandbox);
-      this.sayToChat(`✅ Great — marking ${node.displayName} as done and moving on.`, viewKey);
-      this.setStatus(node, 'done', 'completed by you');
+      if (paused) return; // blocker still there (re-verified) or not usable yet
       this.cursor += 1;
       await this.runFrom(handle, prep);
       return;
@@ -957,7 +1034,7 @@ export class PipelineOrchestrator {
 
     // If a DIFFERENT node is currently active (running or awaiting a human),
     // preempt it: pause the agent, requeue that node (its session is kept), and
-    // make the target run next. The running FormAgent loop stops at its next
+    // make the target run next. The running agent loop stops at its next
     // checkpoint because it polls shouldStop() === this.paused.
     const activeId = this.activeNodeId ?? this.waiting;
     if (activeId && activeId !== nodeId) {
@@ -1165,37 +1242,4 @@ function parseLoginCreds(text: string): { login?: string; password?: string } | 
   const password = text.match(/(?:pass(?:word)?|pwd)\s*[:=]?\s*([^\s,;]+)/i)?.[1];
   if (!login && !password) return null;
   return { ...(login ? { login } : {}), ...(password ? { password } : {}) };
-}
-
-/** Map a FormAgent blocker reason to the UI HumanReason for this node kind. */
-function mapReason(
-  reason: 'captcha' | 'code' | 'payment' | 'login' | undefined,
-  kind: string,
-): HumanReason {
-  if (reason === 'captcha') return 'captcha';
-  if (reason === 'code') return 'code';
-  if (reason === 'payment') return 'payment';
-  // A login/credentials blocker on a foundation node is a login; on a service
-  // node it's usually the final account confirmation.
-  return kind === 'service' ? 'confirmAccount' : 'login';
-}
-
-function humanDetail(reason: string, kind: string): string {
-  const tail = ' — then “✓ I did it”. Or “🤖 You decide” to let me choose.';
-  if (kind === 'email') return `Create / sign in to your mailbox${tail}`;
-  if (kind === 'registrar') return `Log in to your registrar${tail}`;
-  switch (reason) {
-    case 'captcha':
-      return `Solve the CAPTCHA${tail}`;
-    case 'login':
-      return `Log in${tail}`;
-    case 'code':
-      return `Enter the verification code sent to you${tail}`;
-    case 'phone':
-      return `Add / verify your phone${tail}`;
-    case 'payment':
-      return `Complete payment${tail}`;
-    default:
-      return `Complete this step${tail}`;
-  }
 }

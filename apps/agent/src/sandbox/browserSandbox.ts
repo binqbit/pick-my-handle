@@ -1,5 +1,5 @@
 import type { Browser, BrowserContext, Page } from 'playwright';
-import type { HumanReason, ServiceId, SessionId } from '@pmh/core';
+import type { ServiceId, SessionId } from '@pmh/core';
 import type {
   PendingHandoff,
   SandboxAction,
@@ -737,7 +737,7 @@ export class BrowserSandbox {
     }
   }
 
-  /** True when a selector is currently present (used by handoff detectors). */
+  /** True when a selector is currently present . */
   async hasSelector(selector: string): Promise<boolean> {
     const page = this.requirePage();
     try {
@@ -784,51 +784,6 @@ export class BrowserSandbox {
     } catch {
       return { error: false };
     }
-  }
-
-  /**
-   * Detect a step that needs the USER to act outside the form: a device/phone
-   * verification, "scan the QR", "check your phone", 2-step / 2FA, "verify it's
-   * you", or an SMS/OTP code. These are NEVER "done" — they require the human.
-   * Returns a short reason label when present.
-   */
-  async pendingVerification(): Promise<{ pending: boolean; reason?: HumanReason; message?: string }> {
-    const page = this.requirePage();
-    try {
-      const res = await page.evaluate(() => {
-        const doc = (globalThis as { document?: { body?: { innerText?: string } } }).document;
-        const text = (doc?.body?.innerText || '').toLowerCase().slice(0, 2000);
-        const checks: Array<[RegExp, string]> = [
-          [/scan (the|this) (qr|code)|scan it with|use your (phone|camera)/, 'code'],
-          [/check your (phone|device)|open the .* app|approve .* on your phone/, 'code'],
-          [/2-?step|two-?step|two-?factor|2fa|authenticator/, 'code'],
-          [/verify (it'?s you|your identity|your phone|some info)/, 'code'],
-          [/confirm it'?s you|prove you'?re not a robot/, 'code'],
-          [/enter the (code|verification)|verification code|we sent (a|you)/, 'code'],
-          [/verify .* before (you can )?(continue|creating)/, 'code'],
-          [/(verify|confirm) .* (device|phone number) before/, 'phone'],
-          [/add a phone|confirm your phone|phone number to continue/, 'phone'],
-        ];
-        for (const [re, reason] of checks) {
-          const m = text.match(re);
-          if (m) {
-            const idx = text.indexOf(m[0]);
-            const snippet = text.slice(Math.max(0, idx - 5), idx + 70).replace(/\s+/g, ' ').trim();
-            return { pending: true, reason, message: snippet };
-          }
-        }
-        return { pending: false };
-      });
-      return res as { pending: boolean; reason?: HumanReason; message?: string };
-    } catch {
-      return { pending: false };
-    }
-  }
-
-  /** URLs of all frames (used to detect CAPTCHA iframes, etc.). */
-  async frameUrls(): Promise<string[]> {
-    const page = this.requirePage();
-    return page.frames().map((f) => f.url());
   }
 
   currentUrl(): string {

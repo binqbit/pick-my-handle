@@ -103,7 +103,7 @@
     - Confirm all tests still pass after fix (no regressions)
     - _Requirements: 3.1, 3.2, 3.3, 3.4, 3.5, 3.6, 3.7_
 
-- [-] 4. Checkpoint - Ensure all tests pass
+- [x] 4. Checkpoint - Ensure all tests pass
   - Run `pnpm --filter @pmh/agent typecheck` and `pnpm --filter @pmh/agent test`
   - Remind the user to restart the running agent so it picks up the new code and environment (root cause candidate: stale process)
   - Ensure all tests pass, ask the user if questions arise.

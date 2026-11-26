@@ -23,6 +23,10 @@ export type TraceKind =
   | 'state-change' // account/stage status changed
   | 'reconcile' // account-state reconciliation result
   | 'checkpoint' // progress persisted
+  | 'plan-decision' // planner turn decision
+  | 'blocker-claim' // planner claimed a blocker
+  | 'verification' // verifier verdict
+  | 'ladder-advance' // escalation ladder moved to a new step
   | 'error';
 
 export interface TraceRecord {

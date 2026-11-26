@@ -3,7 +3,6 @@ import {
   getService,
   type AgentToUi,
   type AutomationCheckpoint,
-  type HumanReason,
   type ServiceId,
   type StatusKind,
   type TaskId,
@@ -12,7 +11,6 @@ import {
 import type { AgentDriver } from './types.js';
 import { SandboxManager } from '../sandbox/manager.js';
 import { CheckpointStore } from '../sandbox/checkpointStore.js';
-import { detectHandoff } from '../sandbox/detectors.js';
 import { TraceLogger } from '../debug/trace.js';
 import { reconcileAccount, STAGES, stageIndex } from '../debug/reconcile.js';
 import { PipelineOrchestrator } from '../pipeline/orchestrator.js';
@@ -26,7 +24,6 @@ interface DebugTask {
   /** Stage the task is currently working on. */
   stage: StatusKind;
   /** Set while the task is paused awaiting the user. */
-  awaitingHuman: boolean;
 }
 
 /**
@@ -123,7 +120,7 @@ export class DebugAgentDriver implements AgentDriver {
         // the live one has no nodes (a launch that errored early).
         if (!this.pipeline || this.pipeline.current().length === 0) {
           try {
-            const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
+            const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir, this.trace);
             const ctx = await p.rebuildFromDisk();
             if (ctx) {
               this.pipeline = p;
@@ -174,7 +171,7 @@ export class DebugAgentDriver implements AgentDriver {
     await this.trace.log('run-start', `pipeline launch for "${handle}"`, {
       detail: { email: prep.email, registrar: prep.registrar, services: services.length, domains: domains.length },
     });
-    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir);
+    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir, this.trace);
     this.pipelineCtx = { handle, prep };
     await this.pipeline.launch(handle, prep, services, domains);
   }
@@ -193,7 +190,6 @@ export class DebugAgentDriver implements AgentDriver {
       handle,
       idempotencyKey: key,
       stage: 'registration',
-      awaitingHuman: false,
     });
     this.queue.push(taskId);
     await this.trace.log('task-start', `queued ${service} for "${handle}"`, { taskId, service });
@@ -209,13 +205,8 @@ export class DebugAgentDriver implements AgentDriver {
     try {
       await this.runTask(next, send);
     } finally {
-      // If the task paused for a human, keep it 'running' (blocks the queue)
-      // until the user completes it; otherwise free the slot and continue.
-      const task = this.tasks.get(next);
-      if (!task || !task.awaitingHuman) {
-        this.running = null;
-        await this.pump(send);
-      }
+      this.running = null;
+      await this.pump(send);
     }
   }
 
@@ -282,27 +273,6 @@ export class DebugAgentDriver implements AgentDriver {
     await this.trace.log('checkpoint', 'progress persisted', { taskId, service });
     send({ type: 'checkpointed', taskId, cursor: stageIndex(task.stage) });
 
-    // 5) Does the live page need a human right now?
-    const handoff = await detectHandoff(sandbox);
-    if (handoff) {
-      task.awaitingHuman = true;
-      await this.trace.log('handoff', `needs human: ${handoff.reason}`, {
-        taskId,
-        service,
-        humanReason: handoff.reason,
-        detail: { highlight: handoff.highlightSelector },
-      });
-      await sandbox.handToUser({
-        reason: handoff.reason,
-        instructions: humanInstructions(handoff.reason),
-        ...(handoff.highlightSelector ? { highlightSelector: handoff.highlightSelector } : {}),
-      });
-      await this.checkpoint(task, sandbox, handoff.reason);
-      send({ type: 'status', service, kind: 'registration', value: 'needsHuman', source: { kind: 'platform', via: 'browser' } });
-      send({ type: 'needsHuman', taskId, reason: handoff.reason, instructions: humanInstructions(handoff.reason) });
-      return; // queue stays blocked until userCompleted (strict sequential)
-    }
-
     await this.finishTask(task, send);
   }
 
@@ -340,7 +310,6 @@ export class DebugAgentDriver implements AgentDriver {
       await this.trace.log('checkpoint', 'progress persisted after handoff', { taskId, service: task.service });
     }
 
-    task.awaitingHuman = false;
     await this.finishTask(task, send);
 
     // Free the sequential slot and continue with the next queued task.
@@ -360,7 +329,6 @@ export class DebugAgentDriver implements AgentDriver {
   private async checkpoint(
     task: DebugTask,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
-    pendingHumanReason?: HumanReason,
   ): Promise<void> {
     const snapshot = await sandbox.snapshot();
     const cp: AutomationCheckpoint = {
@@ -375,9 +343,6 @@ export class DebugAgentDriver implements AgentDriver {
         taskCursor: stageIndex(task.stage),
       },
     };
-    if (pendingHumanReason) {
-      cp.pendingHuman = { reason: pendingHumanReason, instructions: humanInstructions(pendingHumanReason) };
-    }
     await this.checkpoints.save(cp);
   }
 
@@ -412,22 +377,5 @@ export class DebugAgentDriver implements AgentDriver {
   async dispose(): Promise<void> {
     await this.trace.log('run-end', 'debug run disposed');
     await this.manager.dispose();
-  }
-}
-
-function humanInstructions(reason: string): string {
-  switch (reason) {
-    case 'captcha':
-      return 'Solve the CAPTCHA in the visible browser, then click "I\'m done".';
-    case 'login':
-      return 'Log in in the visible browser, then click "I\'m done".';
-    case 'code':
-      return 'Enter the verification code in the visible browser, then click "I\'m done".';
-    case 'phone':
-      return 'Enter your phone number in the visible browser, then click "I\'m done".';
-    case 'payment':
-      return 'Complete payment in the visible browser, then click "I\'m done".';
-    default:
-      return 'Complete the required step in the visible browser, then click "I\'m done".';
   }
 }

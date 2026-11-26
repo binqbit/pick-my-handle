@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultBirthDate, dobValueFor } from './formAgent.js';
+import { defaultBirthDate, dobValueFor } from './pipeline.js';
 
 describe('defaultBirthDate', () => {
   it('is deterministic per seed and always an adult date in 1995-2000', () => {
