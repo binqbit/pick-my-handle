@@ -6,6 +6,7 @@ import type {
   SandboxActionResult,
   SandboxSnapshot,
 } from './types.js';
+import { contextOptionsFor, STEALTH_INIT_SCRIPT } from './stealth.js';
 
 let sessionCounter = 0;
 function newSessionId(service: ServiceId): SessionId {
@@ -66,6 +67,8 @@ export class BrowserSandbox {
     private readonly browser: Browser,
     readonly service: ServiceId,
     sessionId?: SessionId,
+    /** Display mode the browser was launched in (used by stealth, task 3.2). */
+    readonly mode?: 'xvfb' | 'headless',
   ) {
     this.sessionId = sessionId ?? newSessionId(service);
   }
@@ -73,37 +76,16 @@ export class BrowserSandbox {
   /** Open a fresh isolated context, or restore one from a saved snapshot. */
   async open(restoreFrom?: SandboxSnapshot): Promise<void> {
     if (this.context) return;
-    // IMPORTANT: do NOT override userAgent / platform / WebGL. Running HEADED
-    // (see SandboxManager) the browser already reports a CONSISTENT real
-    // fingerprint — a genuine "Chrome/N" UA and a real GPU. Anti-bot systems
-    // block CONTRADICTIONS (a Windows UA on a Linux engine, SwiftShader under a
-    // real UA), so faking values makes things worse. We only set a locale and a
-    // viewport, and apply minimal safe patches below.
+    // Xvfb (headed) mode reports a consistent real fingerprint, so no UA /
+    // platform / WebGL override is applied. Headless mode normalizes the UA,
+    // platform and WebGL strings (see stealth.ts).
+    const mode = this.mode ?? 'xvfb';
     this.context = await this.browser.newContext({
-      locale: 'en-US',
-      viewport: { width: 1280, height: 800 },
+      ...contextOptionsFor(mode, this.browser.version()),
       ...(restoreFrom?.storageState ? { storageState: restoreFrom.storageState as never } : {}),
     });
 
-    // Minimal, SAFE patches that are true on a normal browser and only differ
-    // under automation: hide navigator.webdriver, ensure a window.chrome object,
-    // and make permissions.query behave normally. No contradictory spoofing.
-    await this.context.addInitScript(() => {
-      const w = globalThis as unknown as Record<string, unknown>;
-      const nav = (w.navigator as object) ?? {};
-      try {
-        Object.defineProperty(nav, 'webdriver', { get: () => undefined, configurable: true });
-      } catch {
-        /* ignore */
-      }
-      if (!w.chrome) w.chrome = { runtime: {} };
-      const perms = (nav as { permissions?: { query?: (d: { name: string }) => Promise<unknown> } }).permissions;
-      if (perms?.query) {
-        const orig = perms.query.bind(perms);
-        perms.query = (d: { name: string }) =>
-          d.name === 'notifications' ? Promise.resolve({ state: 'default', onchange: null }) : orig(d);
-      }
-    });
+    await this.context.addInitScript(STEALTH_INIT_SCRIPT[mode]);
 
     this.page = await this.context.newPage();
     if (restoreFrom?.lastUrl) {

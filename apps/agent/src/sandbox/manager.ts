@@ -11,17 +11,156 @@ export interface SandboxManagerOptions {
   dataDir: string;
   /** Optional system browser executable path (overrides bundled Chromium). */
   browserPath?: string | null;
+  /**
+   * Skip Xvfb entirely and run headless. Default false (Xvfb is preferred).
+   * Mainly a seam for integration tests that need the headless path on a host
+   * where Xvfb is installed.
+   */
+  disableXvfb?: boolean;
+}
+
+/** How the sandbox browser is displayed. Never a user-visible display. */
+export type DisplayMode = 'xvfb' | 'headless';
+
+export type DisplaySelection =
+  | { kind: 'xvfb'; display: string }
+  | { kind: 'headless'; reason: string };
+
+/** Variables that could make the browser attach to the user's real session. */
+const SESSION_ENV_VARS = [
+  'DISPLAY',
+  'WAYLAND_DISPLAY',
+  'XAUTHORITY',
+  'XAUTHLOCALHOSTNAME',
+  'NIXOS_OZONE_WL',
+  'XDG_SESSION_TYPE',
+  'XDG_SESSION_ID',
+  'XDG_SESSION_CLASS',
+  'DBUS_SESSION_BUS_ADDRESS',
+  'GDK_BACKEND',
+  'QT_QPA_PLATFORM',
+  'OZONE_PLATFORM',
+] as const;
+
+const XVFB_CANDIDATES = ['/run/current-system/sw/bin/Xvfb', '/usr/bin/Xvfb'];
+const XVFB_MAX_ATTEMPTS = 5;
+const XVFB_READY_TIMEOUT_MS = 5000;
+const XVFB_POLL_MS = 50;
+const STDERR_TAIL_CHARS = 1000;
+
+const log = (msg: string) => console.log(`[sandbox] ${msg}`);
+const warn = (msg: string) => console.warn(`[sandbox] ${msg}`);
+
+/**
+ * Build the browser process environment explicitly: strip every variable that
+ * could select the user's real session, then set only the private display.
+ * In headless mode DISPLAY stays unset.
+ */
+export function buildBrowserEnv(
+  display?: string,
+  baseEnv: NodeJS.ProcessEnv = process.env,
+): Record<string, string | undefined> {
+  const env: Record<string, string | undefined> = { ...baseEnv };
+  for (const k of SESSION_ENV_VARS) delete env[k];
+  if (display) {
+    env.DISPLAY = display;
+    env.XDG_SESSION_TYPE = 'x11';
+  }
+  return env;
+}
+
+export interface StartXvfbResult {
+  proc: ChildProcess | null;
+  display: string | null;
+  /** Why Xvfb is unavailable (set when proc is null). */
+  reason?: string;
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Start a private Xvfb and verify it is ready (its X socket exists). Retries on
+ * another display number when the process exits early. Returns proc=null with a
+ * reason when Xvfb cannot be used.
+ */
+export async function startXvfb(
+  deps: {
+    spawnFn?: typeof spawn;
+    exists?: (p: string) => boolean;
+  } = {},
+): Promise<StartXvfbResult> {
+  const spawnFn = deps.spawnFn ?? spawn;
+  const exists = deps.exists ?? existsSync;
+  const bin = XVFB_CANDIDATES.find((p) => exists(p)) ?? 'Xvfb';
+  let lastReason = 'unknown failure';
+
+  for (let attempt = 1, picks = 0; attempt <= XVFB_MAX_ATTEMPTS && picks < 100; picks++) {
+    const n = 99 + Math.floor(Math.random() * 500);
+    if (exists(`/tmp/.X11-unix/X${n}`) || exists(`/tmp/.X${n}-lock`)) continue;
+    const display = `:${n}`;
+    log(`starting Xvfb on ${display} (attempt ${attempt}/${XVFB_MAX_ATTEMPTS}, bin=${bin})`);
+    attempt++;
+
+    let stderrTail = '';
+    let failure: string | null = null;
+    let unavailable = false;
+    let proc: ChildProcess;
+    try {
+      proc = spawnFn(bin, [display, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        detached: false,
+      });
+    } catch (e) {
+      return { proc: null, display: null, reason: `spawn failed: ${(e as Error).message}` };
+    }
+    proc.stderr?.on('data', (d: Buffer | string) => {
+      stderrTail = (stderrTail + String(d)).slice(-STDERR_TAIL_CHARS);
+    });
+    proc.once('exit', (code, signal) => {
+      failure ??= `exited early (code=${code}, signal=${signal})`;
+    });
+    proc.once('error', (e: NodeJS.ErrnoException) => {
+      failure ??= `spawn error: ${e.message}`;
+      if (e.code === 'ENOENT') unavailable = true;
+    });
+
+    const deadline = Date.now() + XVFB_READY_TIMEOUT_MS;
+    let ready = false;
+    while (Date.now() < deadline) {
+      if (failure) break;
+      if (exists(`/tmp/.X11-unix/X${n}`)) {
+        ready = true;
+        break;
+      }
+      await sleep(XVFB_POLL_MS);
+    }
+    if (ready && !failure) {
+      log(`Xvfb ready on ${display}`);
+      return { proc, display };
+    }
+
+    lastReason = failure ?? `not ready within ${XVFB_READY_TIMEOUT_MS}ms`;
+    warn(`Xvfb attempt on ${display} failed: ${lastReason}${stderrTail ? `; stderr: ${stderrTail.trim()}` : ''}`);
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      /* already gone */
+    }
+    if (unavailable) return { proc: null, display: null, reason: lastReason };
+  }
+  return { proc: null, display: null, reason: lastReason };
 }
 
 /**
  * Owns the single Playwright Browser and the set of per-service sandboxes.
  *
- * Anti-detection: the browser is launched HEADED so sites see a real engine
- * (the UA is real "Chrome/N", not "HeadlessChrome", and WebGL reports a real GPU
- * instead of SwiftShader — the two biggest automation tells). When there's no
- * usable display (DISPLAY unset), we start a virtual X server (Xvfb) so headed
- * Chrome still runs on a server with no monitor. The live view is streamed to
- * the app via CDP regardless.
+ * Display selection order: a private Xvfb virtual display first (headed Chrome,
+ * so sites see a real "Chrome/N" engine rather than "HeadlessChrome"), then
+ * headless if Xvfb is unavailable. The user's real display (DISPLAY,
+ * WAYLAND_DISPLAY) is never used, and AGENT_HEADED does not affect the choice.
+ * WebGL SwiftShader strings are masked in both modes; the UA and platform
+ * overrides apply to headless only (see stealth.ts). The live view is streamed
+ * to the app via CDP regardless.
  *
  * Isolation guarantee: at most ONE sandbox (one BrowserContext) per service id,
  * so sessions never share cookies/credentials across services (design §2).
@@ -30,63 +169,103 @@ export class SandboxManager {
   private browser: Browser | null = null;
   private readonly sandboxes = new Map<ServiceId, BrowserSandbox>();
   private xvfb: ChildProcess | null = null;
-  private display: string | null = null;
+  private selection: Promise<DisplaySelection> | null = null;
+  private selectedMode: DisplayMode | null = null;
+  private warnedRealDisplay = false;
 
   constructor(private readonly opts: SandboxManagerOptions) {}
 
+  /** The selected display mode (null until the browser has been launched). */
+  get displayMode(): DisplayMode | null {
+    return this.selectedMode;
+  }
+
   /**
-   * Ensure there's a DISPLAY for headed Chrome. If one is already set (a real
-   * desktop / X session), reuse it. Otherwise start Xvfb on a private display so
-   * headed Chrome runs on a headless box without a monitor.
+   * Choose how the sandbox browser is displayed. Order: private Xvfb, then
+   * headless. The user's real display (DISPLAY/WAYLAND_DISPLAY) is never used.
+   * The result is cached until the Xvfb process we started exits.
    */
-  private async ensureDisplay(): Promise<string | undefined> {
-    if (this.display) return this.display;
-    // Prefer a PRIVATE virtual display (Xvfb) so headed Chrome doesn't pop up
-    // windows on the user's real screen (the app streams the view anyway). Set
-    // AGENT_USE_REAL_DISPLAY=true to use the actual desktop ($DISPLAY) instead.
-    if (process.env.AGENT_USE_REAL_DISPLAY === 'true' && process.env.DISPLAY) {
-      return process.env.DISPLAY;
+  private selectDisplay(): Promise<DisplaySelection> {
+    if (this.selection) return this.selection;
+    const p = this.doSelectDisplay();
+    this.selection = p;
+    p.catch(() => {
+      if (this.selection === p) this.selection = null;
+    });
+    return p;
+  }
+
+  private async doSelectDisplay(): Promise<DisplaySelection> {
+    if (process.env.AGENT_USE_REAL_DISPLAY !== undefined && !this.warnedRealDisplay) {
+      this.warnedRealDisplay = true;
+      console.warn('⚠️  AGENT_USE_REAL_DISPLAY is no longer supported and is ignored');
+    }
+    const inherited = ['DISPLAY', 'WAYLAND_DISPLAY'].filter((k) => process.env[k]);
+    if (inherited.length) log(`ignoring inherited ${inherited.join(', ')} (never used by the sandbox)`);
+    log(`AGENT_HEADED=${this.opts.headed} (does not affect display selection)`);
+
+    if (this.opts.disableXvfb) {
+      const reason = 'Xvfb disabled by disableXvfb option';
+      log(`selected mode=headless reason=${reason}`);
+      return { kind: 'headless', reason };
     }
 
-    const xvfbBin = ['/run/current-system/sw/bin/Xvfb', '/usr/bin/Xvfb', 'Xvfb'].find(
-      (p) => p === 'Xvfb' || existsSync(p),
-    );
-    // No Xvfb: use the real display if present, else fall back to headless.
-    if (!xvfbBin) return process.env.DISPLAY || undefined;
-
-    const disp = `:${99 + Math.floor(Math.random() * 400)}`;
-    this.xvfb = spawn(xvfbBin, [disp, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {
-      stdio: 'ignore',
-      detached: false,
-    });
-    // Give Xvfb a moment to come up.
-    await new Promise((r) => setTimeout(r, 700));
-    this.display = disp;
-    return disp;
+    const res = await startXvfb();
+    if (res.proc && res.display) {
+      const proc = res.proc;
+      this.xvfb = proc;
+      const display = res.display;
+      proc.once('exit', (code, signal) => {
+        warn(`Xvfb on ${display} exited (code=${code}, signal=${signal})`);
+        if (this.xvfb === proc) {
+          this.xvfb = null;
+          this.selection = null;
+          this.selectedMode = null;
+        }
+      });
+      log(`selected mode=xvfb display=${display}`);
+      return { kind: 'xvfb', display };
+    }
+    const reason = res.reason ?? 'Xvfb unavailable';
+    warn(`Xvfb unavailable (${reason}); falling back to headless`);
+    log(`selected mode=headless reason=${reason}`);
+    return { kind: 'headless', reason };
   }
 
   private async ensureBrowser(): Promise<Browser> {
     if (this.browser) return this.browser;
 
-    // Prefer HEADED for a realistic fingerprint; find/start a display for it.
-    const display = await this.ensureDisplay();
-    const headless = !display && !this.opts.headed ? true : !display ? !this.opts.headed : false;
-
-    this.browser = await chromium.launch({
-      headless,
-      ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
-      ...(display ? { env: { ...process.env, DISPLAY: display } } : {}),
+    const sel = await this.selectDisplay();
+    const xvfbMode = sel.kind === 'xvfb';
+    const args = [
       // Reduce automation fingerprints used to block bots.
-      args: [
-        '--disable-blink-features=AutomationControlled',
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--disable-infobars',
-        '--disable-features=IsolateOrigins,site-per-process',
-        '--window-size=1280,800',
-      ],
+      '--disable-blink-features=AutomationControlled',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=1280,800',
+      xvfbMode ? '--ozone-platform=x11' : '--headless=new',
+    ];
+    const launchOpts = {
+      headless: !xvfbMode,
+      ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
+      env: buildBrowserEnv(xvfbMode ? sel.display : undefined),
+      args,
       ignoreDefaultArgs: ['--enable-automation'],
-    });
+    };
+    log(
+      `launching browser: executablePath=${this.opts.browserPath ?? '(bundled)'} headless=${launchOpts.headless} args=${args.join(' ')}`,
+    );
+
+    try {
+      this.browser = await chromium.launch(launchOpts);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      if (xvfbMode) throw e;
+      throw new Error(
+        `Cannot start a sandbox browser: Xvfb unavailable (${sel.reason}) and headless launch failed (${msg})`,
+      );
+    }
+    this.selectedMode = sel.kind;
     return this.browser;
   }
 
@@ -101,7 +280,7 @@ export class SandboxManager {
     if (existing) return existing;
 
     const browser = await this.ensureBrowser();
-    const sandbox = new BrowserSandbox(browser, service, restoreFrom?.sessionId);
+    const sandbox = new BrowserSandbox(browser, service, restoreFrom?.sessionId, this.selectedMode ?? undefined);
     await sandbox.open(restoreFrom);
     this.sandboxes.set(service, sandbox);
     return sandbox;
@@ -135,9 +314,10 @@ export class SandboxManager {
     this.sandboxes.clear();
     await this.browser?.close().catch(() => undefined);
     this.browser = null;
-    if (this.xvfb) {
-      this.xvfb.kill('SIGTERM');
-      this.xvfb = null;
-    }
+    const xvfb = this.xvfb;
+    this.xvfb = null;
+    this.selection = null;
+    this.selectedMode = null;
+    if (xvfb) xvfb.kill('SIGTERM');
   }
 }
