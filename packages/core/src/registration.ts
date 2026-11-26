@@ -144,6 +144,7 @@ export type SessionStatusKind =
   | "working" // agent performing non-secret steps
   | "waitingForAgent" // paused — waiting on ANOTHER agent (e.g. Gmail for a code)
   | "needsHuman" // paused — waiting for the user (captcha/login/code/…)
+  | "needsConfig" // paused — agent configuration missing (e.g. no LLM key)
   | "done" // finished successfully
   | "failed"; // gave up with a reason
 

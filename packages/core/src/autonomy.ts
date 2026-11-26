@@ -5,24 +5,17 @@ import type { AutomationStep, AutonomyLevel, HumanReason } from "./types.js";
  * the human performs it in the visible browser. (Properties 9 & 10)
  */
 const SECRET_REASONS: ReadonlySet<HumanReason> = new Set<HumanReason>([
-  "login", // password / passphrase entry
+  "credentials", // username / password entry
   "code", // OTP / 2FA / verification code
   "payment", // card details
-  "phone", // phone number + SMS
   "captcha", // bot-check solving
-]);
-
-/** Reasons requiring an explicit user decision (not a secret, but user-owned). */
-const DECISION_REASONS: ReadonlySet<HumanReason> = new Set<HumanReason>([
-  "decision",
-  "confirmAccount",
 ]);
 
 /**
  * Is this a secret-bearing step the agent must never perform?
  *
  * @postcondition true iff kind === "humanHandoff" with a secret reason
- *   (login/code/payment/phone/captcha).
+ *   (credentials/code/payment/captcha).
  */
 export function isSecretStep(step: AutomationStep): boolean {
   return (
@@ -36,18 +29,14 @@ export function isSecretStep(step: AutomationStep): boolean {
  * Classify a step's autonomy level before execution.
  *
  * @postcondition
- *   - secret reasons (login/code/payment/phone/captcha) => "USER_REQUIRED"
- *   - decision reasons (decision/confirmAccount)        => "USER_DECISION"
- *   - any other humanHandoff (e.g. appRequired)         => "USER_DECISION"
+ *   - secret reasons (credentials/code/payment/captcha) => "USER_REQUIRED"
+ *   - any other humanHandoff (e.g. deviceVerification)  => "USER_DECISION"
  *   - everything else (navigate/fillNonSecret/submit)   => "AUTO"
  */
 export function classifyAutonomy(step: AutomationStep): AutonomyLevel {
   if (step.kind === "humanHandoff") {
     if (isSecretStep(step)) return "USER_REQUIRED";
-    if (step.humanReason !== undefined && DECISION_REASONS.has(step.humanReason)) {
-      return "USER_DECISION";
-    }
-    // appRequired or any unclassified handoff still needs the human.
+    // Any non-secret handoff (e.g. deviceVerification, noKey) still needs the human.
     return "USER_DECISION";
   }
   return "AUTO";

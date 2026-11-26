@@ -167,14 +167,12 @@ export type TaskId = string;
 export type SessionId = string;
 
 export type HumanReason =
-  | "login"
-  | "phone"
-  | "code"
   | "captcha"
+  | "code"
+  | "deviceVerification"
   | "payment"
-  | "confirmAccount"
-  | "appRequired"
-  | "decision";
+  | "credentials"
+  | "noKey";
 
 export interface AutomationStep {
   id: string;

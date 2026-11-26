@@ -11,6 +11,7 @@ const STATUS_EMOJI: Record<PipelineNodeView['status'], string> = {
   working: '⚙️',
   waitingForAgent: '🤝',
   needsHuman: '🙋',
+  needsConfig: '⚠️',
   done: '🎃',
   failed: '💀',
 };
@@ -195,7 +196,7 @@ export function LaunchPage() {
                 <span className="pmh-pipe-name">{n.displayName}</span>
                 <span className={`pmh-pipe-badge ${n.status}`}>
                   {STATUS_EMOJI[n.status]}{' '}
-                  {n.status === 'needsHuman' ? 'needs you' : n.status === 'waitingForAgent' ? 'waiting on agent' : n.status}
+                  {n.status === 'needsConfig' ? 'needs setup' : n.status === 'needsHuman' ? 'needs you' : n.status === 'waitingForAgent' ? 'waiting on agent' : n.status}
                 </span>
               </div>
               <div className="pmh-pipe-detail">{n.detail}</div>
@@ -225,7 +226,7 @@ export function LaunchPage() {
                 )}
                 {/* Stop / Continue right where you're looking — on the card of
                     the node the agent is working on (or any live node). */}
-                {n.status !== 'done' && n.status !== 'failed' && n.status !== 'queued' && (
+                {n.status !== 'done' && n.status !== 'failed' && n.status !== 'queued' && n.status !== 'needsConfig' && (
                   stopped ? (
                     <button className="pmh-btn candy sm" onClick={continueAgent} disabled={status !== 'online'}>
                       ▶ Continue
