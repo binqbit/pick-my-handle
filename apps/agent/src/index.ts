@@ -18,6 +18,7 @@ function main(): void {
       config.openAiApiKey
         ? `   openai: key present · model ${config.openAiModel} · reasoning ${config.openAiReasoningEffort}`
         : '   openai: offline suggester (no key)',
+      `   vision: ${config.vision ? (config.openAiApiKey ? 'on (page screenshot sent to the model)' : 'on (inactive: no key)') : 'off'}`,
     ].join('\n'),
   );
 }

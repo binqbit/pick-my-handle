@@ -22,6 +22,7 @@ function makeDriver(config: AgentConfig): AgentDriver {
       openAiApiKey: config.openAiApiKey,
       openAiModel: config.openAiModel,
       openAiReasoningEffort: config.openAiReasoningEffort,
+      vision: config.vision,
     });
   }
   if (config.mode === 'playwright') {

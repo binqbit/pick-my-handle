@@ -559,10 +559,10 @@ export class BrowserSandbox {
     return { url: raw.url, title: raw.title, items };
   }
 
-  /** PNG screenshot of the current viewport as base64 (for LLM self-check). */
+  /** JPEG screenshot of the current viewport (not full page) as base64, for the vision LLM. */
   async screenshotBase64(): Promise<string> {
     const page = this.requirePage();
-    const buf = await page.screenshot({ type: 'jpeg', quality: 60 });
+    const buf = await page.screenshot({ type: 'jpeg', quality: 65, fullPage: false });
     return buf.toString('base64');
   }
 

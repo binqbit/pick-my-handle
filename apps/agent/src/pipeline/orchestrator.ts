@@ -96,7 +96,7 @@ export class PipelineOrchestrator {
   constructor(
     private readonly manager: SandboxManager,
     send: (e: AgentToUi) => void,
-    private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string } = {
+    private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string; vision?: boolean } = {
       openAiApiKey: null,
       openAiModel: 'gpt-4o-mini',
     },
@@ -476,6 +476,7 @@ export class PipelineOrchestrator {
       openAiApiKey: this.llm.openAiApiKey,
       openAiModel: this.llm.openAiModel,
       ...(this.llm.reasoningEffort ? { reasoningEffort: this.llm.reasoningEffort } : {}),
+      ...(this.llm.vision !== undefined ? { vision: this.llm.vision } : {}),
       // Technical detail → card only. Human sentences → chat.
       onProgress: (line) => this.setStatus(node, 'working', line),
       onSay: (message) => this.sayToChat(message, this.viewKey(node)),

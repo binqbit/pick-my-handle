@@ -1,11 +1,14 @@
 import type { BrandProfile } from '@pmh/core';
 import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../sandbox/browserSandbox.js';
+import { sendWithImageFallback, type RawResponse, type UserMessage } from './visionRequest.js';
 
 export interface FormAgentOptions {
   openAiApiKey: string | null;
   openAiModel: string;
   /** Reasoning depth for reasoning models (low|medium|high). Default high. */
   reasoningEffort?: string;
+  /** Attach a viewport screenshot to each planning call. Default true. */
+  vision?: boolean;
   /** Technical progress line, shown as the node "detail" on the card. */
   onProgress?: (line: string) => void;
   /** Return true to make the agent stop acting ASAP (user pressed Stop). */
@@ -224,7 +227,10 @@ export class FormAgent {
           !it.disabled && !it.isOtp && !it.isPassword && !(it.value && it.value.trim()),
       );
 
-      const plan = await this.plan(snap, facts, decisive, { goal, hint: turn === 0 ? extra.hint : undefined });
+      // Fresh viewport screenshot each turn (so after a no-op click the model
+      // sees e.g. a red validation error). Null when vision is off/failed.
+      const screenshot = await this.captureScreenshot(sandbox);
+      const plan = await this.plan(snap, facts, decisive, { goal, hint: turn === 0 ? extra.hint : undefined, screenshot });
       // Relay the planner's own human sentence about this step.
       if (plan.say) this.say(plan.say);
 
@@ -317,6 +323,24 @@ export class FormAgent {
     return { status: 'completed', completion: 'exhausted', note: 'reached the step limit' };
   }
 
+  /** Set once the model rejects images or screenshots keep failing; stops retries. */
+  private visionBroken = false;
+
+  private visionOn(): boolean {
+    return this.opts.vision !== false && !this.visionBroken;
+  }
+
+  private async captureScreenshot(sandbox: BrowserSandbox): Promise<string | null> {
+    if (!this.opts.openAiApiKey || !this.visionOn()) return null;
+    try {
+      return await sandbox.screenshotBase64();
+    } catch (e) {
+      // eslint-disable-next-line no-console
+      console.warn('[vision] screenshot failed, text-only this turn:', e instanceof Error ? e.message : e);
+      return null;
+    }
+  }
+
   /**
    * Ask the LLM to choose the next actions. Falls back to a deterministic
    * heuristic planner when there is no key (or on any LLM error) so the agent
@@ -326,44 +350,49 @@ export class FormAgent {
     snap: InteractableSnapshot,
     facts: Record<string, string>,
     decisive = false,
-    ctx: { goal?: 'login' | 'register'; hint?: string } = {},
+    ctx: { goal?: 'login' | 'register'; hint?: string; screenshot?: string | null } = {},
   ): Promise<PlanTurn> {
     if (!this.opts.openAiApiKey) return heuristicPlan(snap, facts, ctx.goal ?? 'register');
     try {
-      const res = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.opts.openAiApiKey}`,
-        },
-        body: JSON.stringify({
-          model: this.opts.openAiModel,
-          // Make the model THINK harder about which action to take (reasoning
-          // models only; ignored by non-reasoning ones). Default to "high".
-          reasoning_effort: this.opts.reasoningEffort ?? 'high',
-          messages: [
-            { role: 'system', content: SYSTEM_PROMPT },
-            {
-              role: 'user',
-              content: JSON.stringify({
-                page: { url: snap.url, title: snap.title },
-                facts,
-                elements: snap.items,
-                // When true, the user explicitly handed the decision to you:
-                // do NOT return needsHuman — make the most likely choice yourself.
-                mustDecide: decisive,
-                // "login" = SIGN IN with facts.username/password on an existing
-                // account (find a Sign in link/form); "register" = create one.
-                goal: ctx.goal ?? 'register',
-                // A direct instruction from the user to follow this turn.
-                ...(ctx.hint ? { userInstruction: ctx.hint } : {}),
-              }),
-            },
-          ],
-        }),
+      const text = JSON.stringify({
+        page: { url: snap.url, title: snap.title },
+        facts,
+        elements: snap.items,
+        // When true, the user explicitly handed the decision to you:
+        // do NOT return needsHuman — make the most likely choice yourself.
+        mustDecide: decisive,
+        // "login" = SIGN IN with facts.username/password on an existing
+        // account (find a Sign in link/form); "register" = create one.
+        goal: ctx.goal ?? 'register',
+        // A direct instruction from the user to follow this turn.
+        ...(ctx.hint ? { userInstruction: ctx.hint } : {}),
       });
-      if (!res.ok) throw new Error(`openai ${res.status}`);
-      const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+      // No `temperature` on purpose (reasoning models reject non-default values).
+      const send = async (msg: UserMessage): Promise<RawResponse> => {
+        const res = await fetch('https://api.openai.com/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.opts.openAiApiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.opts.openAiModel,
+            // Make the model THINK harder about which action to take (reasoning
+            // models only; ignored by non-reasoning ones). Default to "high".
+            reasoning_effort: this.opts.reasoningEffort ?? 'high',
+            messages: [{ role: 'system', content: SYSTEM_PROMPT }, msg],
+          }),
+        });
+        return { status: res.status, body: await res.text() };
+      };
+      const out = await sendWithImageFallback(text, ctx.screenshot, send);
+      if (out.imageRejected) {
+        this.visionBroken = true;
+        // eslint-disable-next-line no-console
+        console.warn('[vision] model rejected image input; disabling vision for this run. Detail:', out.body.slice(0, 200));
+      }
+      if (out.status < 200 || out.status >= 300) throw new Error(`openai ${out.status}`);
+      const data = JSON.parse(out.body) as { choices?: { message?: { content?: string } }[] };
       const content = data.choices?.[0]?.message?.content ?? '{}';
       return parsePlan(content);
     } catch (e) {
@@ -380,6 +409,16 @@ const SYSTEM_PROMPT =
   'of KNOWN facts (name, birthDay/birthMonth/birthMonthName/birthYear, email, phone, ' +
   'gender, bio, username, password), and a list of interactable ELEMENTS, each with: ref, ' +
   'kind (input|textarea|select|button), label, inputType, value, and (for selects) options.\n\n' +
+  'SCREENSHOT: next to the JSON you usually also receive a screenshot of the current ' +
+  'browser viewport. Use it to SEE what is really on the page: custom dropdowns and ' +
+  'whether they show a value or only a placeholder, validation errors in red (e.g. ' +
+  '"Select your birthday"), overlays/modals, cookie banners, captchas, and whether a ' +
+  'field is truly empty. Use it to decide WHAT to do, but always target actions with ' +
+  'the "ref" ids from the element list (the screenshot has no refs; match what you see ' +
+  'to elements by visible text/position/order). If the screenshot and the element list ' +
+  'disagree, trust the screenshot for state and the list for refs. If no screenshot ' +
+  'is attached, rely on the list alone. A red error after your last click means the ' +
+  'form was NOT accepted: fix the cause instead of clicking again.\n\n' +
   'GOAL: the input has a "goal" field. If goal="login", your job is to SIGN IN to ' +
   'an EXISTING account using facts.username (login/email) and facts.password. Put ' +
   'facts.username in the identifier field — it is often labelled "Email or phone", ' +

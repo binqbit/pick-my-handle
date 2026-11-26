@@ -1,6 +1,7 @@
 import { mkdir, appendFile, readFile, readdir } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { HumanReason, ServiceId, TaskId } from '@pmh/core';
+import { redactImages } from '../pipeline/visionRequest.js';
 
 /**
  * Structured, reproducible trace of a debug run. Every record captures a single
@@ -53,7 +54,9 @@ export class TraceLogger {
     this.file = join(this.dir, `${runId}.jsonl`);
   }
 
-  private async write(rec: TraceRecord): Promise<void> {
+  private async write(raw: TraceRecord): Promise<void> {
+    // Never persist screenshot bytes (data:image URLs) in the trace.
+    const rec = redactImages(raw);
     this.buffer.push(rec);
     try {
       await mkdir(this.dir, { recursive: true });

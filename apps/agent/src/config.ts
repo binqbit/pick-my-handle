@@ -33,6 +33,8 @@ export interface AgentConfig {
   openAiModel: string;
   /** Reasoning depth for reasoning-capable models: 'low' | 'medium' | 'high'. */
   openAiReasoningEffort: string;
+  /** Send a viewport screenshot to the form-agent LLM (AGENT_VISION, default true). */
+  vision: boolean;
 }
 
 function envStr(key: string, fallback: string): string {
@@ -62,5 +64,6 @@ export function loadConfig(): AgentConfig {
     openAiModel: envStr('OPENAI_MODEL', 'gpt-4o-mini'),
     /** Reasoning depth for reasoning-capable models (low | medium | high). */
     openAiReasoningEffort: envStr('OPENAI_REASONING_EFFORT', 'high'),
+    vision: envBool('AGENT_VISION', true),
   };
 }
