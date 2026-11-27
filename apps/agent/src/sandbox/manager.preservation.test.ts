@@ -8,6 +8,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 interface FakeContext {
   opts: Record<string, any>;
@@ -15,14 +18,10 @@ interface FakeContext {
   closed: boolean;
   cdp: { calls: Array<[string, unknown]>; detached: boolean };
 }
-interface FakeBrowser {
-  contexts: FakeContext[];
-  closed: boolean;
-}
 
 const state = vi.hoisted(() => ({
   launches: [] as Array<Record<string, any>>,
-  browsers: [] as any[],
+  contexts: [] as any[],
   spawns: [] as Array<{ cmd: string; args: string[]; proc: any }>,
   sockets: new Set<string>(),
   existing: new Set<string>(),
@@ -58,56 +57,44 @@ vi.mock('node:child_process', async () => {
   return { spawn, default: { spawn } };
 });
 
-vi.mock('playwright', () => {
-  const makeBrowser = () => {
-    const browser: any = {
-      contexts: [] as any[],
-      closed: false,
-      close: async () => {
-        browser.closed = true;
-      },
-      version: () => '130.0.0.0',
-      newContext: async (opts: Record<string, any>) => {
-        const cdp = {
-          calls: [] as Array<[string, unknown]>,
-          detached: false,
-          handlers: {} as Record<string, unknown>,
-        };
-        const page: any = { on: () => undefined, url: () => 'about:blank' };
-        const ctx: any = {
-          opts,
-          initScripts: [] as any[],
-          closed: false,
-          cdp,
-          addInitScript: async (fn: any) => {
-            ctx.initScripts.push(fn);
-          },
-          newPage: async () => page,
-          newCDPSession: async () => ({
-            on: () => undefined,
-            send: async (method: string, params?: unknown) => {
-              cdp.calls.push([method, params]);
-            },
-            detach: async () => {
-              cdp.detached = true;
-            },
-          }),
-          close: async () => {
-            ctx.closed = true;
-          },
-        };
-        browser.contexts.push(ctx);
-        return ctx;
-      },
-    };
-    return browser;
-  };
+vi.mock('patchright', () => {
   const chromium = {
-    launch: vi.fn(async (opts: Record<string, any>) => {
-      state.launches.push(opts);
-      const b = makeBrowser();
-      state.browsers.push(b);
-      return b;
+    launchPersistentContext: vi.fn(async (dir: string, opts: Record<string, any>) => {
+      state.launches.push({ ...opts, userDataDir: dir });
+      const cdp = {
+        calls: [] as Array<[string, unknown]>,
+        detached: false,
+        handlers: {} as Record<string, unknown>,
+      };
+      const page: any = { on: () => undefined, url: () => 'about:blank' };
+      const ctx: any = {
+        opts,
+        userDataDir: dir,
+        initScripts: [] as any[],
+        closed: false,
+        cdp,
+        addInitScript: async (fn: any) => {
+          ctx.initScripts.push(fn);
+        },
+        addCookies: async () => undefined,
+        cookies: async () => [],
+        pages: () => [page],
+        newPage: async () => page,
+        newCDPSession: async () => ({
+          on: () => undefined,
+          send: async (method: string, params?: unknown) => {
+            cdp.calls.push([method, params]);
+          },
+          detach: async () => {
+            cdp.detached = true;
+          },
+        }),
+        close: async () => {
+          ctx.closed = true;
+        },
+      };
+      state.contexts.push(ctx);
+      return ctx;
     }),
   };
   return { chromium, default: { chromium } };
@@ -116,6 +103,7 @@ vi.mock('playwright', () => {
 import { SandboxManager } from './manager.js';
 import { Screencast } from './screencast.js';
 
+const PROFILE_ROOT = mkdtempSync(join(tmpdir(), 'pmh-pres-'));
 const XVFB_BIN = '/run/current-system/sw/bin/Xvfb';
 
 const MANAGED_ENV = [
@@ -140,7 +128,7 @@ beforeEach(() => {
     delete process.env[k];
   }
   state.launches.length = 0;
-  state.browsers.length = 0;
+  state.contexts.length = 0;
   state.spawns.length = 0;
   state.sockets.clear();
   state.existing.clear();
@@ -163,7 +151,7 @@ afterEach(async () => {
 function newManager(opts: { headed?: boolean; browserPath?: string | null } = {}): SandboxManager {
   const m = new SandboxManager({
     headed: opts.headed ?? true,
-    dataDir: '/tmp/pmh-test',
+    dataDir: PROFILE_ROOT,
     ...(opts.browserPath !== undefined ? { browserPath: opts.browserPath } : {}),
   });
   managers.push(m);
@@ -175,13 +163,13 @@ const sid = (s: string) => s as never;
 describe('preservation: launch options and isolation', () => {
   it('AGENT_BROWSER_PATH (browserPath) becomes executablePath', async () => {
     const m = newManager({ browserPath: '/opt/chrome/chrome' });
-    await m.browserInstance();
+    await m.getOrCreate(sid('probe'));
     expect(state.launches.at(-1)!.executablePath).toBe('/opt/chrome/chrome');
   });
 
   it('no browserPath means no executablePath key', async () => {
     const m = newManager();
-    await m.browserInstance();
+    await m.getOrCreate(sid('probe'));
     expect('executablePath' in state.launches.at(-1)!).toBe(false);
   });
 
@@ -193,8 +181,8 @@ describe('preservation: launch options and isolation', () => {
     expect(a).not.toBe(b);
     expect(a2).toBe(a);
     expect(a.getContext()).not.toBe(b.getContext());
-    expect(state.browsers).toHaveLength(1);
-    expect(state.browsers[0].contexts).toHaveLength(2);
+    expect(state.contexts).toHaveLength(2);
+    expect(state.contexts[0].userDataDir).not.toBe(state.contexts[1].userDataDir);
   });
 
   it('dispose() closes all sandboxes and the browser and kills the started Xvfb', async () => {
@@ -203,9 +191,7 @@ describe('preservation: launch options and isolation', () => {
     await m.getOrCreate(sid('x'));
     expect(state.spawns).toHaveLength(1);
     await m.dispose();
-    const browser = state.browsers[0] as FakeBrowser;
-    expect(browser.contexts.every((c) => c.closed)).toBe(true);
-    expect(browser.closed).toBe(true);
+    expect(state.contexts.every((c: FakeContext) => c.closed)).toBe(true);
     expect(state.spawns[0]!.proc.kill).toHaveBeenCalledTimes(1);
     expect(state.spawns[0]!.proc.kill).toHaveBeenCalledWith('SIGTERM');
     expect(m.has(sid('github'))).toBe(false);
@@ -214,11 +200,14 @@ describe('preservation: launch options and isolation', () => {
   it('on a working Xvfb the context has no userAgent override and no platform patch; WebGL is only masked for SwiftShader', async () => {
     const m = newManager();
     const sb = await m.getOrCreate(sid('github'));
-    const ctx = state.browsers[0].contexts[0] as FakeContext;
+    const ctx = state.contexts[0] as FakeContext;
     expect(sb.getContext()).toBeTruthy();
     expect('userAgent' in ctx.opts).toBe(false);
-    expect(ctx.opts.locale).toBe('en-US');
-    expect(ctx.opts.viewport).toEqual({ width: 1280, height: 800 });
+    expect('locale' in ctx.opts).toBe(false);
+    expect('extraHTTPHeaders' in ctx.opts).toBe(false);
+    expect(ctx.opts.viewport).toBeNull();
+    expect(ctx.opts.args).toContain('--window-size=1280,800');
+    expect(ctx.opts.ignoreDefaultArgs).toBeUndefined();
     expect(ctx.initScripts.length).toBeGreaterThan(0);
     for (const fn of ctx.initScripts) {
       const src = String(fn);
@@ -238,7 +227,7 @@ describe('preservation: display selection', () => {
   ])('AGENT_USE_REAL_DISPLAY %s: private Xvfb display is used when ready', async (_n, val) => {
     if (val !== undefined) process.env.AGENT_USE_REAL_DISPLAY = val;
     const m = newManager({ headed: true });
-    await m.browserInstance();
+    await m.getOrCreate(sid('probe'));
     const launch = state.launches.at(-1)!;
     const display = state.spawns[0]!.args[0];
     expect(display).toMatch(/^:\d+$/);
@@ -249,7 +238,7 @@ describe('preservation: display selection', () => {
   it('AGENT_HEADED=false never yields a user-visible display (Xvfb ready)', async () => {
     process.env.AGENT_HEADED = 'false';
     const m = newManager({ headed: false });
-    await m.browserInstance();
+    await m.getOrCreate(sid('probe'));
     const launch = state.launches.at(-1)!;
     expect(launch.env.DISPLAY).toBe(state.spawns[0]!.args[0]);
     expect(launch.env.DISPLAY).not.toBe(':0');
@@ -259,7 +248,7 @@ describe('preservation: display selection', () => {
     process.env.AGENT_HEADED = 'false';
     process.env.DISPLAY = ':0';
     const m = newManager({ headed: false });
-    await m.browserInstance();
+    await m.getOrCreate(sid('probe'));
     const launch = state.launches.at(-1)!;
     expect(launch.env.DISPLAY).toBe(state.spawns[0]!.args[0]);
     expect(launch.env.DISPLAY).not.toBe(':0');
@@ -270,7 +259,7 @@ describe('preservation: screencast and input CDP call sequence', () => {
   it('start, input events and stop produce the recorded CDP calls', async () => {
     const m = newManager();
     const sb = await m.getOrCreate(sid('github'));
-    const ctx = state.browsers[0].contexts[0] as FakeContext;
+    const ctx = state.contexts[0] as FakeContext;
     const sc = new Screencast(sb, () => undefined);
     await sc.start();
     await sc.input({ kind: 'mousemove', x: 1, y: 2 } as never);
@@ -322,7 +311,7 @@ describe('preservation properties (fast-check)', () => {
         fc.uniqueArray(fc.constantFrom(...SERVICES), { minLength: 1, maxLength: 4 }),
         async (browserPath, services) => {
           state.launches.length = 0;
-          state.browsers.length = 0;
+          state.contexts.length = 0;
           state.spawns.length = 0;
           const m = newManager({ browserPath });
           const boxes = [];
@@ -330,13 +319,10 @@ describe('preservation properties (fast-check)', () => {
 
           expect(state.launches.at(-1)!.executablePath).toBe(browserPath);
           expect(new Set(boxes.map((b) => b.getContext())).size).toBe(services.length);
-          expect(state.browsers).toHaveLength(1);
+          expect(state.contexts).toHaveLength(services.length);
 
           await m.dispose();
-          const browser = state.browsers[0] as FakeBrowser;
-          expect(browser.closed).toBe(true);
-          expect(browser.contexts).toHaveLength(services.length);
-          expect(browser.contexts.every((c) => c.closed)).toBe(true);
+          expect(state.contexts.every((c: FakeContext) => c.closed)).toBe(true);
           expect(state.spawns).toHaveLength(1);
           expect(state.spawns[0]!.proc.kill).toHaveBeenCalledWith('SIGTERM');
         },
@@ -364,7 +350,7 @@ describe('preservation properties (fast-check)', () => {
             state.launches.length = 0;
             state.spawns.length = 0;
             const m = newManager();
-            await m.browserInstance();
+            await m.getOrCreate(sid('probe'));
             const env = state.launches.at(-1)!.env as Record<string, string | undefined>;
             for (const [k, v] of Object.entries(base)) expect(env[k]).toBe(v);
             await m.dispose();

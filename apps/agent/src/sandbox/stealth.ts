@@ -3,7 +3,9 @@
  *
  * - xvfb: headed Chrome on a private virtual display already reports a
  *   consistent real UA and platform, so no userAgent/platform override is set.
- *   SwiftShader WebGL strings are still masked (GPU-less hosts expose them).
+ *   Init scripts run in the MAIN world under Patchright (addInitScript).
+ *   WebGL is NOT masked: a main-world-only mask makes worker values
+ *   inconsistent with the page (a detectable signal), so SwiftShader is left as is.
  * - headless: the engine leaks "HeadlessChrome" and SwiftShader, so the user
  *   agent, platform and unmasked WebGL strings are normalized.
  *
@@ -13,24 +15,13 @@
 
 export type StealthMode = 'xvfb' | 'headless';
 
-/** Patches that are true on a normal browser and only differ under automation. */
-const BASE_PATCHES = `
-  try {
-    Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => undefined, configurable: true });
-  } catch (e) {}
-  try { delete navigator.webdriver; } catch (e) {}
-  if (!window.chrome) window.chrome = { runtime: {} };
-  try {
-    const perms = navigator.permissions;
-    if (perms && perms.query) {
-      const orig = perms.query.bind(perms);
-      perms.query = (d) =>
-        d && d.name === 'notifications'
-          ? Promise.resolve({ state: 'default', onchange: null })
-          : orig(d);
-    }
-  } catch (e) {}
-`;
+/**
+ * Patchright's driver already removes the automation switches (no
+ * --enable-automation, AutomationControlled disabled), so navigator.webdriver is
+ * false on real Chrome and window.chrome / permissions are genuine. We do not
+ * patch them: a stub would be MORE detectable than the real objects.
+ */
+const BASE_PATCHES = ``;
 
 /** Headless only: platform override (headed Chrome already reports it). */
 const PLATFORM_PATCH = `
@@ -67,7 +58,10 @@ const WEBGL_PATCH = `
 `;
 
 export function stealthInitScript(mode: StealthMode): string {
-  const body = BASE_PATCHES + WEBGL_PATCH + (mode === 'headless' ? PLATFORM_PATCH : '');
+  // The WebGL mask only patches the main world: workers still report the real
+  // renderer, which deviceandbrowserinfo flags as hasInconsistentWorkerValues
+  // (verified live). So it is applied to the headless fallback only.
+  const body = BASE_PATCHES + (mode === 'headless' ? WEBGL_PATCH + PLATFORM_PATCH : '');
   return `(() => {${body}})();`;
 }
 
@@ -88,14 +82,15 @@ export function buildUserAgent(browserVersion: string | undefined): string {
   return `Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${major}.0.0.0 Safari/537.36`;
 }
 
-/** Context options for a mode. Xvfb sets no userAgent override. */
+/**
+ * Context options for a mode. Headed (Xvfb) Chrome gets NO overrides: no UA, no
+ * locale, no headers (Patchright recommends real defaults). Only the headless
+ * fallback gets the UA fix. The viewport is never fixed (the window size is
+ * pinned with --window-size at launch).
+ */
 export function contextOptionsFor(
   mode: StealthMode | undefined,
   browserVersion?: string,
-): { locale: string; viewport: { width: number; height: number }; userAgent?: string } {
-  return {
-    locale: 'en-US',
-    viewport: { width: 1280, height: 800 },
-    ...(mode === 'headless' ? { userAgent: buildUserAgent(browserVersion) } : {}),
-  };
+): { userAgent?: string } {
+  return mode === 'headless' ? { userAgent: buildUserAgent(browserVersion) } : {};
 }

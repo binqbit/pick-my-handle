@@ -793,8 +793,7 @@ export class PipelineOrchestrator {
     try {
       // The mailbox agent runs in ITS OWN isolated session (restored from the
       // mailbox's saved cookies) and reads the code.
-      const browser = await this.manager.browserInstance();
-      const reader = new EmailCodeReader(browser);
+      const reader = new EmailCodeReader(this.manager);
       const code = await reader.fetchCode(mailbox, { providerId: this.emailId });
       if (!code) {
         this.sayToChat(`The ${mailbox.displayName} agent couldn't find a code yet.`, viewKey);

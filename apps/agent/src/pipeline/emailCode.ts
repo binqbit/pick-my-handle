@@ -1,12 +1,11 @@
-import type { Browser } from 'playwright';
-import { BrowserSandbox } from '../sandbox/browserSandbox.js';
+import type { SandboxManager } from '../sandbox/manager.js';
 import type { NodeSession } from './sessionRegistry.js';
 
 /**
  * Reads a verification CODE from a saved, authenticated mailbox session so the
  * agent can enter it itself instead of pausing for the user.
  *
- * It opens a SHORT-LIVED sandbox restored from the mailbox's storageState (the
+ * It opens a SHORT-LIVED sandbox (own profile dir) restored from the mailbox's storageState (the
  * cookies saved when the mailbox was created/signed in), navigates to the inbox,
  * and scans the newest messages for a one-time code. Read-only: it never sends
  * mail or changes anything. Falls back to null (→ the caller pauses for the
@@ -34,7 +33,7 @@ export function extractCode(text: string): string | null {
 }
 
 export class EmailCodeReader {
-  constructor(private readonly browser: Browser) {}
+  constructor(private readonly manager: Pick<SandboxManager, 'openTransient'>) {}
 
   /**
    * Try to fetch a fresh verification code from the mailbox described by `email`
@@ -45,9 +44,14 @@ export class EmailCodeReader {
     const inbox = PROVIDER_INBOX[opts.providerId];
     if (!inbox) return null;
 
-    const sb = new BrowserSandbox(this.browser, `codereader:${email.nodeId}`);
+    let sb: Awaited<ReturnType<SandboxManager['openTransient']>> | null = null;
     try {
-      await sb.open({ sessionId: 'codereader', service: 'codereader', storageState: email.storageState, lastUrl: inbox });
+      sb = await this.manager.openTransient(`codereader_${email.nodeId}`, {
+        sessionId: 'codereader',
+        service: 'codereader',
+        storageState: email.storageState,
+        lastUrl: inbox,
+      });
       await sb.run({ kind: 'navigate', url: inbox });
       await sb.waitReady();
 
@@ -68,7 +72,7 @@ export class EmailCodeReader {
     } catch {
       return null;
     } finally {
-      await sb.close();
+      await sb?.close();
     }
   }
 }

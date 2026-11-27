@@ -1,10 +1,12 @@
-import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync, lstatSync, mkdirSync, readlinkSync, unlinkSync } from 'node:fs';
+import { hostname } from 'node:os';
 import { resolve } from 'node:path';
-import { chromium, type Browser } from 'playwright';
+import { chromium, type BrowserContext } from 'patchright';
 import type { ServiceId } from '@pmh/core';
 import { BrowserSandbox } from './browserSandbox.js';
 import type { SandboxSnapshot } from './types.js';
+import { contextOptionsFor } from './stealth.js';
 
 export interface SandboxManagerOptions {
   headed: boolean;
@@ -50,6 +52,46 @@ const STDERR_TAIL_CHARS = 1000;
 
 const log = (msg: string) => console.log(`[sandbox] ${msg}`);
 const warn = (msg: string) => console.warn(`[sandbox] ${msg}`);
+
+/**
+ * Remove Chrome's Singleton{Lock,Cookie,Socket} files left by a crashed run.
+ * The lock is a symlink "<host>-<pid>"; it is only removed when that pid is not
+ * alive, so a live Chrome using the profile is never disturbed.
+ */
+export function clearStaleProfileLocks(dir: string): void {
+  const lock = `${dir}/SingletonLock`;
+  try {
+    lstatSync(lock);
+  } catch {
+    return;
+  }
+  let alive = false;
+  try {
+    const m = /^(.*)-(\d+)$/.exec(readlinkSync(lock));
+    const pid = Number(m?.[2]);
+    // A lock from another host name can never be ours: Chrome refuses it too.
+    if (pid && m?.[1] === hostname()) {
+      try {
+        process.kill(pid, 0);
+        alive = true;
+      } catch (e) {
+        alive = (e as NodeJS.ErrnoException).code === 'EPERM';
+      }
+    }
+  } catch {
+    /* unreadable: treat as stale */
+  }
+  if (alive) return;
+  for (const f of ['SingletonLock', 'SingletonCookie', 'SingletonSocket']) {
+    try {
+      // unlink (not rmSync): the lock is a dangling symlink, which rmSync skips.
+      unlinkSync(`${dir}/${f}`);
+    } catch {
+      /* not present */
+    }
+  }
+  log(`removed stale profile locks in ${dir}`);
+}
 
 /**
  * Build the browser process environment explicitly: strip every variable that
@@ -152,7 +194,9 @@ export async function startXvfb(
 }
 
 /**
- * Owns the single Playwright Browser and the set of per-service sandboxes.
+ * Owns the per-node sandboxes. Each node launches its own persistent Chrome
+ * profile (Patchright launchPersistentContext) under <dataDir>/profiles/<key>;
+ * all of them share one private Xvfb display.
  *
  * Display selection order: a private Xvfb virtual display first (headed Chrome,
  * so sites see a real "Chrome/N" engine rather than "HeadlessChrome"), then
@@ -162,11 +206,11 @@ export async function startXvfb(
  * overrides apply to headless only (see stealth.ts). The live view is streamed
  * to the app via CDP regardless.
  *
- * Isolation guarantee: at most ONE sandbox (one BrowserContext) per service id,
- * so sessions never share cookies/credentials across services (design §2).
+ * Isolation guarantee: at most ONE sandbox (one profile dir, one Chrome process)
+ * per node key, so sessions never share cookies/credentials (design §2).
  */
 export class SandboxManager {
-  private browser: Browser | null = null;
+  private readonly opening = new Map<ServiceId, Promise<BrowserSandbox>>();
   private readonly sandboxes = new Map<ServiceId, BrowserSandbox>();
   private xvfb: ChildProcess | null = null;
   private selection: Promise<DisplaySelection> | null = null;
@@ -232,67 +276,125 @@ export class SandboxManager {
     return { kind: 'headless', reason };
   }
 
-  private async ensureBrowser(): Promise<Browser> {
-    if (this.browser) return this.browser;
-
+  /** Display + launch settings shared by every node's Chrome process. */
+  private async launchSettings(): Promise<{ sel: DisplaySelection; xvfbMode: boolean }> {
     const sel = await this.selectDisplay();
-    const xvfbMode = sel.kind === 'xvfb';
+    this.selectedMode = sel.kind;
+    return { sel, xvfbMode: sel.kind === 'xvfb' };
+  }
+
+  /**
+   * Launch one persistent Chrome profile (its own Chrome process) on the shared
+   * private Xvfb display (or headless). Patchright recommends a persistent,
+   * headed, real-Chrome context with no custom UA / headers and no fixed
+   * viewport; the window size is pinned with --window-size so screencast and
+   * page analysis see a stable layout.
+   */
+  private async launchProfile(profileKey: string): Promise<BrowserContext> {
+    const { sel, xvfbMode } = await this.launchSettings();
+    const userDataDir = this.profileDir(profileKey);
+    mkdirSync(userDataDir, { recursive: true });
+    clearStaleProfileLocks(userDataDir);
+
     const args = [
-      // Reduce automation fingerprints used to block bots.
-      '--disable-blink-features=AutomationControlled',
       '--no-first-run',
       '--no-default-browser-check',
       '--window-size=1280,800',
+      '--window-position=0,0',
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
       xvfbMode ? '--ozone-platform=x11' : '--headless=new',
     ];
-    const launchOpts = {
+    const launchOpts: Parameters<typeof chromium.launchPersistentContext>[1] = {
       headless: !xvfbMode,
       ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
-      env: buildBrowserEnv(xvfbMode ? sel.display : undefined),
+      env: buildBrowserEnv(sel.kind === 'xvfb' ? sel.display : undefined) as Record<string, string>,
       args,
-      ignoreDefaultArgs: ['--enable-automation'],
+      // Patchright recommends no fixed viewport: the window size is the layout.
+      viewport: null,
+      // Only the headless fallback leaks "HeadlessChrome"; headed Chrome keeps
+      // its real UA (no override).
+      ...(xvfbMode ? {} : contextOptionsFor('headless', this.headlessChromeVersion())),
     };
     log(
-      `launching browser: executablePath=${this.opts.browserPath ?? '(bundled)'} headless=${launchOpts.headless} args=${args.join(' ')}`,
+      `launching profile ${profileKey}: executablePath=${this.opts.browserPath ?? '(bundled)'} headless=${launchOpts.headless} userDataDir=${userDataDir} args=${args.join(' ')}`,
     );
-
     try {
-      this.browser = await chromium.launch(launchOpts);
+      return await chromium.launchPersistentContext(userDataDir, launchOpts);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (xvfbMode) throw e;
       throw new Error(
-        `Cannot start a sandbox browser: Xvfb unavailable (${sel.reason}) and headless launch failed (${msg})`,
+        `Cannot start a sandbox browser: Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}) and headless launch failed (${msg})`,
       );
     }
-    this.selectedMode = sel.kind;
-    return this.browser;
   }
 
-  /** The user-data dir root for persistent per-service profiles. */
-  private profileRoot(): string {
-    return resolve(this.opts.dataDir, 'profiles');
+  /** Chrome version string for the headless UA fix (best effort). */
+  private headlessChromeVersion(): string | undefined {
+    if (!this.opts.browserPath) return undefined;
+    try {
+      const out = execFileSync(this.opts.browserPath, ['--version'], { timeout: 5000, encoding: 'utf8' });
+      return /(\d+\.\d+\.\d+\.\d+)/.exec(out)?.[1];
+    } catch {
+      return undefined;
+    }
   }
 
-  /** Get (or lazily create) the single sandbox for a service. */
+  /** The per-node profile directory: <dataDir>/profiles/<viewKey>. */
+  profileDir(viewKey: string): string {
+    return resolve(this.opts.dataDir, 'profiles', viewKey.replace(/[^A-Za-z0-9._-]+/g, '_'));
+  }
+
+  /**
+   * Get (or lazily create) the single sandbox for a node. Each node owns its
+   * own persistent Chrome profile, so cookies never cross nodes.
+   */
   async getOrCreate(service: ServiceId, restoreFrom?: SandboxSnapshot): Promise<BrowserSandbox> {
     const existing = this.sandboxes.get(service);
     if (existing) return existing;
+    const pending = this.opening.get(service);
+    if (pending) return pending;
 
-    const browser = await this.ensureBrowser();
-    const sandbox = new BrowserSandbox(browser, service, restoreFrom?.sessionId, this.selectedMode ?? undefined);
-    await sandbox.open(restoreFrom);
-    this.sandboxes.set(service, sandbox);
+    const p = (async () => {
+      await this.launchSettings();
+      const sandbox = new BrowserSandbox(
+        () => this.launchProfile(service),
+        service,
+        restoreFrom?.sessionId,
+        this.selectedMode ?? undefined,
+      );
+      await sandbox.open(restoreFrom);
+      this.sandboxes.set(service, sandbox);
+      return sandbox;
+    })();
+    this.opening.set(service, p);
+    try {
+      return await p;
+    } finally {
+      this.opening.delete(service);
+    }
+  }
+
+  /**
+   * Open a SHORT-LIVED sandbox with its own profile dir (e.g. the mailbox code
+   * reader). It is not registered under a node key; the caller must close() it.
+   * The saved storageState is always applied (the profile may be stale).
+   */
+  async openTransient(profileKey: string, restoreFrom?: SandboxSnapshot): Promise<BrowserSandbox> {
+    await this.launchSettings();
+    const sandbox = new BrowserSandbox(
+      () => this.launchProfile(profileKey),
+      profileKey,
+      undefined,
+      this.selectedMode ?? undefined,
+    );
+    await sandbox.open(restoreFrom, { forceRestore: true });
     return sandbox;
   }
 
   has(service: ServiceId): boolean {
     return this.sandboxes.has(service);
-  }
-
-  /** The shared Browser (launching it if needed) — e.g. for a code-reader tab. */
-  async browserInstance(): Promise<Browser> {
-    return this.ensureBrowser();
   }
 
   /** The existing sandbox for a service, if any (no creation). */
@@ -310,10 +412,9 @@ export class SandboxManager {
 
   /** Tear everything down (closes the browser and any Xvfb we started). */
   async dispose(): Promise<void> {
+    await Promise.allSettled([...this.opening.values()]);
     for (const sb of this.sandboxes.values()) await sb.close();
     this.sandboxes.clear();
-    await this.browser?.close().catch(() => undefined);
-    this.browser = null;
     const xvfb = this.xvfb;
     this.xvfb = null;
     this.selection = null;

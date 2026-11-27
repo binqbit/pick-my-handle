@@ -11,6 +11,9 @@ import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 type XvfbMode = 'live' | 'dead' | 'enoent';
 
@@ -53,12 +56,19 @@ vi.mock('node:child_process', async () => {
   return { spawn, default: { spawn } };
 });
 
-vi.mock('playwright', () => {
-  const browser = { close: async () => undefined, version: () => '130.0.0.0' };
+vi.mock('patchright', () => {
+  const makeContext = () => ({
+    pages: () => [{ on: () => undefined, url: () => 'about:blank', goto: async () => null }],
+    newPage: async () => ({ on: () => undefined, url: () => 'about:blank' }),
+    addInitScript: async () => undefined,
+    addCookies: async () => undefined,
+    cookies: async () => [],
+    close: async () => undefined,
+  });
   const chromium = {
-    launch: vi.fn(async (opts: Record<string, any>) => {
+    launchPersistentContext: vi.fn(async (_dir: string, opts: Record<string, any>) => {
       state.launches.push(opts);
-      return browser;
+      return makeContext();
     }),
   };
   return { chromium, default: { chromium } };
@@ -67,6 +77,7 @@ vi.mock('playwright', () => {
 import { SandboxManager } from './manager.js';
 import { BrowserSandbox } from './browserSandbox.js';
 
+const PROFILE_ROOT = mkdtempSync(join(tmpdir(), 'pmh-bug-'));
 const XVFB_BIN = '/run/current-system/sw/bin/Xvfb';
 const CHROME_BIN = '/run/current-system/sw/bin/google-chrome';
 
@@ -124,9 +135,9 @@ async function runLaunch(
   if (opts.display !== undefined) {
     vi.spyOn(Math, 'random').mockReturnValue((opts.display - 99) / 400);
   }
-  const manager = new SandboxManager({ headed: opts.headed ?? true, dataDir: '/tmp/pmh-test' });
+  const manager = new SandboxManager({ headed: opts.headed ?? true, dataDir: PROFILE_ROOT });
   try {
-    await manager.browserInstance();
+    await manager.getOrCreate('probe' as never);
     return { launch: state.launches.at(-1), manager };
   } catch (error) {
     return { error, manager };
@@ -216,7 +227,7 @@ async function findChrome(): Promise<string | null> {
   if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
   if (fs.existsSync(CHROME_BIN)) return CHROME_BIN;
   try {
-    const pw = await vi.importActual<typeof import('playwright')>('playwright');
+    const pw = await vi.importActual<typeof import('patchright')>('patchright');
     const p = pw.chromium.executablePath();
     if (p && fs.existsSync(p)) return p;
   } catch {
@@ -229,17 +240,23 @@ const chromePath = await findChrome();
 
 describe.skipIf(!chromePath)('case 6: headless signals (integration)', () => {
   it('headless fallback shows no HeadlessChrome and no SwiftShader', { timeout: 60_000 }, async () => {
-    const pw = await vi.importActual<typeof import('playwright')>('playwright');
-    const browser = await pw.chromium.launch({
-      headless: true,
-      executablePath: chromePath!,
-      args: ['--headless=new', '--disable-blink-features=AutomationControlled'],
-      ignoreDefaultArgs: ['--enable-automation'],
-    });
+    const pw = await vi.importActual<typeof import('patchright')>('patchright');
+    const dir = mkdtempSync(join(tmpdir(), 'pmh-headless-'));
+    const { contextOptionsFor } = await import('./stealth.js');
+    const sandbox = new BrowserSandbox(
+      () =>
+        pw.chromium.launchPersistentContext(dir, {
+          headless: true,
+          executablePath: chromePath!,
+          args: ['--headless=new'],
+          viewport: null,
+          ...contextOptionsFor('headless', '130.0.0.0'),
+        }),
+      'signals-test',
+      undefined,
+      'headless',
+    );
     try {
-      // Mode is passed by the fixed code; the unfixed constructor ignores extras.
-      const Ctor = BrowserSandbox as unknown as new (...a: unknown[]) => BrowserSandbox;
-      const sandbox = new Ctor(browser, 'signals-test', undefined, 'headless');
       await sandbox.open();
       const page = sandbox.getPage()!;
       await page.goto('data:text/html,<p>signals</p>');
@@ -252,13 +269,13 @@ describe.skipIf(!chromePath)('case 6: headless signals (integration)', () => {
           webdriver: navigator.webdriver,
           renderer: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '',
         };
-      })()`)) as { ua: string; webdriver?: boolean; renderer: string };
+      })()`, undefined, {}, false)) as { ua: string; webdriver?: boolean; renderer: string };
       await sandbox.close();
       expect(signals.webdriver).not.toBe(true);
       expect(signals.ua).not.toContain('HeadlessChrome');
       expect(signals.renderer).not.toContain('SwiftShader');
     } finally {
-      await browser.close();
+      await sandbox.close();
     }
   });
 });

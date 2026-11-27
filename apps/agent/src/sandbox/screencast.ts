@@ -1,4 +1,4 @@
-import type { CDPSession } from 'playwright';
+import type { CDPSession } from 'patchright';
 import type { SandboxInput, ServiceId } from '@pmh/core';
 import type { BrowserSandbox } from './browserSandbox.js';
 

@@ -82,7 +82,13 @@ function buildCollectorScript(): string {
   const doc = document;
   const win = window;
   const out = [];
-  let counter = typeof win.__pmhBlkCounter === 'number' ? win.__pmhBlkCounter : 0;
+  // Counter is derived from the DOM (not a window global): under Patchright
+  // page.evaluate runs in an isolated world whose globals can be recreated.
+  let counter = 0;
+  for (const e of Array.from(doc.querySelectorAll('[data-pmh-blk]'))) {
+    const m = /^pmh-blk-(\\d+)$/.exec(e.getAttribute('data-pmh-blk') || '');
+    if (m && Number(m[1]) >= counter) counter = Number(m[1]) + 1;
+  }
   const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
   const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
   const anchorRe = /recaptcha\\/(api2|enterprise)\\/anchor/i;
@@ -180,7 +186,6 @@ function buildCollectorScript(): string {
     }
   }
 
-  win.__pmhBlkCounter = counter;
   return out;
 })()`;
 }

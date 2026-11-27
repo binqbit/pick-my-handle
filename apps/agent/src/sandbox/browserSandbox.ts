@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext, Page } from 'playwright';
+import type { BrowserContext, Page } from 'patchright';
 import type { ServiceId, SessionId } from '@pmh/core';
 import type {
   PendingHandoff,
@@ -6,7 +6,7 @@ import type {
   SandboxActionResult,
   SandboxSnapshot,
 } from './types.js';
-import { contextOptionsFor, STEALTH_INIT_SCRIPT } from './stealth.js';
+import { STEALTH_INIT_SCRIPT } from './stealth.js';
 
 let sessionCounter = 0;
 function newSessionId(service: ServiceId): SessionId {
@@ -50,7 +50,7 @@ export interface FormActionCmd {
 /**
  * One ISOLATED browser session for a single service.
  *
- * Isolation: each sandbox owns its own Playwright BrowserContext — an
+ * Isolation: each sandbox owns its own persistent Chrome profile — an
  * independent cookie jar + localStorage. Credentials never cross between
  * services (design §2). The context is created either fresh or by restoring a
  * saved storageState snapshot (resume-after-pause).
@@ -64,30 +64,50 @@ export class BrowserSandbox {
   private page: Page | null = null;
 
   constructor(
-    private readonly browser: Browser,
+    /** Launches this node's persistent Chrome profile (owned by SandboxManager). */
+    private readonly launch: () => Promise<BrowserContext>,
     readonly service: ServiceId,
     sessionId?: SessionId,
-    /** Display mode the browser was launched in (used by stealth, task 3.2). */
+    /** Display mode the browser was launched in (selects the stealth script). */
     readonly mode?: 'xvfb' | 'headless',
   ) {
     this.sessionId = sessionId ?? newSessionId(service);
   }
 
-  /** Open a fresh isolated context, or restore one from a saved snapshot. */
-  async open(restoreFrom?: SandboxSnapshot): Promise<void> {
+  /**
+   * Open this node's persistent profile. The profile dir already restores
+   * cookies/localStorage across restarts, so a saved storageState is only a
+   * fallback: it is applied when the profile has no cookies yet (fresh or wiped
+   * profile) or when `forceRestore` is set (short-lived mailbox reader).
+   */
+  async open(restoreFrom?: SandboxSnapshot, opts: { forceRestore?: boolean } = {}): Promise<void> {
     if (this.context) return;
-    // Xvfb (headed) mode reports a consistent real fingerprint, so no UA /
-    // platform / WebGL override is applied. Headless mode normalizes the UA,
-    // platform and WebGL strings (see stealth.ts).
     const mode = this.mode ?? 'xvfb';
-    this.context = await this.browser.newContext({
-      ...contextOptionsFor(mode, this.browser.version()),
-      ...(restoreFrom?.storageState ? { storageState: restoreFrom.storageState as never } : {}),
-    });
+    const context = await this.launch();
+    this.context = context;
 
-    await this.context.addInitScript(STEALTH_INIT_SCRIPT[mode]);
+    // Patchright runs init scripts in the main world, so this reaches page code.
+    const script = STEALTH_INIT_SCRIPT[mode];
+    if (script) await context.addInitScript(script);
 
-    this.page = await this.context.newPage();
+    const state = restoreFrom?.storageState as
+      | { cookies?: Parameters<BrowserContext['addCookies']>[0]; origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }> }
+      | undefined;
+    if (state && (opts.forceRestore || (await context.cookies().catch(() => [])).length === 0)) {
+      if (state.cookies?.length) await context.addCookies(state.cookies).catch(() => undefined);
+      for (const o of state.origins ?? []) {
+        if (!o.localStorage?.length) continue;
+        // Set localStorage entries the first time a document of that origin loads.
+        const entries = JSON.stringify(o.localStorage);
+        await context
+          .addInitScript(
+            `(() => { try { if (location.origin === ${JSON.stringify(o.origin)}) { for (const e of ${entries}) if (localStorage.getItem(e.name) === null) localStorage.setItem(e.name, e.value); } } catch (e) {} })();`,
+          )
+          .catch(() => undefined);
+      }
+    }
+
+    this.page = context.pages()[0] ?? (await context.newPage());
     if (restoreFrom?.lastUrl) {
       // Re-navigate so the user resumes on the same page (best effort).
       try {
@@ -395,11 +415,17 @@ export class BrowserSandbox {
         querySelectorAll: (s: string) => ArrayLike<Record<string, unknown>>;
         title?: string;
       };
-      const win = globalThis as { location?: { href?: string }; __pmhRefCounter?: number };
+      const win = globalThis as { location?: { href?: string } };
       const out: Array<Record<string, unknown>> = [];
       // Persist the ref counter on window so refs stay unique across repeated
       // snapshots (otherwise a reset counter collides with earlier refs).
-      let counter = typeof win.__pmhRefCounter === 'number' ? win.__pmhRefCounter : 0;
+      // Derived from the DOM (not a window global): Patchright evaluates in an
+      // isolated world whose globals are not guaranteed to persist.
+      let counter = 0;
+      for (const e of Array.from(doc.querySelectorAll('[data-pmh-ref]'))) {
+        const m = /^pmh(\d+)$/.exec((e as unknown as { getAttribute: (a: string) => string | null }).getAttribute('data-pmh-ref') || '');
+        if (m && Number(m[1]) >= counter) counter = Number(m[1]) + 1;
+      }
 
       const all = Array.from(
         doc.querySelectorAll(
@@ -527,7 +553,6 @@ export class BrowserSandbox {
         });
       }
 
-      win.__pmhRefCounter = counter;
       return { url: win.location?.href ?? '', title: doc.title ?? '', items: out };
     });
 
@@ -679,7 +704,7 @@ export class BrowserSandbox {
    * pauses before/after, then press. Falls back to a plain click if the
    * geometry isn't available.
    */
-  private async humanClick(loc: import('playwright').Locator): Promise<void> {
+  private async humanClick(loc: import('patchright').Locator): Promise<void> {
     const page = this.requirePage();
     try {
       await loc.scrollIntoViewIfNeeded().catch(() => undefined);
@@ -716,7 +741,7 @@ export class BrowserSandbox {
    * with small randomized delays (and the odd longer pause), instead of an
    * instant fill() that sites flag as automation.
    */
-  private async humanType(loc: import('playwright').Locator, value: string): Promise<void> {
+  private async humanType(loc: import('patchright').Locator, value: string): Promise<void> {
     try {
       await loc.scrollIntoViewIfNeeded().catch(() => undefined);
       await loc.click({ timeout: 2500 }).catch(() => undefined);
