@@ -57,7 +57,7 @@ vi.mock('node:child_process', async () => {
   return { spawn, default: { spawn } };
 });
 
-vi.mock('patchright', () => {
+vi.mock('playwright', () => {
   const chromium = {
     launchPersistentContext: vi.fn(async (dir: string, opts: Record<string, any>) => {
       state.launches.push({ ...opts, userDataDir: dir });
@@ -197,7 +197,7 @@ describe('preservation: launch options and isolation', () => {
     expect(m.has(sid('github'))).toBe(false);
   });
 
-  it('on a working Xvfb the context has no userAgent override and no platform patch; WebGL is only masked for SwiftShader', async () => {
+  it('on a working Xvfb the context has no userAgent override and no init scripts without a storageState', async () => {
     const m = newManager();
     const sb = await m.getOrCreate(sid('github'));
     const ctx = state.contexts[0] as FakeContext;
@@ -208,15 +208,33 @@ describe('preservation: launch options and isolation', () => {
     expect(ctx.opts.viewport).toBeNull();
     expect(ctx.opts.args).toContain('--window-size=1280,800');
     expect(ctx.opts.ignoreDefaultArgs).toBeUndefined();
-    expect(ctx.initScripts.length).toBeGreaterThan(0);
-    for (const fn of ctx.initScripts) {
-      const src = String(fn);
-      // No platform/UA override in Xvfb mode (headed Chrome reports them).
-      expect(src).not.toMatch(/platform|userAgent/i);
-      // WebGL masking is allowed (GPU-less hosts expose SwiftShader), but it
-      // must only rewrite values that are SwiftShader.
-      if (/getParameter/.test(src)) expect(src).toMatch(/swiftshader/i);
-    }
+    expect(ctx.initScripts).toHaveLength(0);
+  });
+
+  it('the only init script is the localStorage restore, and only when the storageState has localStorage', async () => {
+    const m = newManager();
+    const origin = 'https://example.test';
+    await m.getOrCreate(sid('github'), {
+      sessionId: 's1',
+      service: 'github',
+      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: 'k', value: 'v' }] }] },
+      lastUrl: '',
+    } as never);
+    const ctx = state.contexts[0] as FakeContext;
+    expect(ctx.initScripts).toHaveLength(1);
+    const src = String(ctx.initScripts[0]);
+    expect(src).toContain('localStorage.setItem');
+    expect(src).toContain(JSON.stringify(origin));
+    expect(src).not.toMatch(/Navigator\.prototype|navigator\.|userAgent|platform|getParameter|UNMASKED_|defineProperty/);
+
+    // A storageState without localStorage entries adds no init script.
+    await m.getOrCreate(sid('x'), {
+      sessionId: 's2',
+      service: 'x',
+      storageState: { cookies: [], origins: [{ origin, localStorage: [] }] },
+      lastUrl: '',
+    } as never);
+    expect((state.contexts[1] as FakeContext).initScripts).toHaveLength(0);
   });
 });
 

@@ -33,14 +33,14 @@ function fillEmailThenDone(call: LlmCall): PlannerStep {
 }
 
 /**
- * Planner for a stalled page: scrolls (changes nothing) until the ladder is
- * exhausted (5 stalled turns), then claims the first candidate it is offered.
+ * Planner for a stalled page: scrolls (changes nothing) every turn and claims
+ * the first candidate it is offered (unless it was just rejected).
  */
-function stallThenClaim(type: 'captcha'): (call: LlmCall) => PlannerStep {
+function stallAndClaim(type: 'captcha'): (call: LlmCall) => PlannerStep {
   return (call) => {
     const cand = call.input?.blockerCandidates[0];
-    if (call.index >= 5 && cand && !call.input?.previousBlockerRejected) {
-      return { actions: [], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
+    if (cand && !call.input?.previousBlockerRejected) {
+      return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
     }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
@@ -98,16 +98,18 @@ describe('regression: visible captcha positive fixture (fake sandbox)', () => {
       raw: [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)],
     });
 
-  it('verifier confirmed: exactly one verification, then a captcha hand-off with the screenshot', async () => {
+  it('verifier confirmed: one verification in the first turn, then a captcha hand-off with the screenshot', async () => {
     const fake = build();
     const { agent, llm, records } = makeAgent({
-      planner: stallThenClaim('captcha'),
+      planner: stallAndClaim('captcha'),
       verifier: [{ verdict: 'confirmed', type: 'captcha' }],
     });
     const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 12);
 
     expect(llm.verifierCount).toBe(1);
-    expect(llm.plannerCount).toBe(6); // 5 stalled turns + the claiming turn
+    // Handed off in the turn the CAPTCHA is visible: no planner call, no action.
+    expect(llm.plannerCount).toBe(0);
+    expect(fake.actions).toEqual([]);
     expect(outcome.status).toBe('handoff');
     if (outcome.status !== 'handoff') return;
     expect(outcome.blockerType).toBe('captcha');
@@ -121,36 +123,38 @@ describe('regression: visible captcha positive fixture (fake sandbox)', () => {
     expect(agent.getLastHandoff()).toEqual({ blockerType: 'captcha', evidenceRef: 'pmh-blk-0' });
   });
 
-  it('a claim before the ladder is exhausted is not verified', async () => {
+  it('a claim before the ladder is exhausted is verified right away', async () => {
+    // Ladder at step 0 (turn 0), the Planner would claim the candidate: the
+    // Verification Pass runs in this very turn, not after 5 stalled turns.
     const fake = build();
-    const { agent, llm } = makeAgent({
-      planner: (call) => {
-        const cand = call.input!.blockerCandidates[0]!;
-        return call.index < 3
-          ? { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type: 'captcha', evidenceRef: cand.evidenceRef } }
-          : { actions: [], done: true };
-      },
+    const { agent, llm, records } = makeAgent({
+      planner: stallAndClaim('captcha'),
       verifier: [{ verdict: 'confirmed', type: 'captcha' }],
     });
     const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 6);
-    expect(outcome.status).not.toBe('handoff');
-    expect(llm.verifierCount).toBe(0);
+    expect(outcome.status).toBe('handoff');
+    expect(llm.verifierCount).toBe(1);
+    expect(llm.calls.map((c) => c.kind)).toEqual(['verifier']);
+    expect(records.some((r) => r.event === 'ladderAdvanced')).toBe(false);
+    expect(fake.actions).toEqual([]);
   });
 
-  it('verifier not_confirmed: no hand-off, and the next planner input carries previousBlockerRejected', async () => {
+  it('verifier not_confirmed: no hand-off, the same-turn planner input carries previousBlockerRejected, and no re-verification on the same page state', async () => {
     const fake = build();
     const { agent, llm } = makeAgent({
-      planner: stallThenClaim('captcha'),
+      planner: stallAndClaim('captcha'),
       verifier: [{ verdict: 'not_confirmed', type: 'captcha', reason: 'nothing visible' }],
     });
     const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 8);
 
     expect(outcome.status).not.toBe('handoff');
+    // Verified once in turn 0; the Planner's later claims on the same page
+    // state do not re-verify the rejected candidate.
     expect(llm.verifierCount).toBe(1);
-    const next = llm.plannerCalls[6]!;
-    expect(next.input!.previousBlockerRejected).toEqual({ type: 'captcha', reason: 'nothing visible' });
-    // Only the single following planner input carries it.
-    expect(llm.plannerCalls[7]?.input?.previousBlockerRejected).toBeUndefined();
+    expect(llm.calls[0]!.kind).toBe('verifier');
+    expect(llm.plannerCalls[0]!.input!.previousBlockerRejected).toEqual({ type: 'captcha', reason: 'nothing visible' });
+    // Only that single planner input carries it.
+    expect(llm.plannerCalls[1]?.input?.previousBlockerRejected).toBeUndefined();
   });
 });
 
@@ -221,22 +225,28 @@ describe.skipIf(!hasChrome)('regression: real Chromium', () => {
     expect(env.blockerCandidates).toHaveLength(1);
     expect(env.blockerCandidates[0]!.type).toBe('captcha');
 
-    const confirmed = makeAgent({ planner: stallThenClaim('captcha'), verifier: [{ verdict: 'confirmed', type: 'captcha' }] });
+    // Confirmed: handed off in the first turn, before any planner call.
+    const confirmed = makeAgent({ planner: stallAndClaim('captcha'), verifier: [{ verdict: 'confirmed', type: 'captcha' }] });
     const out = await confirmed.agent.drive(sandbox, brandProfile(), DRIVE_EXTRA, 12);
     expect(confirmed.llm.verifierCount).toBe(1);
+    expect(confirmed.llm.plannerCount).toBe(0);
     expect(out.status).toBe('handoff');
     if (out.status === 'handoff') {
       expect(out.blockerType).toBe('captcha');
       expect(out.message.screenshotBase64).toBeTruthy();
     }
 
+    // not_confirmed: no hand-off, the rejection goes to the same turn's
+    // planner input, and the candidate is not re-verified on this page state.
     const rejected = makeAgent({
-      planner: stallThenClaim('captcha'),
+      planner: stallAndClaim('captcha'),
       verifier: [{ verdict: 'not_confirmed', type: 'captcha', reason: 'not visible' }],
     });
     const out2 = await rejected.agent.drive(sandbox, brandProfile(), DRIVE_EXTRA, 8);
     expect(out2.status).not.toBe('handoff');
     expect(rejected.llm.verifierCount).toBe(1);
-    expect(rejected.llm.plannerCalls[6]!.input!.previousBlockerRejected).toMatchObject({ type: 'captcha' });
+    expect(rejected.llm.calls[0]!.kind).toBe('verifier');
+    expect(rejected.llm.plannerCalls[0]!.input!.previousBlockerRejected).toMatchObject({ type: 'captcha' });
+    expect(rejected.llm.plannerCalls[1]?.input?.previousBlockerRejected).toBeUndefined();
   }, 240_000);
 });

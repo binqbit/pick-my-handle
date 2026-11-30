@@ -2,7 +2,8 @@ import type { BrandProfile } from '@pmh/core';
 import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
 import { analyzeEnvironment } from './analysis.js';
 import type { DecisionLogger, LadderAdvanceCause } from './decisionLog.js';
-import { buildCredentialsRequest, buildHandoff } from './handoff.js';
+import { consumeGrant, grants, isConsentAction } from './consent.js';
+import { buildConsentRequest, buildCredentialsRequest, buildHandoff } from './handoff.js';
 import {
   advance,
   currentStep,
@@ -16,12 +17,17 @@ import {
 } from './ladder.js';
 import { createOpenAiLlmClient } from './llmClient.js';
 import { isPlannerFailure, planTurn } from './planner.js';
-import type {
-  BlockerType,
-  DecisionPipelineOutcome,
-  EnvironmentSnapshot,
-  LlmClient,
-  PlannerOutput,
+import {
+  PLATFORM_CHALLENGE_TYPES,
+  type BlockerCandidate,
+  type BlockerType,
+  type ConsentGrant,
+  type DecisionPipelineOutcome,
+  type EnvironmentSnapshot,
+  type LlmClient,
+  type PlannerOutput,
+  type RateLimitSignal,
+  type VerifierResult,
 } from './types.js';
 import { runVerificationPass } from './verifier.js';
 
@@ -42,7 +48,7 @@ export interface DecisionPipelineOptions {
   llm?: LlmClient;
   /** Test seam: Decision_Log writer. Default: no-op. */
   decisionLogger?: DecisionLogger;
-  /** Test seam: delay function (human pacing and the ladder's wait step). */
+  /** Test seam: delay function (the ladder's wait step and waits after a failed capture/plan). */
   sleep?: (ms: number) => Promise<void>;
 }
 
@@ -63,6 +69,8 @@ export interface DriveExtra {
    * omitted, the agent instance's own last hand-off (see `getLastHandoff`) is used.
    */
   resumeFrom?: { blockerType: BlockerType; evidenceRef: string };
+  /** One-shot user permission for a specific consent step (see consent gate). */
+  consentGrant?: ConsentGrant;
 }
 
 const NOOP_LOGGER: DecisionLogger = {
@@ -76,22 +84,37 @@ const NOOP_LOGGER: DecisionLogger = {
 /** Labels of sign-in providers the agent should not prefer over email. */
 const PROVIDER_LABEL = /google|apple|phone|facebook|github|microsoft|twitter/i;
 
+/** Order in which visible human-step candidates are verified: platform challenges first. */
+const HUMAN_STEP_ORDER: readonly BlockerType[] = [
+  ...PLATFORM_CHALLENGE_TYPES,
+  'code',
+  'phone',
+  'deviceVerification',
+  'payment',
+];
+
 /**
  * The agent's decision pipeline.
  *
- * Per turn: analyse the environment, fill DOB deterministically, ask the
- * Planner for actions under the current Strategy Ladder step, apply them,
- * re-analyse, and update the ladder. A hand-off is possible ONLY through the
- * single `buildHandoff` call site below, after a fresh `confirmed` Verification
- * Pass for a Planner blocker claim made while the ladder is exhausted.
+ * Per turn: analyse the environment, hand any visible human step to the user,
+ * fill DOB deterministically, ask the Planner for actions under the current
+ * Strategy Ladder step, apply them, re-analyse, and update the ladder.
  *
- * Claim rule: a blockerClaim made before the ladder is exhausted is NOT
- * verified. It is ignored for that turn (the agent keeps acting), so a stall
- * keeps escalating the ladder. Once the ladder is exhausted at the start of a
- * turn, a valid claim triggers the Verification Pass. Hence every hand-off
- * inside one `drive()` call is preceded by a fresh verification in that same
- * call, which also satisfies the resume rule (Req 5.9): a blocker that is
- * still visible after resume must be re-verified before another hand-off.
+ * Human steps (CAPTCHA and other platform challenges, code, phone, device
+ * verification, payment) belong to the user. The agent never tries to solve
+ * or work around them. A visible candidate goes to the Verification Pass in
+ * the turn it appears, before DOB and the Planner (platform challenges first),
+ * and a `confirmed` verdict hands off right away without any Strategy_Ladder
+ * step. A Planner blockerClaim is verified right away too, whatever the ladder
+ * state. At most one Verification Pass runs per turn. A `not_confirmed`
+ * element is not re-verified on the same page state and the turn goes on as
+ * usual (the rejection is fed to the Planner).
+ *
+ * The Strategy_Ladder only handles stalls without a human step and never
+ * stands in front of a hand-off. Hand-offs come only from `handOff` below,
+ * after a fresh `confirmed` verdict in the same `drive()` call, which also
+ * satisfies the resume rule (Req 5.9): a blocker still visible after resume is
+ * re-verified before another hand-off.
  *
  * Resume state: the instance remembers its last hand-off (`getLastHandoff`),
  * and callers that build a new agent per drive pass it as `extra.resumeFrom`.
@@ -178,7 +201,7 @@ export class DecisionPipelineAgent {
       const mi = Number(m) - 1;
       if (mi >= 0 && mi < 12) f.birthMonthName = MONTH_NAMES[mi]!;
     }
-    if (profile.phone) f.phone = profile.phone;
+    // No phone fact: a phone number (and its SMS code) is the user's step.
     // Gender: user's choice, else neutral default.
     f.gender = profile.gender ?? 'other';
     if (profile.shortDescription) f.bio = profile.shortDescription;
@@ -219,6 +242,58 @@ export class DecisionPipelineAgent {
     return changed;
   }
 
+  /**
+   * Run one Verification Pass on a candidate. A `confirmed` verdict returns the
+   * hand-off outcome (the ONLY hand-off path); otherwise returns the verdict.
+   */
+  private async verifyAndHandOff(
+    sandbox: BrowserSandbox,
+    llm: LlmClient,
+    nodeId: string,
+    claim: { type: BlockerType; evidenceRef: string },
+    candidate: BlockerCandidate,
+  ): Promise<{ outcome: DecisionPipelineOutcome } | { rejected: VerifierResult }> {
+    await this.logSafe(this.logger.blockerClaimed(nodeId, claim, candidate.facts));
+    const shot = await this.freshScreenshot(sandbox);
+    const verdict = await runVerificationPass(
+      {
+        blockerClaim: claim,
+        freshScreenshotBase64: shot,
+        visibilityFacts: candidate.facts,
+        evidenceText: candidate.evidence,
+      },
+      llm,
+    );
+    await this.logSafe(this.logger.verificationCompleted(nodeId, verdict));
+    if (verdict.verdict !== 'confirmed') return { rejected: verdict };
+    const message = buildHandoff(verdict, shot);
+    await this.logSafe(this.logger.handoffRequested(nodeId, verdict.type, message.chatText));
+    this.lastHandoff = { blockerType: verdict.type, evidenceRef: claim.evidenceRef };
+    this.report(`needs you: ${verdict.type}`);
+    this.say(message.chatText);
+    return { outcome: { status: 'handoff', blockerType: verdict.type, message } };
+  }
+
+  /**
+   * Stop the node on a Rate_Limit_Signal. No action is applied and nothing is
+   * retried here; the orchestrator records the backoff and does not attempt the
+   * node again before `retryAt`.
+   */
+  private stopForRateLimit(signal: RateLimitSignal, nodeId: string): DecisionPipelineOutcome {
+    const minutes = Math.max(1, Math.round(signal.retryAfterMs / 60_000));
+    this.report(`rate-limited on ${nodeId}: ${signal.reason}`);
+    this.say(
+      `The site is rate-limiting sign-ups right now ("${signal.reason}"). I've stopped here and won't retry for about ${minutes} min.`,
+    );
+    return {
+      status: 'rateLimited',
+      nodeStatus: signal.nodeStatus,
+      reason: signal.reason,
+      retryAfterMs: signal.retryAfterMs,
+      retryAt: signal.detectedAt + signal.retryAfterMs,
+    };
+  }
+
   /** Capture the environment; null when capture still fails after its internal retries. */
   private async analyse(sandbox: BrowserSandbox): Promise<EnvironmentSnapshot | null> {
     try {
@@ -228,6 +303,23 @@ export class DecisionPipelineAgent {
       await this.sleep(1_000);
       return null;
     }
+  }
+
+  /**
+   * The first visible human-step candidate not yet rejected on this page state:
+   * platform challenges (captcha, challenge) first, then code, phone, device
+   * verification, payment. Candidates are already visibility-gated by analysis,
+   * so a Reddit-style false CAPTCHA never reaches this point.
+   */
+  private pendingHumanStep(
+    env: EnvironmentSnapshot,
+    rejected: ReadonlySet<string>,
+    key: (type: BlockerType, ref: string, sig: string) => string,
+  ): BlockerCandidate | undefined {
+    const rank = (t: BlockerType) => HUMAN_STEP_ORDER.indexOf(t);
+    return [...env.blockerCandidates]
+      .filter((c) => !rejected.has(key(c.type, c.evidenceRef, env.pageSignature)))
+      .sort((a, b) => rank(a.type) - rank(b.type))[0];
   }
 
   /**
@@ -300,6 +392,14 @@ export class DecisionPipelineAgent {
     let resumeChecked = !extra.resuming || !resumeFrom;
     let ladder: LadderState | undefined;
     let previousBlockerRejected: { type: BlockerType; reason: string } | undefined;
+    // Candidates the verifier rejected, keyed `type:evidenceRef:pageSignature`:
+    // never re-verified on the same page state (3.7).
+    const rejected = new Set<string>();
+    const rejectKey = (type: BlockerType, ref: string, sig: string) => `${type}:${ref}:${sig}`;
+    // One-shot consent grant from the user ("✓ I did it" on a consent pause).
+    // Lives for this drive only; each granted label is performed at most once.
+    const grant = extra.consentGrant;
+    const consentApplied = new Set<string>();
 
     const logAdvance = async (from: ReturnType<typeof currentStep>, to: ReturnType<typeof currentStep>, cause: LadderAdvanceCause) => {
       await this.logSafe(this.logger.ladderAdvanced(nodeId, from, to, cause));
@@ -325,6 +425,40 @@ export class DecisionPipelineAgent {
         if (still) this.report('the earlier blocker still looks visible; it will be re-verified before asking again');
       }
 
+      // (a)+(c) Human steps: a visible candidate is verified now, before DOB and
+      // the Planner, and a confirmed one is handed to the user without any
+      // ladder step. Platform challenges come first. At most one Verification
+      // Pass per turn. (b) A rate limit stops the node. (f) The consent gate
+      // runs on the planned actions below.
+      let verifiedThisTurn = false;
+      const verifyPending = async (
+        candidate: BlockerCandidate | undefined,
+        snapshot: EnvironmentSnapshot,
+      ): Promise<DecisionPipelineOutcome | undefined> => {
+        if (!candidate || verifiedThisTurn) return undefined;
+        verifiedThisTurn = true;
+        const claim = { type: candidate.type, evidenceRef: candidate.evidenceRef };
+        const res = await this.verifyAndHandOff(sandbox, llm, nodeId, claim, candidate);
+        if ('outcome' in res) return res.outcome;
+        rejected.add(rejectKey(candidate.type, candidate.evidenceRef, snapshot.pageSignature));
+        previousBlockerRejected = { type: candidate.type, reason: res.rejected.reason };
+        return undefined;
+      };
+
+      // (a) Platform challenge first: a human may clear a bot-check, so it is
+      // handed off even on a rate-limited page.
+      const pending = this.pendingHumanStep(env, rejected, rejectKey);
+      const challengeFirst = pending && PLATFORM_CHALLENGE_TYPES.includes(pending.type) ? pending : undefined;
+      const handedChallenge = await verifyPending(challengeFirst, env);
+      if (handedChallenge) return handedChallenge;
+
+      // (b) Rate limit: stop the node, no actions, no retry until the backoff ends.
+      if (env.rateLimit) return this.stopForRateLimit(env.rateLimit, nodeId);
+
+      // (c) Other human steps (code, phone, device verification, payment).
+      const handedStep = await verifyPending(challengeFirst ? undefined : pending, env);
+      if (handedStep) return handedStep;
+
       // DOB is filled deterministically (never by the LLM); re-analyse after.
       if (await this.fillDobDeterministically(sandbox, env.interactables, facts)) {
         this.report('filled date of birth');
@@ -333,6 +467,7 @@ export class DecisionPipelineAgent {
         const again = await this.analyse(sandbox);
         if (!again) continue;
         env = again;
+        if (env.rateLimit) return this.stopForRateLimit(env.rateLimit, nodeId);
       }
 
       ladder ??= initLadder(env.pageSignature);
@@ -382,46 +517,47 @@ export class DecisionPipelineAgent {
         return { status: 'credentialsRequest', message };
       }
 
-      // Blocker claim: verified only once the ladder is exhausted. Earlier
-      // claims are ignored for this turn so the ladder keeps escalating.
+      // Planner blocker claim: verified right away, whatever the ladder state.
+      // A claim must point at a known candidate; at most one Verification Pass
+      // per turn, and a rejected element is not re-verified on this page state.
       const claim = out.blockerClaim;
-      if (claim && wasExhausted) {
+      if (claim && !verifiedThisTurn && !rejected.has(rejectKey(claim.type, claim.evidenceRef, env.pageSignature))) {
         const candidate = env.blockerCandidates.find((c) => c.evidenceRef === claim.evidenceRef);
         if (candidate) {
-          await this.logSafe(this.logger.blockerClaimed(nodeId, claim, candidate.facts));
-          const shot = await this.freshScreenshot(sandbox);
-          const verdict = await runVerificationPass(
-            {
-              blockerClaim: claim,
-              freshScreenshotBase64: shot,
-              visibilityFacts: candidate.facts,
-              evidenceText: candidate.evidence,
-            },
-            llm,
-          );
-          await this.logSafe(this.logger.verificationCompleted(nodeId, verdict));
-          if (verdict.verdict === 'confirmed') {
-            // The ONLY hand-off call site.
-            const message = buildHandoff(verdict, shot);
-            await this.logSafe(this.logger.handoffRequested(nodeId, verdict.type, message.chatText));
-            this.lastHandoff = { blockerType: verdict.type, evidenceRef: claim.evidenceRef };
-            this.report(`needs you: ${verdict.type}`);
-            this.say(message.chatText);
-            return { status: 'handoff', blockerType: verdict.type, message };
-          }
-          previousBlockerRejected = { type: claim.type, reason: verdict.reason };
+          verifiedThisTurn = true;
+          const res = await this.verifyAndHandOff(sandbox, llm, nodeId, claim, candidate);
+          if ('outcome' in res) return res.outcome;
+          rejected.add(rejectKey(claim.type, claim.evidenceRef, env.pageSignature));
+          previousBlockerRejected = { type: claim.type, reason: res.rejected.reason };
         }
       }
 
       // Decide this turn's actions.
       let actions = out.actions;
       if (step === 'useAnotherOption') actions = this.applyAnotherOption(actions, env, ladder, out.done === true && !claim);
+
+      // (f) Consent gate, on the final action list (after any useAnotherOption
+      // swap): a consent action runs only under a valid, unused grant from the
+      // user, and at most once. Otherwise it is dropped and, after this turn's
+      // other actions, the node pauses for the user's decision.
+      const consent = env.consent;
+      const consentBlocked = actions.some(
+        (a) => isConsentAction(a, consent) && !grants(grant, a, consent, consentApplied),
+      );
+      // Paused for consent: only the non-consent fill/select actions of this
+      // turn are applied; no click, no scroll.
+      if (consentBlocked) {
+        actions = actions.filter(
+          (a) => !isConsentAction(a, consent) && (a.kind === 'fill' || a.kind === 'select'),
+        );
+      }
+
       const willFill = actions.some((a) => a.kind === 'fill' || a.kind === 'select');
       let clickedAdvance = false;
       let filledSomething = false;
       const applied: FormActionCmd[] = [];
 
-      if (actions.length === 0 && step === 'wait' && !out.done) await this.sleep(1_500);
+      if (actions.length === 0 && step === 'wait' && !out.done && !consentBlocked) await this.sleep(1_500);
 
       for (const action of actions) {
         if (this.opts.shouldStop?.()) {
@@ -432,9 +568,19 @@ export class DecisionPipelineAgent {
         if (action.kind === 'click' && willFill) continue;
         // Never repeat an action that already failed at this page state.
         if (wouldRepeatFailedAction(ladder, action)) continue;
-        await this.sleep(250 + Math.floor(Math.random() * 500));
+        // A consent action needs the user's grant, checked right before acting
+        // (each granted label at most once per drive).
+        const consentItem = isConsentAction(action, consent)
+          ? consent!.items.find((it) => it.ref === action.ref)
+          : undefined;
+        if (consentItem && !grants(grant, action, consent, consentApplied)) continue;
         const res = await sandbox.applyFormAction(action);
-        const what = action.value ? `"${truncate(action.value)}" ` : '';
+        if (consentItem && grant) consumeGrant(grant, consentItem.label, consentApplied);
+        const what = consentItem
+          ? `"${truncate(consentItem.label)}" (you confirmed) `
+          : action.value
+            ? `"${truncate(action.value)}" `
+            : '';
         this.report(
           res.ok ? `${action.kind} ${what}→ ok` : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
         );
@@ -443,9 +589,27 @@ export class DecisionPipelineAgent {
         if ((action.kind === 'fill' || action.kind === 'select') && res.ok) filledSomething = true;
       }
 
+      if (consentBlocked && consent) {
+        if (applied.length > 0) await sandbox.waitReady(3_000);
+        const message = buildConsentRequest(consent);
+        this.report('needs your decision: terms / account creation');
+        this.say(message.chatText);
+        return { status: 'consentRequired', consent, message };
+      }
+
       // Re-analyse after acting (Req 1.7).
       if (applied.length > 0) await sandbox.waitReady(6_000);
       const after = (await this.analyse(sandbox)) ?? env;
+      // A rate limit that appears after acting stops the node now, so the last
+      // turn never reaches the usability check (which may navigate).
+      if (after.rateLimit) {
+        const next = this.pendingHumanStep(after, rejected, rejectKey);
+        if (next && PLATFORM_CHALLENGE_TYPES.includes(next.type)) {
+          const handed = await verifyPending(next, after);
+          if (handed) return handed;
+        }
+        return this.stopForRateLimit(after.rateLimit, nodeId);
+      }
       const changed = after.pageSignature !== env.pageSignature;
       const progressed = filledSomething || changed;
 

@@ -20,7 +20,9 @@ import type { TraceLogger } from '../debug/trace.js';
 import { DecisionPipelineAgent } from './decision/pipeline.js';
 import { createDecisionLogger } from './decision/decisionLog.js';
 import { humanCardText } from './decision/handoff.js';
-import type { DecisionPipelineOutcome, EnvironmentSnapshot } from './decision/types.js';
+import { canAttempt } from './decision/rateLimit.js';
+import { isConsentLabel } from './decision/consent.js';
+import type { ConsentGrant, ConsentStep, DecisionPipelineOutcome, EnvironmentSnapshot } from './decision/types.js';
 import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
 import { EmailCodeReader } from './emailCode.js';
@@ -73,6 +75,14 @@ export type NodeUpdate =
     }
   | { status: 'needsConfig'; humanReason: HumanReason; detail: string }
   | {
+      /** Stopped by a rate limit: no usability check, no probe navigation. */
+      status: 'rateLimited';
+      nodeStatus: 'unverified' | 'failed';
+      detail: string;
+      retryAt: number;
+      mayContinue: boolean;
+    }
+  | {
       /** Go through the usability check. */
       status: 'check';
       /** True when the agent ran out of turns with no confirmed blocker (Req 7.4: never pause). */
@@ -109,6 +119,21 @@ export function mapOutcomeToNodeUpdate(
       };
     case 'stopped':
       return { status: 'needsHuman', detail: 'stopped — press Continue to resume' };
+    case 'consentRequired':
+      return {
+        status: 'needsHuman',
+        humanReason: 'consent',
+        detail: humanCardText('consent'),
+        chatText: outcome.message.chatText,
+      };
+    case 'rateLimited':
+      return {
+        status: 'rateLimited',
+        nodeStatus: outcome.nodeStatus,
+        detail: rateLimitDetail(outcome.retryAt, outcome.reason),
+        retryAt: outcome.retryAt,
+        mayContinue: nodeKind === 'service',
+      };
     case 'completed':
       return {
         status: 'check',
@@ -116,6 +141,13 @@ export function mapOutcomeToNodeUpdate(
         mayContinue: nodeKind === 'service',
       };
   }
+}
+
+/** Card detail for a rate-limited node: local retry time and the reason. */
+function rateLimitDetail(retryAt: number, reason: string): string {
+  const at = new Date(retryAt);
+  const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return `rate-limited, retry after ${hhmm} — ${reason}`;
 }
 
 export interface UsableResult {
@@ -245,6 +277,11 @@ export class PipelineOrchestrator {
    * `resumeFrom` explicitly.
    */
   private agents = new Map<string, DecisionPipelineAgent>();
+  /**
+   * Consent steps a node is paused on (nodeId -> step). In memory only: after
+   * an agent restart the user confirms again.
+   */
+  private pendingConsent = new Map<string, ConsentStep>();
 
   private readonly registry: SessionRegistry;
 
@@ -436,6 +473,16 @@ export class PipelineOrchestrator {
       const node = this.nodes[this.cursor]!;
       const viewKey = this.viewKey(node);
 
+      // Backoff_Window: do not open, navigate or drive a rate-limited node.
+      if (await this.backoffGate(node, handle)) {
+        if (node.kind === 'service') {
+          this.cursor += 1;
+          continue;
+        }
+        this.waiting = node.id; // foundation: the run waits on it
+        return;
+      }
+
       this.setStatus(node, 'opening', 'opening isolated session…');
       const label =
         node.kind === 'email'
@@ -577,6 +624,8 @@ export class PipelineOrchestrator {
     prep: PreparationConfig,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
     resuming = false,
+    /** One-shot consent grant from "✓ I did it"; lives for this drive only. */
+    consentGrant?: ConsentGrant,
   ): Promise<boolean> {
     this.activeNodeId = node.id;
 
@@ -644,10 +693,50 @@ export class PipelineOrchestrator {
         ...(hint ? { hint } : {}),
         ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
         ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
+        ...(consentGrant ? { consentGrant } : {}),
       },
     );
 
+    // A drive that reached the page without a rate limit ends any old backoff.
+    if (outcome.status !== 'rateLimited' && outcome.status !== 'noKey' && outcome.status !== 'stopped') {
+      await this.clearBackoff(node, handle);
+    }
+
     return await this.applyOutcome(node, viewKey, handle, prep, sandbox, outcome);
+  }
+
+  /**
+   * Backoff_Window gate. Returns true (and keeps the node's rate-limit status
+   * and detail on the card) while `now < rateLimitedUntil`; the caller must
+   * then not open, navigate or drive the node.
+   */
+  private async backoffGate(node: PipelineNode, handle: Handle): Promise<boolean> {
+    const saved = await this.registry.get(handle, node.id);
+    const until = saved?.rateLimitedUntil ?? null;
+    if (canAttempt(Date.now(), until)) return false;
+    const prev = this.status.get(node.id);
+    const status: SessionStatusKind =
+      prev?.status === 'failed' || prev?.status === 'unverified' ? prev.status : 'unverified';
+    const detail = rateLimitDetail(until!, saved?.rateLimitReason || 'the site is rate-limiting requests');
+    if (prev?.status !== status || prev?.detail !== detail) this.setStatus(node, status, detail);
+    this.sayToChat(
+      `${node.displayName} is still rate-limited — I won't open it before ${detail.match(/after (\d\d:\d\d)/)?.[1] ?? 'the backoff ends'}.`,
+      this.viewKey(node),
+    );
+    return true;
+  }
+
+  /** Drop a stored backoff after a drive without a rate limit. */
+  private async clearBackoff(node: PipelineNode, handle: Handle): Promise<void> {
+    const saved = await this.registry.get(handle, node.id);
+    if (saved?.rateLimitedUntil == null && saved?.rateLimitReason == null) return;
+    await this.registry.upsert(handle, node.id, {
+      viewKey: this.viewKey(node),
+      kind: node.kind,
+      displayName: node.displayName,
+      rateLimitedUntil: null,
+      rateLimitReason: null,
+    });
   }
 
   private createAgent(node: PipelineNode): DecisionPipelineAgent {
@@ -677,12 +766,33 @@ export class PipelineOrchestrator {
     outcome: DecisionPipelineOutcome,
   ): Promise<boolean> {
     const update = mapOutcomeToNodeUpdate(outcome, node.kind);
+    // Any other outcome replaces an earlier consent pause on this node.
+    if (outcome.status !== 'consentRequired') this.pendingConsent.delete(node.id);
 
     if (update.status === 'needsConfig') {
       this.setStatus(node, 'needsConfig', update.detail);
       this.patchView(node, { humanReason: update.humanReason });
       this.waiting = node.id;
       return true;
+    }
+
+    if (update.status === 'rateLimited' && outcome.status === 'rateLimited') {
+      // Never probe-navigate a rate-limited page (no checkAccountUsable). The
+      // backoff is persisted; there is no retry timer: after it ends the node is
+      // tried again only on a user action or in the next run.
+      this.setStatus(node, update.nodeStatus, update.detail);
+      await this.registry.upsert(handle, node.id, {
+        viewKey,
+        kind: node.kind,
+        displayName: node.displayName,
+        rateLimitedUntil: update.retryAt,
+        rateLimitReason: outcome.reason,
+      });
+      if (!update.mayContinue) {
+        this.waiting = node.id;
+        return true;
+      }
+      return false;
     }
 
     if (update.status === 'needsHuman') {
@@ -702,6 +812,13 @@ export class PipelineOrchestrator {
           );
           return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
         }
+      }
+      // Consent step: the user's decision. Remember exactly what would be
+      // confirmed so "✓ I did it" can grant it (in memory only, never persisted).
+      if (outcome.status === 'consentRequired') {
+        this.pendingConsent.set(node.id, outcome.consent);
+        this.pauseForHuman(node, viewKey, 'consent', false);
+        return true;
       }
       // The agent already posted the hand-off / credentials message via onSay.
       this.pauseForHuman(node, viewKey, update.humanReason ?? 'credentials', false);
@@ -810,8 +927,12 @@ export class PipelineOrchestrator {
       if (!field) return false;
       const res = await sandbox.applyFormAction({ kind: 'fill', ref: field.ref, value: code });
       if (!res.ok) return false;
+      // Never a consent control ("Create account", "Agree and join", …).
       const submit = snap.items.find(
-        (it) => it.kind === 'button' && /verify|next|continue|submit|confirm|done/i.test(it.label),
+        (it) =>
+          it.kind === 'button' &&
+          !isConsentLabel(it.label) &&
+          /verify|next|continue|submit|confirm|done/i.test(it.label),
       );
       if (submit) await sandbox.applyFormAction({ kind: 'click', ref: submit.ref });
       await sandbox.waitReady();
@@ -915,6 +1036,9 @@ export class PipelineOrchestrator {
    *    we now logged in?) before continuing — it doesn't blindly trust the click.
    *  - "letAgentDecide": the user did nothing and handed the choice back. The
    *    agent proceeds and makes the most-likely decision itself.
+   * On a consent pause only "didItMyself" is consent: it creates a one-shot
+   * ConsentGrant for the listed elements. "letAgentDecide" there creates no
+   * grant and starts no drive; the node stays needsHuman(consent).
    * After resuming it keeps auto-advancing; when the node completes, it moves on.
    */
   async userCompleted(
@@ -926,12 +1050,50 @@ export class PipelineOrchestrator {
     if (this.waiting !== nodeId) return;
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node) return;
-    this.waiting = null;
+    // Backoff_Window (both modes): no navigation, no drive; the node keeps
+    // waiting with its rate-limit status until the user tries after the backoff.
+    if (await this.backoffGate(node, handle)) return;
 
     const viewKey = this.viewKey(node);
+    const consent = this.pendingConsent.get(node.id);
+
+    // Consent pause + "You decide": that is not consent. No grant, no drive;
+    // the node stays needsHuman(consent).
+    if (consent && mode === 'letAgentDecide') {
+      this.pauseForHuman(node, viewKey, 'consent', false);
+      this.sayToChat(
+        'Accepting the terms / creating the account is your decision — press “✓ I did it” to confirm, or do it yourself in the live view.',
+        viewKey,
+      );
+      return;
+    }
+
+    this.waiting = null;
     const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));
     const pausedView = this.status.get(node.id);
     const askedFor = pausedView?.detail ?? 'a manual step';
+
+    if (mode === 'didItMyself' && consent) {
+      // Explicit consent: a one-shot grant for exactly the listed elements on
+      // this page, for the next drive only. If the user already pressed them in
+      // the live view, the page has changed and the grant simply goes unused.
+      this.pendingConsent.delete(node.id);
+      const labels = consent.items.map((it) => it.label);
+      const grant: ConsentGrant = { pageKey: consent.pageKey, labels, used: false };
+      this.setStatus(node, 'working', 'thanks — continuing with what you confirmed…');
+      await sandbox.waitReady();
+      await this.registry.recordUserAction(handle, node.id, {
+        at: Date.now(),
+        askedFor,
+        observed: `user confirmed: ${labels.join(', ')}`,
+      });
+      const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, true, grant);
+      await this.persistNode(node, handle, sandbox);
+      if (paused) return;
+      this.cursor += 1;
+      await this.runFrom(handle, prep);
+      return;
+    }
 
     if (mode === 'didItMyself') {
       // The user says they finished this step. Do not trust or dismiss it by
@@ -1221,6 +1383,8 @@ export class PipelineOrchestrator {
 
   /** Resume driving a specific node after a chat command (pause/override/hint). */
   private async resumeNode(node: PipelineNode, handle: Handle, prep: PreparationConfig): Promise<void> {
+    // Continue / chat commands do not bypass the Backoff_Window either.
+    if (await this.backoffGate(node, handle)) return;
     if (this.waiting === node.id) this.waiting = null;
     const viewKey = this.viewKey(node);
     const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));

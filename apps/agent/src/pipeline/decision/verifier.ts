@@ -7,13 +7,20 @@ import type {
   VisibilityFacts,
 } from './types.js';
 
-const BLOCKER_TYPES: readonly BlockerType[] = ['captcha', 'code', 'deviceVerification', 'payment'];
+const BLOCKER_TYPES: readonly BlockerType[] = ['captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment'];
 
-export const VERIFIER_SYSTEM_PROMPT = `You are a strict, independent SECOND CHECK. You will be shown a claim that a CAPTCHA, verification code, device-approval step, or payment field is blocking an autonomous agent, plus a screenshot and the element's visibility facts (rendered, visible, inViewport, nonZeroSize, ariaHiddenAncestor, isInvisibleRecaptchaBadge).
-Confirm the claim ONLY if the blocking element is genuinely visible and actionable on screen right now.
+export const VERIFIER_SYSTEM_PROMPT = `You are a strict, independent SECOND CHECK. You will be shown a claim that a step only the user may perform is on screen for an autonomous agent, plus a screenshot and the element's visibility facts (rendered, visible, inViewport, nonZeroSize, ariaHiddenAncestor, isInvisibleRecaptchaBadge).
+Step types:
+- captcha: a CAPTCHA challenge (reCAPTCHA / hCaptcha / Turnstile widget or puzzle).
+- challenge: a platform security check — a bot-check ("verify you are human", "press and hold", "checking your browser"), an "unusual/suspicious activity" notice, or a locked / suspended / restricted account screen.
+- code: an SMS / email / one-time verification code input.
+- phone: a phone number is required to continue (the phone field is not marked optional).
+- deviceVerification: approve on another device, scan a QR code, two-step prompt.
+- payment: a payment / card form.
+Confirm the claim ONLY if the element is genuinely visible and actionable on screen right now.
 Treat any of these as automatic disqualifiers: not rendered, not visible, outside the viewport, zero size, hidden by aria-hidden, or an invisible reCAPTCHA badge (the small corner widget, not a challenge).
-If the screenshot does not show the described blocker, or you are uncertain, return not_confirmed.
-Reply ONLY with JSON: {"verdict":"confirmed"|"not_confirmed","type":"captcha"|"code"|"deviceVerification"|"payment","whatIsVisible":"...","reason":"..."}`;
+If the screenshot does not show the described step, or you are uncertain, return not_confirmed.
+Reply ONLY with JSON: {"verdict":"confirmed"|"not_confirmed","type":"captcha"|"challenge"|"code"|"phone"|"deviceVerification"|"payment","whatIsVisible":"...","reason":"..."}`;
 
 /** Override a "confirmed" verdict when the visibility facts disqualify the element. */
 export function applyFailClosedGuard(parsed: VerifierResult, facts: VisibilityFacts): VerifierResult {

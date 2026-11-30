@@ -168,9 +168,12 @@ export type SessionId = string;
 
 export type HumanReason =
   | "captcha"
+  | "challenge" // platform security check: bot-check, unusual activity, account lock
   | "code"
+  | "phone" // phone number + SMS
   | "deviceVerification"
   | "payment"
+  | "consent" // accepting terms / creating the account is the user's decision
   | "credentials"
   | "noKey";
 

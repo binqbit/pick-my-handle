@@ -37,6 +37,14 @@ export interface SandboxSnapshot {
   lastUrl: string;
 }
 
+/** Last main-frame navigation response, recorded passively by the sandbox. */
+export interface NavInfo {
+  /** HTTP status of the main-frame document, or null before any navigation. */
+  status: number | null;
+  /** Raw Retry-After header value, when present. */
+  retryAfter?: string;
+}
+
 /** A pending human handoff the sandbox is waiting on. */
 export interface PendingHandoff {
   reason: HumanReason;

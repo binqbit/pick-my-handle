@@ -1,3 +1,16 @@
+/**
+ * Property 6, rewritten for agent-compliance-alignment (task 3.5).
+ *
+ * The old version waited for ladder exhaustion and a Planner claim before the
+ * Verification Pass. Now a visible candidate is verified in the turn it
+ * appears, before the Planner. What still holds: a not_confirmed verdict
+ * (or a failed / garbage verifier call, fail-closed) never hands off, the
+ * rejection is fed back to exactly the next planner input, and the rejected
+ * candidate is not re-verified on the same page state, even when the Planner
+ * keeps claiming it.
+ *
+ * **Validates: Requirements 2.6, 3.7**
+ */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import fc from 'fast-check';
 import {
@@ -14,7 +27,7 @@ import {
 } from './pipeline.testkit.js';
 import type { BlockerType, VerifierResult } from './types.js';
 
-const blockerTypeArb = fc.constantFrom<BlockerType>('captcha', 'code', 'deviceVerification', 'payment');
+const blockerTypeArb = fc.constantFrom<BlockerType>('captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment');
 
 /** A not_confirmed verdict, a failed call (throw / non-2xx), or garbage. */
 type Scenario =
@@ -55,11 +68,13 @@ function verifierStep(s: Scenario): VerifierStep {
   }
 }
 
-/** Scrolls (no change) until the ladder is exhausted, claims once on call 5, then scrolls. */
-function claimOnceAfterStall(type: BlockerType): (call: LlmCall) => PlannerStep {
+/** Scrolls (no change) every turn; optionally keeps claiming the candidate. */
+function stallPlanner(claimType: BlockerType | null): (call: LlmCall) => PlannerStep {
   return (call) => {
     const cand = call.input?.blockerCandidates[0];
-    if (call.index === 5 && cand) return { actions: [], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
+    if (claimType && cand) {
+      return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type: claimType, evidenceRef: cand.evidenceRef } };
+    }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
 }
@@ -73,22 +88,26 @@ describe('**Feature: agent-decision-rework, Property 6: Not-confirmed verdicts n
     warn.mockRestore();
   });
 
-  it('does not hand off and feeds the verdict back to exactly the next planner input (Validates: Requirements 4.6, 4.7)', async () => {
+  it('verified in the turn it appears, no hand-off, fed back to exactly the next planner input, not re-verified on the same page state (Validates: Requirements 2.6, 3.7)', async () => {
     await fc.assert(
-      fc.asyncProperty(blockerTypeArb, notConfirmedArb, async (claimType, scenario) => {
+      // The Planner either does not claim or keeps claiming the candidate as
+      // what it is (captcha). Rejections are keyed type:evidenceRef:pageSignature
+      // (design.md), so a claim of a different type is a different claim.
+      fc.asyncProperty(fc.constantFrom<BlockerType | null>(null, 'captcha'), notConfirmedArb, async (claimType, scenario) => {
         const fake = fakeSandbox({
           interactables: [inputItem('pmh1', 'Email', { inputType: 'email', value: 'me@example.test' })],
           raw: [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)],
         });
         const { agent, llm, records } = makeAgent({
-          planner: claimOnceAfterStall(claimType),
+          planner: stallPlanner(claimType),
           verifier: () => verifierStep(scenario),
         });
 
         const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 8);
 
-        // The claim was made and verified exactly once, and never produced a hand-off.
+        // Verified once, before the first planner call, and never produced a hand-off.
         expect(llm.verifierCount).toBe(1);
+        expect(llm.calls[0]!.kind).toBe('verifier');
         expect(outcome.status).not.toBe('handoff');
         expect(records.some((r) => r.event === 'handoffRequested')).toBe(false);
         expect(agent.getLastHandoff()).toBeUndefined();
@@ -98,12 +117,11 @@ describe('**Feature: agent-decision-rework, Property 6: Not-confirmed verdicts n
         expect(verdict.verdict).toBe('not_confirmed');
         if (scenario.kind === 'verdict') expect(verdict.reason).toBe(scenario.reason);
 
-        // Planner call 5 claimed; call 6 carries the rejection; call 7 does not.
+        // Planner call 0 (same turn) carries the rejection; later calls do not.
         expect(llm.plannerCount).toBe(8);
         const calls = llm.plannerCalls;
-        for (const i of [0, 1, 2, 3, 4, 5]) expect(calls[i]!.input!.previousBlockerRejected).toBeUndefined();
-        expect(calls[6]!.input!.previousBlockerRejected).toEqual({ type: claimType, reason: verdict.reason });
-        expect(calls[7]!.input!.previousBlockerRejected).toBeUndefined();
+        expect(calls[0]!.input!.previousBlockerRejected).toEqual({ type: 'captcha', reason: verdict.reason });
+        for (let i = 1; i < calls.length; i++) expect(calls[i]!.input!.previousBlockerRejected).toBeUndefined();
       }),
       { numRuns: 100 },
     );

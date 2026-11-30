@@ -61,6 +61,14 @@ export interface NodeSession {
   /** Chronological log of what the USER did during hand-offs. */
   userActions: UserActionRecord[];
 
+  /**
+   * Epoch ms before which the node must not be opened, navigated or driven
+   * (Backoff_Window after a Rate_Limit_Signal). Absent or null when not limited.
+   */
+  rateLimitedUntil?: number | null;
+  /** The rate-limit reason shown with the node while the backoff lasts. */
+  rateLimitReason?: string | null;
+
   updatedAt: number;
 }
 

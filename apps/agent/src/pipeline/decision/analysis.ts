@@ -1,8 +1,11 @@
 import type { BrowserSandbox, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
+import { detectConsentStep } from './consent.js';
+import { detectRateLimit } from './rateLimit.js';
 import type {
   BlockerCandidate,
   BlockerType,
   EnvironmentSnapshot,
+  NavInfo,
   VisibilityFacts,
 } from './types.js';
 
@@ -32,8 +35,13 @@ export interface RawElement {
   inputType?: string;
   /** Text of a visible-text-node match (source 'text'). */
   text?: string;
+  /** Which wording list the text matched in the page (source 'text'). */
+  match?: TextMatch;
   facts: VisibilityFacts;
 }
+
+/** Wording lists the in-page text walker matches against. */
+export type TextMatch = 'device' | 'challenge' | 'rateLimit' | 'consentNotice';
 
 // ---------------------------------------------------------------------------
 // Selector lists and wording used by the page analysis.
@@ -69,6 +77,46 @@ export const DEVICE_VERIFICATION_TEXT = new RegExp(
   'i',
 );
 
+/**
+ * Visible-text wording of a platform challenge: bot-check, "unusual activity",
+ * account lock. The agent never tries to get past these; it hands them to the
+ * user once verified.
+ */
+export const PLATFORM_CHALLENGE_TEXT = new RegExp(
+  [
+    'unusual activity',
+    'suspicious activity',
+    "(are you|verify (that )?you('re| are)) (a )?(human|robot)",
+    'not a robot',
+    'checking (if the site connection is secure|your browser)',
+    'press and hold',
+    '(your )?account (has been |is )?(locked|suspended|disabled|restricted)',
+    "we('ve)? (detected|noticed) (unusual|suspicious)",
+  ].join('|'),
+  'i',
+);
+
+/** Visible-text wording of a rate limit. */
+export const RATE_LIMIT_TEXT = new RegExp(
+  [
+    'too many (attempts|requests|tries|sign.?ups)',
+    'rate.?limit',
+    'try again (later|in \\d+ ?(seconds?|minutes?|hours?))',
+    "you('ve| have) been (temporarily )?(blocked|limited)",
+    'slow down',
+  ].join('|'),
+  'i',
+);
+
+/** Visible "By clicking …, you agree to …" notice (implied consent). */
+export const CONSENT_NOTICE_TEXT =
+  /by (clicking|continuing|signing up|creating|registering|tapping|joining).{0,80}(agree|accept|terms|polic)/i;
+
+/** Phone-number input: autocomplete tel*, or a phone/mobile descriptor. */
+const PHONE_DESCRIPTOR = /phone|mobile|(^|\s)tel(-[a-z-]+)?(\s|$)/i;
+/** "Email or phone" identifier fields accept an email, so they are not a phone step. */
+const EMAIL_DESCRIPTOR = /e-?mail/i;
+
 // ---------------------------------------------------------------------------
 // In-page collector. A STRING expression, not a function: tsx/esbuild injects
 // `__name` helpers into functions serialized to the page, which then throw
@@ -77,13 +125,16 @@ export const DEVICE_VERIFICATION_TEXT = new RegExp(
 
 function buildCollectorScript(): string {
   const deviceSrc = JSON.stringify(DEVICE_VERIFICATION_TEXT.source);
+  const challengeSrc = JSON.stringify(PLATFORM_CHALLENGE_TEXT.source);
+  const rateLimitSrc = JSON.stringify(RATE_LIMIT_TEXT.source);
+  const consentSrc = JSON.stringify(CONSENT_NOTICE_TEXT.source);
   const containerSel = JSON.stringify(CAPTCHA_CONTAINER_SELECTOR);
   return `(() => {
   const doc = document;
   const win = window;
   const out = [];
-  // Counter is derived from the DOM (not a window global): under Patchright
-  // page.evaluate runs in an isolated world whose globals can be recreated.
+  // Counter is derived from the DOM (not a window global), so refs stay unique
+  // across repeated snapshots and do not depend on page-owned globals.
   let counter = 0;
   for (const e of Array.from(doc.querySelectorAll('[data-pmh-blk]'))) {
     const m = /^pmh-blk-(\\d+)$/.exec(e.getAttribute('data-pmh-blk') || '');
@@ -92,7 +143,17 @@ function buildCollectorScript(): string {
   const vw = win.innerWidth || doc.documentElement.clientWidth || 0;
   const vh = win.innerHeight || doc.documentElement.clientHeight || 0;
   const anchorRe = /recaptcha\\/(api2|enterprise)\\/anchor/i;
-  const deviceRe = new RegExp(${deviceSrc}, 'i');
+  // First matching list wins (a text node carries one match tag).
+  const textRes = [
+    ['challenge', new RegExp(${challengeSrc}, 'i')],
+    ['rateLimit', new RegExp(${rateLimitSrc}, 'i')],
+    ['device', new RegExp(${deviceSrc}, 'i')],
+    ['consentNotice', new RegExp(${consentSrc}, 'i')],
+  ];
+  const matchOf = (s) => {
+    for (const pair of textRes) if (pair[1].test(s)) return pair[0];
+    return null;
+  };
 
   const factsOf = (el) => {
     let rendered = true;
@@ -176,13 +237,14 @@ function buildCollectorScript(): string {
       seen = seen + 1;
       const raw = (tn.nodeValue || '').replace(/\\s+/g, ' ').trim();
       if (raw.length < 4 || raw.length > 400) continue;
-      if (!deviceRe.test(raw)) continue;
+      const match = matchOf(raw);
+      if (!match) continue;
       const parent = tn.parentElement;
       if (!parent) continue;
       const tag = parent.tagName;
       if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'NOSCRIPT' || tag === 'TEMPLATE') continue;
       matched = matched + 1;
-      out.push({ ref: refOf(parent), source: 'text', tag: tag.toLowerCase(), text: raw.slice(0, 200), facts: factsOf(parent) });
+      out.push({ ref: refOf(parent), source: 'text', tag: tag.toLowerCase(), text: raw.slice(0, 200), match: match, facts: factsOf(parent) });
     }
   }
 
@@ -209,6 +271,18 @@ function isOnScreen(f: VisibilityFacts): boolean {
 /** Gate for inputs and visible text: rendered, visible, with a real box. */
 function isVisibleBox(f: VisibilityFacts): boolean {
   return f.rendered && f.visible && f.nonZeroSize && !f.ariaHiddenAncestor;
+}
+
+/**
+ * A phone-number input: type=tel, autocomplete tel*, or a phone/mobile
+ * descriptor. "Email or phone" identifier fields and email-typed inputs are not
+ * a phone step (the agent fills them with the email).
+ */
+function isPhoneInput(el: RawElement): boolean {
+  if (el.inputType === 'password' || el.inputType === 'email') return false;
+  const descriptor = el.descriptor ?? '';
+  if (EMAIL_DESCRIPTOR.test(descriptor)) return false;
+  return el.inputType === 'tel' || PHONE_DESCRIPTOR.test(descriptor);
 }
 
 /**
@@ -269,18 +343,35 @@ export function classifyBlockerCandidates(raw: readonly RawElement[]): BlockerCa
             evidence: `visible one-time-code input (${descriptor.trim().slice(0, 60)})`,
             facts: f,
           });
+        } else if (isPhoneInput(el)) {
+          push({
+            evidenceRef: el.ref,
+            type: 'phone',
+            evidence: `visible phone number input (${(descriptor.trim() || 'type=tel').slice(0, 60)})`,
+            facts: f,
+          });
         }
         break;
       }
       case 'text': {
-        if (!el.text || !DEVICE_VERIFICATION_TEXT.test(el.text)) break;
+        if (!el.text) break;
         if (!isVisibleBox(f)) break;
-        push({
-          evidenceRef: el.ref,
-          type: 'deviceVerification',
-          evidence: `visible text: "${el.text.slice(0, 120)}"`,
-          facts: f,
-        });
+        if (el.match === 'challenge') {
+          push({
+            evidenceRef: el.ref,
+            type: 'challenge',
+            evidence: `visible security check text: "${el.text.slice(0, 120)}"`,
+            facts: f,
+          });
+        }
+        if (DEVICE_VERIFICATION_TEXT.test(el.text)) {
+          push({
+            evidenceRef: el.ref,
+            type: 'deviceVerification',
+            evidence: `visible text: "${el.text.slice(0, 120)}"`,
+            facts: f,
+          });
+        }
         break;
       }
       default:
@@ -381,6 +472,7 @@ export async function analyzeEnvironment(
   // Candidates are always present in the map, even if the collector skipped them.
   for (const c of blockerCandidates) if (!visibility.has(c.evidenceRef)) visibility.set(c.evidenceRef, c.facts);
 
+  const nav = readNav(sandbox);
   return {
     url: interactables.url,
     title: interactables.title,
@@ -389,7 +481,36 @@ export async function analyzeEnvironment(
     blockerCandidates,
     screenshotBase64,
     pageSignature: pageSignature(interactables),
+    // Visible text matches + the main-frame status only (never title or URL).
+    rateLimit: detectRateLimit({ texts: visibleTexts(raw), nav, now: Date.now() }),
+    // Consent step from interactable labels + visible consent notices; null means none.
+    consent: detectConsentStep({ url: interactables.url, items: interactables.items, notices: consentNotices(raw) }),
+    nav,
   };
+}
+
+/** Text of visible text-walker matches (title and URL are never included). */
+function visibleTexts(raw: readonly RawElement[]): string[] {
+  return raw.filter((el) => el.source === 'text' && !!el.text && isVisibleBox(el.facts)).map((el) => el.text!);
+}
+
+/** Visible "By clicking …, you agree …" notices (title and URL are never included). */
+function consentNotices(raw: readonly RawElement[]): string[] {
+  return raw
+    .filter(
+      (el) =>
+        el.source === 'text' &&
+        !!el.text &&
+        isVisibleBox(el.facts) &&
+        (el.match === 'consentNotice' || CONSENT_NOTICE_TEXT.test(el.text)),
+    )
+    .map((el) => el.text!);
+}
+
+/** Passive main-frame navigation record; `{ status: null }` when the sandbox has none. */
+function readNav(sandbox: BrowserSandbox): NavInfo {
+  const s = sandbox as Partial<Pick<BrowserSandbox, 'lastNavigation'>>;
+  return typeof s.lastNavigation === 'function' ? s.lastNavigation.call(sandbox) : { status: null };
 }
 
 export type { BlockerType };

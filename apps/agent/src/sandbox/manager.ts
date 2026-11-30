@@ -1,12 +1,11 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readlinkSync, unlinkSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { resolve } from 'node:path';
-import { chromium, type BrowserContext } from 'patchright';
+import { chromium, type BrowserContext } from 'playwright';
 import type { ServiceId } from '@pmh/core';
 import { BrowserSandbox } from './browserSandbox.js';
 import type { SandboxSnapshot } from './types.js';
-import { contextOptionsFor } from './stealth.js';
 
 export interface SandboxManagerOptions {
   headed: boolean;
@@ -195,16 +194,16 @@ export async function startXvfb(
 
 /**
  * Owns the per-node sandboxes. Each node launches its own persistent Chrome
- * profile (Patchright launchPersistentContext) under <dataDir>/profiles/<key>;
+ * profile (Playwright launchPersistentContext) under <dataDir>/profiles/<key>;
  * all of them share one private Xvfb display.
  *
- * Display selection order: a private Xvfb virtual display first (headed Chrome,
- * so sites see a real "Chrome/N" engine rather than "HeadlessChrome"), then
- * headless if Xvfb is unavailable. The user's real display (DISPLAY,
- * WAYLAND_DISPLAY) is never used, and AGENT_HEADED does not affect the choice.
- * WebGL SwiftShader strings are masked in both modes; the UA and platform
- * overrides apply to headless only (see stealth.ts). The live view is streamed
- * to the app via CDP regardless.
+ * Display selection order: a private Xvfb virtual display first (the documented
+ * headed session, isolated from the user's own display), then headless if Xvfb
+ * is unavailable. The user's real display (DISPLAY, WAYLAND_DISPLAY) is never
+ * used, and AGENT_HEADED does not affect the choice. The browser is launched
+ * with Playwright's defaults: no user-agent, fingerprint or automation-flag
+ * overrides in either mode. The live view is streamed to the app via CDP
+ * regardless.
  *
  * Isolation guarantee: at most ONE sandbox (one profile dir, one Chrome process)
  * per node key, so sessions never share cookies/credentials (design §2).
@@ -285,10 +284,10 @@ export class SandboxManager {
 
   /**
    * Launch one persistent Chrome profile (its own Chrome process) on the shared
-   * private Xvfb display (or headless). Patchright recommends a persistent,
-   * headed, real-Chrome context with no custom UA / headers and no fixed
-   * viewport; the window size is pinned with --window-size so screencast and
-   * page analysis see a stable layout.
+   * private Xvfb display (or headless). The context uses Playwright's default
+   * launch flags (including --enable-automation) and no custom UA or headers.
+   * There is no fixed viewport: the window size is pinned with --window-size so
+   * screencast and page analysis see a stable layout.
    */
   private async launchProfile(profileKey: string): Promise<BrowserContext> {
     const { sel, xvfbMode } = await this.launchSettings();
@@ -310,11 +309,8 @@ export class SandboxManager {
       ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
       env: buildBrowserEnv(sel.kind === 'xvfb' ? sel.display : undefined) as Record<string, string>,
       args,
-      // Patchright recommends no fixed viewport: the window size is the layout.
+      // No fixed viewport: the window size (--window-size) is the layout.
       viewport: null,
-      // Only the headless fallback leaks "HeadlessChrome"; headed Chrome keeps
-      // its real UA (no override).
-      ...(xvfbMode ? {} : contextOptionsFor('headless', this.headlessChromeVersion())),
     };
     log(
       `launching profile ${profileKey}: executablePath=${this.opts.browserPath ?? '(bundled)'} headless=${launchOpts.headless} userDataDir=${userDataDir} args=${args.join(' ')}`,
@@ -327,17 +323,6 @@ export class SandboxManager {
       throw new Error(
         `Cannot start a sandbox browser: Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}) and headless launch failed (${msg})`,
       );
-    }
-  }
-
-  /** Chrome version string for the headless UA fix (best effort). */
-  private headlessChromeVersion(): string | undefined {
-    if (!this.opts.browserPath) return undefined;
-    try {
-      const out = execFileSync(this.opts.browserPath, ['--version'], { timeout: 5000, encoding: 'utf8' });
-      return /(\d+\.\d+\.\d+\.\d+)/.exec(out)?.[1];
-    } catch {
-      return undefined;
     }
   }
 

@@ -152,7 +152,9 @@ describe('pipeline property 11: situational difficulties never hand off', () => 
 
           expect(outcome.status).not.toBe('handoff');
           expect(outcome.status).not.toBe('credentialsRequest');
-          expect(['completed', 'stopped']).toContain(outcome.status);
+          // A planned "Sign up" click is a Consent_Step: the agent pauses for the
+          // user's decision (agent-compliance-alignment 2.8), which is not a hand-off.
+          expect(['completed', 'stopped', 'consentRequired']).toContain(outcome.status);
           expect(llm.verifierCount).toBe(0);
           expect(agent.getLastHandoff()).toBeUndefined();
         },

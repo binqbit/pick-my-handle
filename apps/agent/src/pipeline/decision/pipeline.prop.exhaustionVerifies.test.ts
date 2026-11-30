@@ -1,3 +1,13 @@
+/**
+ * Property 10 (rewritten for agent-compliance-alignment, task 3.5).
+ *
+ * The old property required the Strategy_Ladder to be exhausted before a
+ * blocker claim was verified. design.md replaces that: a visible human-step
+ * candidate is verified in the turn it appears, before the Planner, whatever
+ * the ladder state, and a `confirmed` verdict hands off right away.
+ *
+ * **Validates: Requirements 2.6, 2.9**
+ */
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { DecisionLogger } from './decisionLog.js';
@@ -11,6 +21,7 @@ import {
   rawIframe,
   scriptedLlm,
   visibleFacts,
+  type FakeSandbox,
   type LlmCall,
   type PlannerStep,
 } from './pipeline.testkit.js';
@@ -19,68 +30,77 @@ import type { BlockerType } from './types.js';
 
 /** A visible raw element that analysis classifies as a candidate of `type`. */
 function rawFor(type: BlockerType): RawElement {
+  const facts = visibleFacts();
   switch (type) {
     case 'captcha':
       return rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC);
-    case 'code':
-      return {
-        ref: 'pmh-blk-0',
-        source: 'input',
-        tag: 'input',
-        inputType: 'text',
-        descriptor: 'one-time-code',
-        facts: visibleFacts(),
-      };
-    case 'payment':
-      return {
-        ref: 'pmh-blk-0',
-        source: 'input',
-        tag: 'input',
-        inputType: 'text',
-        descriptor: 'cc-number',
-        facts: visibleFacts(),
-      };
-    case 'deviceVerification':
+    case 'challenge':
       return {
         ref: 'pmh-blk-0',
         source: 'text',
-        tag: 'div',
-        text: 'Scan the QR code with your phone',
-        facts: visibleFacts(),
+        tag: 'h2',
+        text: "We've detected unusual activity from your device",
+        match: 'challenge',
+        facts,
       };
+    case 'code':
+      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'one-time-code', facts };
+    case 'phone':
+      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'tel', descriptor: 'tel phone number', facts };
+    case 'payment':
+      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'cc-number', facts };
+    case 'deviceVerification':
+      return { ref: 'pmh-blk-0', source: 'text', tag: 'div', text: 'Scan the QR code with your phone', facts };
   }
 }
 
-const buildSandbox = (type: BlockerType) =>
-  fakeSandbox({
+/**
+ * Fake sandbox whose candidate appears at the start of turn `k`. Each turn runs
+ * two Environment_Analysis passes (start of turn + after acting), so the
+ * evidence is revealed right before analysis number 2k + 1.
+ */
+function appearsAtTurn(k: number, raw: RawElement[]): FakeSandbox & { actionsAtReveal: () => number } {
+  const fake = fakeSandbox({
     interactables: [inputItem('pmh1', 'Email', { inputType: 'email', value: 'me@example.test' })],
-    raw: [rawFor(type)],
+    raw: [],
   });
+  let analyses = 0;
+  let atReveal = -1;
+  const sb = fake.sandbox as unknown as { describeInteractables: () => Promise<unknown> };
+  const describe = sb.describeInteractables.bind(sb);
+  sb.describeInteractables = async () => {
+    if (analyses === 2 * k && atReveal < 0) {
+      fake.state.raw = raw.map((r) => ({ ...r }));
+      atReveal = fake.actions.length;
+    }
+    analyses++;
+    return describe();
+  };
+  return Object.assign(fake, { actionsAtReveal: () => atReveal });
+}
 
-/** Scrolls (no progress) every turn; claims the visible candidate when `shouldClaim(turnIndex)`. */
-function planner(type: BlockerType, shouldClaim: (turn: number) => boolean, doneAfter?: number) {
+/** Stalls with a scroll every turn; claims the first candidate when `claims` is set. */
+function stallPlanner(type: BlockerType, claims: boolean) {
   return (call: LlmCall): PlannerStep => {
     const cand = call.input?.blockerCandidates[0];
-    if (doneAfter !== undefined && call.index >= doneAfter) return { actions: [], done: true };
-    if (cand && shouldClaim(call.index)) {
+    if (claims && cand) {
       return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
     }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
 }
 
-const typeArb = fc.constantFrom<BlockerType>('captcha', 'code', 'deviceVerification', 'payment');
+const typeArb = fc.constantFrom<BlockerType>('captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment');
 
-describe('**Feature: agent-decision-rework, Property 10: Ladder exhaustion with a blocker claim always triggers verification before any pause**', () => {
-  it('**Validates: Requirements 3.7, 4.1** — k >= 5 stalled turns then a claim: exactly one verification precedes the hand-off', async () => {
+describe('**Feature: agent-compliance-alignment, Property 10 (rewritten): a visible confirmed candidate is verified in the turn it appears, whatever the ladder state**', () => {
+  it('**Validates: Requirements 2.6, 2.9** — candidate appears at turn k (ladder step 0..exhausted and after restart): one verification, then hand-off in that turn, no planner call and no action in it', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 5, max: 14 }), typeArb, async (k, type) => {
-        const fake = buildSandbox(type);
+      fc.asyncProperty(fc.integer({ min: 0, max: 8 }), typeArb, fc.boolean(), async (k, type, claims) => {
+        const fake = appearsAtTurn(k, [rawFor(type)]);
         const llm = scriptedLlm({
-          planner: planner(type, (turn) => turn >= k),
+          planner: stallPlanner(type, claims),
           verifier: [{ verdict: 'confirmed', type }],
         });
-        // Order tracking: how many verifier calls had happened when the hand-off was logged.
         const order: string[] = [];
         const verifierCountAtHandoff: number[] = [];
         const logger: DecisionLogger = {
@@ -99,36 +119,19 @@ describe('**Feature: agent-decision-rework, Property 10: Ladder exhaustion with 
         };
         const { agent } = makeAgent({ llm, options: { decisionLogger: logger } });
 
-        const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 40);
+        const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 3);
 
-        expect(llm.verifierCount).toBe(1);
         expect(outcome.status).toBe('handoff');
-        // The verifier was called before the hand-off record was produced.
+        if (outcome.status === 'handoff') expect(outcome.blockerType).toBe(type);
+        expect(llm.verifierCount).toBe(1);
         expect(verifierCountAtHandoff).toEqual([1]);
         expect(order).toEqual(['claimed', 'verified', 'handoff']);
-        // Ladder was exhausted: at least 5 stalled planner turns preceded the verified claim.
-        expect(llm.plannerCount).toBeGreaterThanOrEqual(6);
         expect(llm.verifierCalls[0]!.text).toContain('pmh-blk-0');
-      }),
-      { numRuns: 100 },
-    );
-  });
-
-  it('**Validates: Requirements 3.7, 4.1** — a claim with fewer than 5 stalled turns triggers no verification', async () => {
-    await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 1, max: 5 }), typeArb, async (k, type) => {
-        const fake = buildSandbox(type);
-        // Claims on every turn before turn k (all non-exhausted: turn index < 5), then reports done.
-        const { agent, llm, records } = makeAgent({
-          planner: planner(type, (turn) => turn < k, k),
-          verifier: [{ verdict: 'confirmed', type }],
-        });
-
-        const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 10);
-
-        expect(llm.verifierCount).toBe(0);
-        expect(outcome.status).not.toBe('handoff');
-        expect(records.some((r) => r.event === 'blockerClaimed' || r.event === 'handoffRequested')).toBe(false);
+        // Hand-off in turn k: one planner call per earlier turn, none in turn k.
+        expect(llm.plannerCount).toBe(k);
+        // No action applied in turn k.
+        expect(fake.actionsAtReveal()).toBeGreaterThanOrEqual(0);
+        expect(fake.actions).toHaveLength(fake.actionsAtReveal());
       }),
       { numRuns: 100 },
     );

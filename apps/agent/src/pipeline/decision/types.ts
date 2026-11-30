@@ -1,12 +1,53 @@
 import type { BrandProfile } from '@pmh/core';
 import type { FormActionCmd, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
+import type { NavInfo } from '../../sandbox/types.js';
 import type { RawResponse, UserMessage } from '../visionRequest.js';
 
-export type { RawResponse, UserMessage };
+export type { NavInfo, RawResponse, UserMessage };
 
-/** Blocker types the Planner may claim and the Verifier may confirm. */
-export type BlockerType = 'captcha' | 'code' | 'deviceVerification' | 'payment';
+/**
+ * Human steps the Planner may claim and the Verifier may confirm. Each one is
+ * handed to the user as soon as it is confirmed; the agent never tries to
+ * solve or work around any of them.
+ */
+export type BlockerType = 'captcha' | 'challenge' | 'code' | 'phone' | 'deviceVerification' | 'payment';
 export type AllowedBlockerType = BlockerType;
+
+/** Platform challenges (CAPTCHA, bot-check, unusual-activity / lock screens). */
+export const PLATFORM_CHALLENGE_TYPES: readonly BlockerType[] = ['captcha', 'challenge'];
+
+/** A visible rate-limit signal (HTTP 429 or rate-limit wording on screen). */
+export interface RateLimitSignal {
+  /** `failed` on an explicit refusal, else `unverified`. */
+  nodeStatus: 'unverified' | 'failed';
+  /** Short visible snippet or "HTTP 429". */
+  reason: string;
+  retryAfterMs: number;
+  detectedAt: number;
+}
+
+/** One element whose activation means agreeing to terms or creating the account. */
+export interface ConsentItem {
+  ref: string;
+  label: string;
+  kind: 'button' | 'checkbox';
+}
+
+/** A consent step on the current page: what pressing "✓ I did it" would confirm. */
+export interface ConsentStep {
+  /** origin + pathname of the page. */
+  pageKey: string;
+  items: ConsentItem[];
+  /** Visible "By clicking …, you agree …" notice, when present. */
+  notice?: string;
+}
+
+/** One-shot permission from the user to perform a specific consent step. */
+export interface ConsentGrant {
+  pageKey: string;
+  labels: string[];
+  used: boolean;
+}
 
 /** Per-element visibility data computed inside the page. */
 export interface VisibilityFacts {
@@ -42,6 +83,12 @@ export interface EnvironmentSnapshot {
   /** null when vision is off or capture failed. */
   screenshotBase64: string | null;
   pageSignature: string;
+  /** Rate-limit signal on this page, or null. */
+  rateLimit: RateLimitSignal | null;
+  /** Consent step on this page, or null. */
+  consent: ConsentStep | null;
+  /** Last main-frame navigation response. */
+  nav: NavInfo;
 }
 
 export interface PlannerOutput {
@@ -94,12 +141,27 @@ export interface CredentialsRequestMessage {
   chatText: string;
 }
 
+export interface ConsentRequestMessage {
+  kind: 'consentRequest';
+  items: ConsentItem[];
+  chatText: string;
+}
+
 export type DecisionPipelineOutcome =
   | { status: 'completed'; completion: 'formDone' | 'exhausted'; note?: string }
   | { status: 'handoff'; blockerType: AllowedBlockerType; message: HandoffMessage }
   | { status: 'credentialsRequest'; message: CredentialsRequestMessage }
   | { status: 'noKey'; setting: 'OPENAI_API_KEY' }
-  | { status: 'stopped'; note?: string };
+  | { status: 'stopped'; note?: string }
+  | {
+      status: 'rateLimited';
+      nodeStatus: 'unverified' | 'failed';
+      reason: string;
+      retryAfterMs: number;
+      /** Epoch ms before which the node must not be attempted again. */
+      retryAt: number;
+    }
+  | { status: 'consentRequired'; consent: ConsentStep; message: ConsentRequestMessage };
 
 /** Injectable seam for every LLM call (Planner and Verifier). */
 export interface LlmClient {

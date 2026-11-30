@@ -99,7 +99,7 @@ graph LR
 
 **Sandbox layer (implemented):** the agent hosts a `SandboxManager` that owns a
 Xvfb display and creates at most one `BrowserSandbox`
-(= one persistent Chrome profile under `<dataDir>/profiles/<key>`, driven by Patchright) per service. Each sandbox can navigate, fill
+(= one persistent Chrome profile under `<dataDir>/profiles/<key>`, driven by Playwright) per service. Each sandbox can navigate, fill
 non-secret fields, run reactive handoff detectors, snapshot/restore
 `storageState`, and bring its window to the foreground for a human handoff. A
 `CheckpointStore` persists each session (cursor + storageState + idempotency key

@@ -37,6 +37,8 @@ function rawFor(type: BlockerType, ref: string): RawElement {
       return { ref, source: 'input', tag: 'input', inputType: 'text', descriptor: 'cc-number', facts: visibleFacts() };
     case 'deviceVerification':
       return { ref, source: 'text', tag: 'div', text: 'check your phone to approve', facts: visibleFacts() };
+    default:
+      throw new Error(`rawFor: no fixture for ${type}`);
   }
 }
 

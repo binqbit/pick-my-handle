@@ -146,6 +146,7 @@ export type SessionStatusKind =
   | "needsHuman" // paused — waiting for the user (captcha/login/code/…)
   | "needsConfig" // paused — agent configuration missing (e.g. no LLM key)
   | "done" // finished successfully
+  | "unverified" // stopped without a result (e.g. rate-limited, retry later)
   | "failed"; // gave up with a reason
 
 export interface SessionView {

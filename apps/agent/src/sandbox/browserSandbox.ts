@@ -1,12 +1,13 @@
-import type { BrowserContext, Page } from 'patchright';
+import type { BrowserContext, Page, Response } from 'playwright';
 import type { ServiceId, SessionId } from '@pmh/core';
+import { isConsentLabel } from '../pipeline/decision/consent.js';
 import type {
+  NavInfo,
   PendingHandoff,
   SandboxAction,
   SandboxActionResult,
   SandboxSnapshot,
 } from './types.js';
-import { STEALTH_INIT_SCRIPT } from './stealth.js';
 
 let sessionCounter = 0;
 function newSessionId(service: ServiceId): SessionId {
@@ -62,13 +63,15 @@ export class BrowserSandbox {
   readonly sessionId: SessionId;
   private context: BrowserContext | null = null;
   private page: Page | null = null;
+  /** Last main-frame navigation response (passively observed). */
+  private nav: NavInfo = { status: null };
 
   constructor(
     /** Launches this node's persistent Chrome profile (owned by SandboxManager). */
     private readonly launch: () => Promise<BrowserContext>,
     readonly service: ServiceId,
     sessionId?: SessionId,
-    /** Display mode the browser was launched in (selects the stealth script). */
+    /** Display mode the browser was launched in (diagnostics only). */
     readonly mode?: 'xvfb' | 'headless',
   ) {
     this.sessionId = sessionId ?? newSessionId(service);
@@ -82,13 +85,8 @@ export class BrowserSandbox {
    */
   async open(restoreFrom?: SandboxSnapshot, opts: { forceRestore?: boolean } = {}): Promise<void> {
     if (this.context) return;
-    const mode = this.mode ?? 'xvfb';
     const context = await this.launch();
     this.context = context;
-
-    // Patchright runs init scripts in the main world, so this reaches page code.
-    const script = STEALTH_INIT_SCRIPT[mode];
-    if (script) await context.addInitScript(script);
 
     const state = restoreFrom?.storageState as
       | { cookies?: Parameters<BrowserContext['addCookies']>[0]; origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }> }
@@ -108,6 +106,7 @@ export class BrowserSandbox {
     }
 
     this.page = context.pages()[0] ?? (await context.newPage());
+    this.observeNavigations(this.page);
     if (restoreFrom?.lastUrl) {
       // Re-navigate so the user resumes on the same page (best effort).
       try {
@@ -116,6 +115,27 @@ export class BrowserSandbox {
         // Ignore navigation failure on resume; the task loop will re-drive.
       }
     }
+  }
+
+  /**
+   * Record the status and Retry-After header of each main-frame navigation
+   * response. Read-only: requests and responses are not modified.
+   */
+  private observeNavigations(page: Page): void {
+    page.on('response', (r: Response) => {
+      try {
+        if (!r.request().isNavigationRequest() || r.frame() !== page.mainFrame()) return;
+        const retryAfter = r.headers()['retry-after'];
+        this.nav = { status: r.status(), ...(retryAfter ? { retryAfter } : {}) };
+      } catch {
+        /* a detached frame cannot be inspected; keep the previous record */
+      }
+    });
+  }
+
+  /** The last observed main-frame navigation ({ status: null } before any). */
+  lastNavigation(): NavInfo {
+    return { ...this.nav };
   }
 
   /** The live page (for the screencast/input proxy). Null until opened. */
@@ -197,9 +217,11 @@ export class BrowserSandbox {
   }
 
   /**
-   * Try to advance the form by clicking a primary Next / Continue / Sign up /
-   * Submit control. Returns true if it clicked something. Avoids destructive or
-   * clearly-wrong buttons (cancel/back/login-with-provider).
+   * Try to advance the form by clicking a primary Next / Continue / Submit
+   * control. Returns true if it clicked something. Avoids destructive or
+   * clearly-wrong buttons (cancel/back/login-with-provider) and never clicks a
+   * consent control (Create account / Sign up / Agree …): that is the user's
+   * decision.
    */
   async clickNext(): Promise<boolean> {
     const page = this.requirePage();
@@ -208,9 +230,6 @@ export class BrowserSandbox {
       "input[type='submit']:visible",
       "button:has-text('Continue'):visible",
       "button:has-text('Next'):visible",
-      "button:has-text('Sign up'):visible",
-      "button:has-text('Create'):visible",
-      "button:has-text('Agree'):visible",
       "[role='button']:has-text('Continue'):visible",
       "[role='button']:has-text('Next'):visible",
     ];
@@ -219,7 +238,10 @@ export class BrowserSandbox {
         const loc = page.locator(sel).first();
         if ((await loc.count()) === 0) continue;
         if (!(await loc.isEnabled().catch(() => false))) continue;
-        const label = ((await loc.innerText().catch(() => '')) || '').toLowerCase();
+        const text =
+          (await loc.innerText().catch(() => '')) || (await loc.getAttribute('value').catch(() => '')) || '';
+        if (isConsentLabel(text)) continue;
+        const label = text.toLowerCase();
         if (/cancel|back|log ?in|sign ?in|google|apple|facebook|github|forgot/.test(label)) continue;
         await loc.click({ timeout: 4000 });
         await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => undefined);
@@ -417,10 +439,9 @@ export class BrowserSandbox {
       };
       const win = globalThis as { location?: { href?: string } };
       const out: Array<Record<string, unknown>> = [];
-      // Persist the ref counter on window so refs stay unique across repeated
-      // snapshots (otherwise a reset counter collides with earlier refs).
-      // Derived from the DOM (not a window global): Patchright evaluates in an
-      // isolated world whose globals are not guaranteed to persist.
+      // Continue the ref counter from the refs already in the DOM so refs stay
+      // unique across repeated snapshots. The DOM is the single source of truth,
+      // so refs are stable whichever JS world the evaluation runs in.
       let counter = 0;
       for (const e of Array.from(doc.querySelectorAll('[data-pmh-ref]'))) {
         const m = /^pmh(\d+)$/.exec((e as unknown as { getAttribute: (a: string) => string | null }).getAttribute('data-pmh-ref') || '');
@@ -609,7 +630,7 @@ export class BrowserSandbox {
 
       switch (action.kind) {
         case 'fill':
-          await this.humanType(loc, action.value ?? '');
+          await loc.fill(action.value ?? '');
           return { ok: true };
         case 'select': {
           const want = (action.value ?? '').trim();
@@ -687,7 +708,8 @@ export class BrowserSandbox {
           }
         }
         case 'click':
-          await this.humanClick(loc);
+          // A click failure propagates to the catch below as { ok: false }.
+          await loc.click({ timeout: 5000 });
           await page.waitForLoadState('domcontentloaded', { timeout: 5000 }).catch(() => undefined);
           return { ok: true };
         default:
@@ -695,70 +717,6 @@ export class BrowserSandbox {
       }
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
-    }
-  }
-
-  /**
-   * Click like a person: scroll into view, move the real mouse pointer to the
-   * target along a few intermediate steps (not an instant teleport), small
-   * pauses before/after, then press. Falls back to a plain click if the
-   * geometry isn't available.
-   */
-  private async humanClick(loc: import('patchright').Locator): Promise<void> {
-    const page = this.requirePage();
-    try {
-      await loc.scrollIntoViewIfNeeded().catch(() => undefined);
-      const box = await loc.boundingBox();
-      if (box) {
-        // Aim at a random point inside the element (not dead center).
-        const tx = box.x + box.width * (0.35 + Math.random() * 0.3);
-        const ty = box.y + box.height * (0.35 + Math.random() * 0.3);
-        // Move in a few steps from a nearby offset to look like a real pointer.
-        const steps = 4 + Math.floor(Math.random() * 4);
-        await page.mouse.move(tx - 40 + Math.random() * 20, ty - 25 + Math.random() * 20);
-        await page.mouse.move(tx, ty, { steps });
-        await this.humanPause(70, 180);
-        await page.mouse.down();
-        await this.humanPause(40, 110);
-        await page.mouse.up();
-        await this.humanPause(80, 200);
-        return;
-      }
-    } catch {
-      /* fall through to a plain click */
-    }
-    await loc.click({ timeout: 3000 }).catch(() => undefined);
-  }
-
-  /** Random pause in [min, max] ms — makes the pacing look human. */
-  private async humanPause(min: number, max: number): Promise<void> {
-    const ms = Math.floor(min + Math.random() * Math.max(0, max - min));
-    await new Promise((r) => setTimeout(r, ms));
-  }
-
-  /**
-   * Type into a field like a person: focus, clear, then press keys one at a time
-   * with small randomized delays (and the odd longer pause), instead of an
-   * instant fill() that sites flag as automation.
-   */
-  private async humanType(loc: import('patchright').Locator, value: string): Promise<void> {
-    try {
-      await loc.scrollIntoViewIfNeeded().catch(() => undefined);
-      await loc.click({ timeout: 2500 }).catch(() => undefined);
-      await this.humanPause(60, 160);
-      // Clear anything already there.
-      await loc.fill('').catch(() => undefined);
-      for (const ch of value) {
-        await loc.pressSequentially(ch, { delay: 30 + Math.floor(Math.random() * 90) }).catch(async () => {
-          await loc.type(ch).catch(() => undefined);
-        });
-        // Occasional brief "thinking" pause mid-word.
-        if (Math.random() < 0.08) await this.humanPause(150, 420);
-      }
-      await this.humanPause(80, 200);
-    } catch {
-      // Fall back to a plain fill if anything above fails.
-      await loc.fill(value).catch(() => undefined);
     }
   }
 

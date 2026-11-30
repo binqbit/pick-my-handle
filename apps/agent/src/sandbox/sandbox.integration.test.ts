@@ -1,5 +1,5 @@
 /**
- * Stealth / display integration checks for xvfb-headed-window-fix.
+ * Sandbox / display integration checks (honest browser, no fingerprint patches).
  *
  * Uses REAL playwright, a real Chrome, a real Xvfb and a local HTTP server (no
  * mocks). Skipped when no Chrome is found; the Xvfb cases are skipped when
@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { chromium } from 'patchright';
+import { chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SandboxManager } from './manager.js';
 
@@ -112,7 +112,7 @@ const GL_RENDERER_JS = `(() => {
   return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
 })()`;
 
-describe.skipIf(!CHROME)('stealth integration (real Chrome)', () => {
+describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
   let server: Server;
   let baseUrl = '';
   let dataDir = '';
@@ -161,53 +161,32 @@ describe.skipIf(!CHROME)('stealth integration (real Chrome)', () => {
     requestUserAgents.length = 0;
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
 
-    // Page-world evaluation (Patchright defaults to an isolated world).
-    const main = (expr: string) => page.evaluate(expr, undefined, {}, false);
-    const webdriver = await main('navigator.webdriver');
-    const hasWebdriverKey = await main("'webdriver' in navigator");
+    // Playwright evaluates in the page's main world.
+    const main = (expr: string) => page.evaluate(expr);
     const ua = (await main('navigator.userAgent')) as string;
-    const platform = (await main('navigator.platform')) as string;
     const renderer = (await main(GL_RENDERER_JS)) as string;
-    // Init scripts must reach the main world (WebGL masking proves it), and
-    // WebGL must exist (a missing context is itself a bot signal).
+    // WebGL renders (SwiftShader args are a rendering choice, not masking).
     expect(renderer).not.toBe('no-webgl');
-    // Headless masks SwiftShader; Xvfb deliberately does not (a main-world-only
-    // mask makes worker values inconsistent, which bot detectors flag).
-    if (mode === 'headless') expect(renderer).not.toMatch(/SwiftShader/i);
-    // Real window.chrome, not a stub, and no automation infobar flags.
-    expect(await main("typeof window.chrome === 'object'")).toBe(true);
-    const cmdlines = descendants().map((p) => {
-      try {
-        return readFileSync(`/proc/${p.pid}/cmdline`, 'utf8');
-      } catch {
-        return '';
-      }
-    });
-    const chromeCmd = cmdlines.filter((c) => c.includes('--remote-debugging-pipe'));
-    expect(chromeCmd.length).toBeGreaterThan(0);
-    for (const c of chromeCmd) {
-      expect(c).not.toContain('--enable-automation');
-      expect(c).toContain('--disable-blink-features=AutomationControlled');
-      expect(c).not.toMatch(/--remote-debugging-pipe[\s\S]*--headless=old/);
-    }
 
-    expect(webdriver).not.toBe(true);
-    // Real Chrome keeps the key but reports false; a patched one may drop it.
-    // Either way the property must not read as true.
-    expect(hasWebdriverKey === false || webdriver !== true).toBe(true);
-    expect(ua).not.toMatch(/HeadlessChrome/);
-    expect(ua).toMatch(/Chrome\/\d+/);
-    expect(ua).toMatch(/Linux/);
-    expect(platform).toMatch(/^Linux/);
+    // Honest browser: the page sees the same User-Agent the browser sends,
+    // whatever the browser itself reports (headless may say HeadlessChrome).
     expect(requestUserAgents.length).toBeGreaterThan(0);
     expect(requestUserAgents[0]).toBe(ua);
+    // No fingerprint patches: the platform getter and WebGL getParameter are
+    // the browser's own native functions.
+    const platformGetter = (await main(
+      "String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')?.get)",
+    )) as string;
+    expect(platformGetter).toContain('[native code]');
+    const getParameter = (await main('String(WebGLRenderingContext.prototype.getParameter)')) as string;
+    expect(getParameter).toContain('[native code]');
   }
 
-  it.skipIf(!HAS_XVFB)('xvfb mode: no automation signals, consistent fingerprint', async () => {
+  it.skipIf(!HAS_XVFB)('xvfb mode: honest browser, no fingerprint patches', async () => {
     await checkSignals('xvfb');
   }, 60_000);
 
-  it('headless mode: no automation signals, consistent fingerprint', async () => {
+  it('headless mode: honest browser, no fingerprint patches', async () => {
     await checkSignals('headless');
   }, 60_000);
 
@@ -239,9 +218,9 @@ describe.skipIf(!CHROME)('stealth integration (real Chrome)', () => {
     await checkNoHostDisplay(false);
   }, 60_000);
 
-  async function cookieOf(page: import('patchright').Page, base: string): Promise<string> {
+  async function cookieOf(page: import('playwright').Page, base: string): Promise<string> {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
-    return (await page.evaluate('document.cookie', undefined, {}, false)) as string;
+    return (await page.evaluate('document.cookie')) as string;
   }
 
   it('persistent profiles: separate dirs, no cookie leak, cookies survive close+reopen', async () => {

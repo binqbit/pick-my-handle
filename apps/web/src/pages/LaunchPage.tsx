@@ -13,6 +13,7 @@ const STATUS_EMOJI: Record<PipelineNodeView['status'], string> = {
   needsHuman: '🙋',
   needsConfig: '⚠️',
   done: '🎃',
+  unverified: '⚪',
   failed: '💀',
 };
 const KIND_EMOJI = { email: '📬', registrar: '🌐', service: '🧩' } as const;

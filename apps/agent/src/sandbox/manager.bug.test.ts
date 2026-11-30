@@ -5,7 +5,7 @@
  * unfixed SandboxManager and pass once the fix is in.
  *
  * playwright, node:child_process and the X-socket checks in node:fs are faked,
- * so no X server or Chrome is needed (except the integration case 6).
+ * so no X server or Chrome is needed.
  */
 import { PassThrough } from 'node:stream';
 import { EventEmitter } from 'node:events';
@@ -23,6 +23,7 @@ const state = vi.hoisted(() => ({
   sockets: new Set<string>(),
   existing: new Set<string>(),
   xvfbMode: 'live' as 'live' | 'dead' | 'enoent',
+  initScripts: [] as unknown[],
 }));
 
 vi.mock('node:fs', async (importOriginal) => {
@@ -56,11 +57,13 @@ vi.mock('node:child_process', async () => {
   return { spawn, default: { spawn } };
 });
 
-vi.mock('patchright', () => {
+vi.mock('playwright', () => {
   const makeContext = () => ({
     pages: () => [{ on: () => undefined, url: () => 'about:blank', goto: async () => null }],
     newPage: async () => ({ on: () => undefined, url: () => 'about:blank' }),
-    addInitScript: async () => undefined,
+    addInitScript: async (script: unknown) => {
+      state.initScripts.push(script);
+    },
     addCookies: async () => undefined,
     cookies: async () => [],
     close: async () => undefined,
@@ -75,11 +78,9 @@ vi.mock('patchright', () => {
 });
 
 import { SandboxManager } from './manager.js';
-import { BrowserSandbox } from './browserSandbox.js';
 
 const PROFILE_ROOT = mkdtempSync(join(tmpdir(), 'pmh-bug-'));
 const XVFB_BIN = '/run/current-system/sw/bin/Xvfb';
-const CHROME_BIN = '/run/current-system/sw/bin/google-chrome';
 
 const MANAGED_ENV = [
   'DISPLAY',
@@ -219,64 +220,20 @@ describe('bug condition exploration (EXPECTED TO FAIL on unfixed code)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Case 6: integration. Real Chrome, real playwright. Skipped when no Chrome.
+// Case 6: headless fallback launches an honest browser. Mocked playwright, so
+// no real Chrome is started. The old version required "no HeadlessChrome and no
+// SwiftShader", which needs fingerprint masking; that expectation is removed.
 // ---------------------------------------------------------------------------
-async function findChrome(): Promise<string | null> {
-  const fs = await vi.importActual<typeof import('node:fs')>('node:fs');
-  const fromEnv = process.env.AGENT_BROWSER_PATH;
-  if (fromEnv && fs.existsSync(fromEnv)) return fromEnv;
-  if (fs.existsSync(CHROME_BIN)) return CHROME_BIN;
-  try {
-    const pw = await vi.importActual<typeof import('patchright')>('patchright');
-    const p = pw.chromium.executablePath();
-    if (p && fs.existsSync(p)) return p;
-  } catch {
-    /* no playwright browser */
-  }
-  return null;
-}
-
-const chromePath = await findChrome();
-
-describe.skipIf(!chromePath)('case 6: headless signals (integration)', () => {
-  it('headless fallback shows no HeadlessChrome and no SwiftShader', { timeout: 60_000 }, async () => {
-    const pw = await vi.importActual<typeof import('patchright')>('patchright');
-    const dir = mkdtempSync(join(tmpdir(), 'pmh-headless-'));
-    const { contextOptionsFor } = await import('./stealth.js');
-    const sandbox = new BrowserSandbox(
-      () =>
-        pw.chromium.launchPersistentContext(dir, {
-          headless: true,
-          executablePath: chromePath!,
-          args: ['--headless=new'],
-          viewport: null,
-          ...contextOptionsFor('headless', '130.0.0.0'),
-        }),
-      'signals-test',
-      undefined,
-      'headless',
-    );
-    try {
-      await sandbox.open();
-      const page = sandbox.getPage()!;
-      await page.goto('data:text/html,<p>signals</p>');
-      // String expression: the agent tsconfig has no DOM lib.
-      const signals = (await page.evaluate(`(() => {
-        const gl = document.createElement('canvas').getContext('webgl');
-        const ext = gl && gl.getExtension('WEBGL_debug_renderer_info');
-        return {
-          ua: navigator.userAgent,
-          webdriver: navigator.webdriver,
-          renderer: ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : '',
-        };
-      })()`, undefined, {}, false)) as { ua: string; webdriver?: boolean; renderer: string };
-      await sandbox.close();
-      expect(signals.webdriver).not.toBe(true);
-      expect(signals.ua).not.toContain('HeadlessChrome');
-      expect(signals.renderer).not.toContain('SwiftShader');
-    } finally {
-      await sandbox.close();
-    }
+describe('case 6: headless fallback has no evasion measures', () => {
+  it('no userAgent override, no automation-hiding flags, no init scripts', async () => {
+    state.initScripts.length = 0;
+    const { launch } = await runLaunch('absent', { headed: true });
+    expect(launch, 'launch should still happen headless').toBeDefined();
+    expect(launch!.headless).toBe(true);
+    expect('userAgent' in launch!).toBe(false);
+    expect(launch!.ignoreDefaultArgs).toBeUndefined();
+    expect((launch!.args as string[]) ?? []).not.toContain('--disable-blink-features=AutomationControlled');
+    expect(state.initScripts).toHaveLength(0);
   });
 });
 
