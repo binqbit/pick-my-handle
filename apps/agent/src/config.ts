@@ -29,6 +29,8 @@ export interface AgentConfig {
   dataDir: string;
   /** Optional path to a system browser executable (e.g. on NixOS). */
   browserPath: string | null;
+  /** Driver_Candidate name (AGENT_BROWSER_DRIVER); validated by drivers/browserDriver.ts. */
+  browserDriver: string;
   openAiApiKey: string | null;
   openAiModel: string;
   /** Reasoning depth for reasoning-capable models: 'low' | 'medium' | 'high'. */
@@ -60,6 +62,7 @@ export function loadConfig(): AgentConfig {
     headed: envBool('AGENT_HEADED', true),
     dataDir: envStr('PMH_DATA_DIR', '.pmh'),
     browserPath: process.env.AGENT_BROWSER_PATH ? process.env.AGENT_BROWSER_PATH : null,
+    browserDriver: envStr('AGENT_BROWSER_DRIVER', 'playwright'),
     openAiApiKey: key && key !== '' ? key : null,
     openAiModel: envStr('OPENAI_MODEL', 'gpt-4o-mini'),
     /** Reasoning depth for reasoning-capable models (low | medium | high). */

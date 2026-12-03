@@ -9,6 +9,33 @@ import type {
   SandboxSnapshot,
 } from './types.js';
 
+import { decideRestore, readProfileMeta, writeProfileMeta } from './profileMeta.js';
+
+type StorageStateLike = {
+  cookies?: Parameters<BrowserContext['addCookies']>[0];
+  origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
+};
+
+/** Validate a saved storageState (object or JSON string). Never throws; keeps cookies + localStorage only. */
+export function parseStorageState(
+  raw: unknown,
+): { ok: true; state: StorageStateLike } | { ok: false; error: string } {
+  try {
+    const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'storageState is not an object' };
+    const o = v as { cookies?: unknown; origins?: unknown };
+    if (o.cookies !== undefined && !Array.isArray(o.cookies)) return { ok: false, error: 'storageState.cookies is not an array' };
+    if (o.origins !== undefined && !Array.isArray(o.origins)) return { ok: false, error: 'storageState.origins is not an array' };
+    const origins = ((o.origins ?? []) as Array<{ origin?: unknown; localStorage?: unknown }>).map((x) => {
+      if (!x || typeof x.origin !== 'string') throw new Error('storageState origin entry is malformed');
+      return { origin: x.origin, localStorage: Array.isArray(x.localStorage) ? x.localStorage : [] };
+    });
+    return { ok: true, state: { cookies: (o.cookies ?? []) as StorageStateLike['cookies'], origins } };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
 let sessionCounter = 0;
 function newSessionId(service: ServiceId): SessionId {
   sessionCounter += 1;
@@ -93,6 +120,8 @@ export class BrowserSandbox {
   /** Set by back/forward handling so the next framenavigated moves the cursor instead of pushing. */
   private pendingTraversal: 'back' | 'forward' | null = null;
   private loading = false;
+  private profileDir: string | null = null;
+  private workspaceId = '';
 
   constructor(
     /** Launches this node's persistent Chrome profile (owned by SandboxManager). */
@@ -111,15 +140,53 @@ export class BrowserSandbox {
    * fallback: it is applied when the profile has no cookies yet (fresh or wiped
    * profile) or when `forceRestore` is set (short-lived mailbox reader).
    */
-  async open(restoreFrom?: SandboxSnapshot, opts: { forceRestore?: boolean } = {}): Promise<void> {
+  async open(
+    restoreFrom?: SandboxSnapshot,
+    opts: { forceRestore?: boolean; profileDir?: string; workspaceId?: string } = {},
+  ): Promise<void> {
     if (this.context) return;
     const context = await this.launch();
     this.context = context;
+    this.profileDir = opts.profileDir ?? null;
+    this.workspaceId = opts.workspaceId ?? this.service;
 
-    const state = restoreFrom?.storageState as
-      | { cookies?: Parameters<BrowserContext['addCookies']>[0]; origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }> }
-      | undefined;
-    if (state && (opts.forceRestore || (await context.cookies().catch(() => [])).length === 0)) {
+    let state: StorageStateLike | undefined;
+    let doRestore = false;
+    if (restoreFrom) {
+      const t0 = Date.now();
+      const parsed = parseStorageState(restoreFrom.storageState);
+      const meta = this.profileDir ? readProfileMeta(this.profileDir) : null;
+      const decision = decideRestore({
+        profileUpdatedAt: meta?.lastSessionUpdateAt ?? null,
+        snapshotCapturedAt: restoreFrom.capturedAt,
+        forceRestore: opts.forceRestore,
+        snapshotValid: parsed.ok,
+      });
+      let reason: string = decision.reason;
+      doRestore = decision.restore;
+      if (
+        doRestore &&
+        !opts.forceRestore &&
+        (decision.reason === 'profile-has-no-timestamp' || decision.reason === 'snapshot-legacy-no-timestamp')
+      ) {
+        // Legacy behaviour: without a timestamp to compare, only fill an empty profile.
+        if ((await context.cookies().catch(() => [])).length > 0) {
+          doRestore = false;
+          reason = decision.reason === 'profile-has-no-timestamp' ? 'profile-has-cookies-no-timestamp' : 'profile-has-cookies-legacy-snapshot';
+        }
+      }
+      const stamps = `snapshotCapturedAt=${restoreFrom.capturedAt ?? 'unknown'} profileUpdatedAt=${meta?.lastSessionUpdateAt ?? 'unknown'}`;
+      if (!parsed.ok) {
+        console.warn(`[sandbox] ${this.service} storageState not restored: ${parsed.error}; profile unchanged (${stamps})`);
+      } else {
+        console.log(
+          `[sandbox] ${this.service} storageState ${doRestore ? 'restore' : 'skip'} reason=${reason} ${stamps} forceRestore=${!!opts.forceRestore} decidedInMs=${Date.now() - t0}`,
+        );
+      }
+      if (doRestore && parsed.ok) state = parsed.state;
+      else doRestore = false;
+    }
+    if (state && doRestore) {
       if (state.cookies?.length) await context.addCookies(state.cookies).catch(() => undefined);
       for (const o of state.origins ?? []) {
         if (!o.localStorage?.length) continue;
@@ -291,7 +358,7 @@ export class BrowserSandbox {
     try {
       switch (action.kind) {
         case 'navigate':
-          await page.goto(action.url, { waitUntil: 'domcontentloaded' });
+          await page.goto(action.url, { waitUntil: 'domcontentloaded', timeout: NAVIGATE_TIMEOUT_MS });
           break;
         case 'fillNonSecret':
           await page.fill(action.field.selector, action.field.value);
@@ -305,7 +372,17 @@ export class BrowserSandbox {
       }
       return { ok: true, url: page.url() };
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e), url: page.url() };
+      // Requirement 6.5: report the failure with a non-empty message and leave
+      // the context open so the caller can retry.
+      const raw = e instanceof Error ? e.message : String(e ?? '');
+      const error = raw.trim() ? raw : `${action.kind} failed`;
+      let url = '';
+      try {
+        url = page.url();
+      } catch {
+        /* page may be in a transient state; url is best effort */
+      }
+      return { ok: false, error, url };
     }
   }
 
@@ -968,16 +1045,21 @@ export class BrowserSandbox {
   /** Serializable snapshot (storageState + last URL) for resume-after-pause. */
   async snapshot(): Promise<SandboxSnapshot> {
     if (!this.context) throw new Error(`sandbox ${this.service} not opened`);
+    // storageState() covers cookies + localStorage only; sessionStorage is never persisted.
     const storageState = await this.context.storageState();
+    const capturedAt = new Date();
+    if (this.profileDir) writeProfileMeta(this.profileDir, this.workspaceId, capturedAt);
     return {
       sessionId: this.sessionId,
       service: this.service,
       storageState,
       lastUrl: this.currentUrl(),
+      capturedAt: capturedAt.toISOString(),
     };
   }
 
   async close(): Promise<void> {
+    if (this.context && this.profileDir) writeProfileMeta(this.profileDir, this.workspaceId);
     await this.context?.close().catch(() => undefined);
     this.context = null;
     this.page = null;

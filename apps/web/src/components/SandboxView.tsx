@@ -108,6 +108,91 @@ export function NavigationBar({
   );
 }
 
+/** True once the agent socket has been online and is not online now. */
+export function isConnectionLost(status: 'connecting' | 'online' | 'offline', everOnline: boolean): boolean {
+  return everOnline && status !== 'online';
+}
+
+/** An undetermined form submission the user is asked to confirm. */
+export interface SubmitPrompt {
+  message: string;
+  url?: string;
+  frame?: string;
+}
+
+/** Status/error banners for a live view: connection, stream, input, restore, submit. */
+export function SandboxNotices({
+  connectionLost,
+  streamInterrupted,
+  inputError,
+  restoreNotice,
+  submitPrompt = null,
+  onDismissInputError,
+  onDismissRestore,
+  onConfirmSubmit,
+}: {
+  connectionLost: boolean;
+  streamInterrupted: string | null;
+  inputError: string | null;
+  restoreNotice: string | null;
+  submitPrompt?: SubmitPrompt | null;
+  onDismissInputError?: () => void;
+  onDismissRestore?: () => void;
+  onConfirmSubmit?: (outcome: 'accepted' | 'rejected') => void;
+}) {
+  if (!connectionLost && !streamInterrupted && !inputError && !restoreNotice && !submitPrompt) return null;
+  return (
+    <div className="pmh-sv-notices">
+      {submitPrompt && (
+        <div className="pmh-sv-notice" role="alert" data-kind="submit-unknown">
+          {submitPrompt.message}
+          {submitPrompt.url && <span className="pmh-sv-notice-detail"> Current page: {submitPrompt.url}</span>}
+          {onConfirmSubmit && (
+            <>
+              <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('accepted')}>
+                It went through
+              </button>
+              <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('rejected')}>
+                It didn't go through
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {connectionLost && (
+        <div className="pmh-sv-notice" role="alert" data-kind="connection-lost">
+          Connection to the agent lost. Input is not being sent; reconnecting…
+        </div>
+      )}
+      {!connectionLost && streamInterrupted && (
+        <div className="pmh-sv-notice" role="status" data-kind="stream-interrupted">
+          {streamInterrupted}
+        </div>
+      )}
+      {inputError && (
+        <div className="pmh-sv-notice" role="alert" data-kind="input-error">
+          {inputError}
+          {onDismissInputError && (
+            <button type="button" className="pmh-btn ghost sm" onClick={onDismissInputError} aria-label="Dismiss">
+              ×
+            </button>
+          )}
+        </div>
+      )}
+      {restoreNotice && (
+        <div className="pmh-sv-notice" role="status" data-kind="restored">
+          {restoreNotice}
+          {onDismissRestore && (
+            <button type="button" className="pmh-btn ghost sm" onClick={onDismissRestore} aria-label="Dismiss">
+              ×
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /**
  * Live view of a backend (headless) sandbox session, embedded in the app.
  *
@@ -144,6 +229,14 @@ export function SandboxView({
   const [navState, setNavState] = useState<NavigationState | null>(null);
   const [navError, setNavError] = useState<string | null>(null);
   const [controlMode, setControlMode] = useState<'agent' | 'manual'>('agent');
+  /** Rejected input (e.g. paste over the length limit). */
+  const [inputError, setInputError] = useState<string | null>(null);
+  /** Frame stream stalled; cleared by the next frame. */
+  const [streamInterrupted, setStreamInterrupted] = useState<string | null>(null);
+  /** The Browser_Session was restarted from the profile (tabs may be lost). */
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  /** The last form submission's result is unknown; the agent waits for the user. */
+  const [submitPrompt, setSubmitPrompt] = useState<SubmitPrompt | null>(null);
   const addressRef = useRef<HTMLInputElement>(null);
 
   // While mounted, page navigations skip view transitions (no snapshot over the live view).
@@ -157,6 +250,7 @@ export function SandboxView({
         connectedRef.current = true;
         setConnected(true);
         setError(null);
+        setStreamInterrupted(null);
         frameSize.current = { w: e.width, h: e.height };
         const canvas = canvasRef.current;
         if (!canvas) return;
@@ -179,6 +273,28 @@ export function SandboxView({
       if (e.type === 'controlState' && (e.nodeId === service || e.nodeId === `service:${service}`)) {
         setControlMode(e.mode);
       }
+      if (e.type === 'sandboxInputError' && e.service === service) {
+        setInputError(e.message);
+      }
+      if (e.type === 'sandboxStreamInterrupted' && e.service === service) {
+        setStreamInterrupted(e.reason);
+      }
+      if (e.type === 'sandboxSessionRestored' && (e.service === service || e.workspaceId === service)) {
+        setRestoreNotice(e.message);
+      }
+      if (e.type === 'submitOutcomeUnknown' && e.service === service) {
+        setSubmitPrompt({
+          message: e.message,
+          ...(e.url ? { url: e.url } : {}),
+          ...(e.frame ? { frame: e.frame } : {}),
+        });
+      }
+      if (e.type === 'sandboxPageState' && e.service === service) {
+        // Page state reported on Reconnect: show where the session is now.
+        setNavState((prev) => (prev ? { ...prev, url: e.url } : prev));
+        if (e.submitState !== 'undetermined') setSubmitPrompt(null);
+        else setSubmitPrompt((p) => (p ? { ...p, url: e.url, frame: e.frame } : p));
+      }
       if (e.type === 'sandboxViewOpened' && e.service === service) {
         if (e.ok) {
           connectedRef.current = true;
@@ -192,7 +308,21 @@ export function SandboxView({
     [service],
   );
 
-  const { send } = useAgent(onEvent);
+  const { send, status } = useAgent(onEvent);
+  // The provider flips to 'offline' on the socket's close event, so the
+  // indicator shows as soon as the browser reports the drop (Req 5.9).
+  const [everOnline, setEverOnline] = useState(status === 'online');
+  const connectionLost = isConnectionLost(status, everOnline);
+
+  // After the socket comes back, the agent has no screencast for this view on
+  // the new connection: re-open it (Reconnect to the same Browser_Session).
+  const wasOnline = useRef(status === 'online');
+  useEffect(() => {
+    if (status === 'online') setEverOnline(true);
+    if (status === 'online' && !wasOnline.current && everOnline) send({ type: 'openSandboxView', service });
+    wasOnline.current = status === 'online';
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, service]);
 
   // Open the view, and RETRY if nothing arrives (the session may still be
   // opening, or an open request raced the agent). Stops retrying once a frame
@@ -326,6 +456,19 @@ export function SandboxView({
         <button className="pmh-btn ghost sm" onClick={onClose}>Close</button>
       </div>
       <NavigationBar state={navState} onCommand={navigate} error={navError} inputRef={addressRef} />
+      <SandboxNotices
+        connectionLost={connectionLost}
+        streamInterrupted={streamInterrupted}
+        inputError={inputError}
+        restoreNotice={restoreNotice}
+        submitPrompt={submitPrompt}
+        onDismissInputError={() => setInputError(null)}
+        onDismissRestore={() => setRestoreNotice(null)}
+        onConfirmSubmit={(outcome) => {
+          send({ type: 'confirmSubmitOutcome', service, outcome });
+          setSubmitPrompt(null);
+        }}
+      />
       <div className="pmh-sv-scroll">
         {!connected && (
           <div className="pmh-sv-loading">

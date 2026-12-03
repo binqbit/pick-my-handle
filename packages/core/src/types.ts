@@ -335,7 +335,9 @@ export type UiToAgent =
   /** Put a node under Manual_Control: the agent stops acting on it. */
   | { type: "takeoverNode"; nodeId: string }
   /** Return a node from Manual_Control to the agent. */
-  | { type: "handBackNode"; nodeId: string };
+  | { type: "handBackNode"; nodeId: string }
+  /** The user's answer to `submitOutcomeUnknown`: did the last submission go through? */
+  | { type: "confirmSubmitOutcome"; service: ServiceId; outcome: "accepted" | "rejected" };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -386,6 +388,47 @@ export type AgentToUi =
     }
   /** Confirms a sandbox view is now streaming (or reports it can't). */
   | { type: "sandboxViewOpened"; service: ServiceId; ok: boolean; reason?: string }
+  /**
+   * A user input event was rejected and nothing was sent to the page
+   * (e.g. pasted text over the 10,000-character limit).
+   */
+  | {
+      type: "sandboxInputError";
+      service: ServiceId;
+      error: "text-too-long";
+      /** Human-readable message for the user. */
+      message: string;
+      length: number;
+      max: number;
+    }
+  /**
+   * The frame stream of an open sandbox view stopped delivering frames. The
+   * browser context stays open; the next `screencastFrame` means it resumed.
+   */
+  | { type: "sandboxStreamInterrupted"; service: ServiceId; reason: string }
+  /**
+   * The Browser_Session was restarted from the Workspace profile (Restore).
+   * `message` tells the user previous tabs/page state may not have been kept.
+   * `service` is the view key when a view of this Workspace is open here.
+   */
+  | { type: "sandboxSessionRestored"; workspaceId: string; service?: ServiceId; message: string }
+  /**
+   * Current page state of a sandbox (active tab URL and frame), reported on
+   * Reconnect and before a repeated form submission. `submitState` is the
+   * form-submit guard state of the node behind this view.
+   */
+  | {
+      type: "sandboxPageState";
+      service: ServiceId;
+      url: string;
+      frame: string;
+      submitState: "idle" | "pending" | "accepted" | "rejected" | "undetermined";
+    }
+  /**
+   * The outcome of the last form submission is unknown (no result within 30 s).
+   * The agent will not re-submit; the user confirms with `confirmSubmitOutcome`.
+   */
+  | { type: "submitOutcomeUnknown"; service: ServiceId; message: string; url?: string; frame?: string }
   /** Full pipeline snapshot: ordered nodes + their live session status. */
   | { type: "pipeline"; nodes: PipelineNodeView[] }
   /** A single node's status changed. */

@@ -26,6 +26,18 @@ import type { ConsentGrant, ConsentStep, DecisionPipelineOutcome, EnvironmentSna
 import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
 import { EmailCodeReader } from './emailCode.js';
+import { hasAuthMarker } from '../sandbox/authProbe.js';
+import {
+  SubmitGuard,
+  sandboxPageState,
+  type PageState,
+  type SubmitGuardState,
+  type SubmitGuardTimer,
+} from '../sandbox/submitGuard.js';
+import { SUBMIT_UNKNOWN_NOTE, type SubmitGate } from './decision/pipeline.js';
+
+/** Workspace id used when the run config does not name one. */
+export const DEFAULT_WORKSPACE = 'default';
 
 /**
  * Pure: pick the Email_Node goal. `emailLogin` > `existingEmail` > signup.
@@ -385,6 +397,16 @@ export class PipelineOrchestrator {
     { goal: 'login'; login?: string; password?: string; note?: string } | undefined
   >();
 
+  /**
+   * One form-submit guard per node (= per Workspace), created on the node's
+   * first submit and disposed when the node ends (Req 2.9, 5.11, 5.12).
+   */
+  private submitGuards = new Map<string, SubmitGuard>();
+  /** Nodes paused until the user confirms an undetermined submission. */
+  private awaitingSubmitConfirm = new Set<string>();
+  /** Test seam: timer for the guards' 30 s result window. */
+  submitGuardTimer: SubmitGuardTimer | undefined;
+
   private readonly registry: SessionRegistry;
 
   /** Where events go. Mutable so a RECONNECTED UI starts receiving them. */
@@ -440,7 +462,155 @@ export class PipelineOrchestrator {
     return node.kind === 'service' && node.service ? node.service : node.id;
   }
 
+  /**
+   * The SandboxManager Workspace (= one persistent Chrome profile) for a node.
+   *
+   * Decision: a Workspace is one user's browser identity for one pipeline slot
+   * (a service, or a foundation role such as `foundation:email`). Each slot
+   * keeps its own profile, so cookies never cross services (github vs
+   * instagram), and the id is built only from stable inputs: the run's
+   * `PreparationConfig.workspaceId` and the slot (the service id or the
+   * foundation role). It never includes a run id, the node's queue position or
+   * a timestamp, so the same user + slot gets the same profile across runs,
+   * restarts and reorders (Req 1.1, 1.10).
+   *
+   * - No `workspaceId` (or "default"): the id is the bare slot, e.g. `github`.
+   *   That is the same profile directory the agent used before Workspaces, so
+   *   existing logged-in profiles on disk stay in use.
+   * - Otherwise: `${workspaceId}__${slot}`, e.g. `alice__github`. Slots never
+   *   contain `__`, so these ids cannot collide with the default ones.
+   */
+  private workspaceIdFor(node: PipelineNode): string {
+    const slot = this.viewKey(node);
+    const ws = this.workspace;
+    return ws && ws !== DEFAULT_WORKSPACE ? `${ws}__${slot}` : slot;
+  }
+
+  /** The run's Workspace (user) id from PreparationConfig; undefined = default. */
+  private workspace: string | undefined;
+
+  /**
+   * Map a UI view key to its Workspace id, for the server's live view and
+   * navigation bar. `opened` is true once the node's session has been started
+   * in this run (not still queued), so a Reconnect may Restore it (Req 2.7).
+   * Returns null for an unknown view key.
+   */
+  workspaceForView(viewKey: string): { workspaceId: string; opened: boolean } | null {
+    const node = this.nodes.find((n) => this.viewKey(n) === viewKey);
+    if (!node) return null;
+    const status = this.status.get(node.id)?.status;
+    return { workspaceId: this.workspaceIdFor(node), opened: status !== undefined && status !== 'queued' };
+  }
+
+  /** Reconnect to the node's live sandbox, or Restore it from its Workspace profile. */
+  private async openSandbox(node: PipelineNode, restoreFrom?: Parameters<SandboxManager['reconnectOrRestore']>[1]) {
+    return (await this.manager.reconnectOrRestore(this.workspaceIdFor(node), restoreFrom)).sandbox;
+  }
+
+  /** The node's form-submit guard, created on first use. */
+  private submitGuardFor(node: PipelineNode): SubmitGuard {
+    let guard = this.submitGuards.get(node.id);
+    if (guard) return guard;
+    const viewKey = this.viewKey(node);
+    const pageState = (): PageState | null => {
+      const sandbox = this.manager.get(this.workspaceIdFor(node));
+      return sandbox ? sandboxPageState(sandbox) : null;
+    };
+    guard = new SubmitGuard({
+      getPageState: pageState,
+      ...(this.submitGuardTimer ? { timer: this.submitGuardTimer } : {}),
+      // Before a repeated submit is evaluated, the UI gets the page state (Req 2.9).
+      onPageStateReport: (s) => {
+        if (s && !this.reportingReconnect) this.sendPageState(viewKey, s, this.submitGuards.get(node.id)?.getState() ?? 'idle');
+      },
+      // No result within 30 s: never re-submit, ask the user (Req 5.12).
+      onUndetermined: (s) => this.send(submitUnknownEvent(viewKey, s)),
+    });
+    this.submitGuards.set(node.id, guard);
+    return guard;
+  }
+
+  /** The DecisionPipelineAgent's view of the node's guard. */
+  private submitGateFor(node: PipelineNode): SubmitGate {
+    return {
+      allow: () => {
+        const d = this.submitGuardFor(node).submit();
+        if (d.allowed) return 'allowed';
+        return d.reason === 'undetermined' ? 'blocked' : 'wait';
+      },
+      resolve: (outcome) => {
+        this.submitGuards.get(node.id)?.resolve(outcome);
+      },
+    };
+  }
+
+  private disposeSubmitGuard(nodeId: string): void {
+    this.submitGuards.get(nodeId)?.dispose();
+    this.submitGuards.delete(nodeId);
+    this.awaitingSubmitConfirm.delete(nodeId);
+  }
+
+  private reportingReconnect = false;
+
+  private sendPageState(viewKey: string, s: PageState, submitState: SubmitGuardState): void {
+    this.send({ type: 'sandboxPageState', service: viewKey, url: s.url, frame: s.frame, submitState });
+  }
+
+  /**
+   * Reconnect of a live view: tell the node's guard (it never resets or
+   * re-submits) and return the current page state + guard state for the UI
+   * (Req 2.9). Null for an unknown view key or a node without a sandbox.
+   */
+  reconnectView(viewKey: string): (PageState & { submitState: SubmitGuardState }) | null {
+    const node = this.nodes.find((n) => this.viewKey(n) === viewKey);
+    if (!node) return null;
+    const sandbox = this.manager.get(this.workspaceIdFor(node));
+    const guard = this.submitGuards.get(node.id);
+    let state: PageState | null = sandbox ? sandboxPageState(sandbox) : null;
+    if (guard) {
+      // The caller sends the report on its own connection.
+      this.reportingReconnect = true;
+      try {
+        state = guard.reconnect() ?? state;
+      } finally {
+        this.reportingReconnect = false;
+      }
+    }
+    if (!state) return null;
+    return { ...state, submitState: guard?.getState() ?? 'idle' };
+  }
+
+  /**
+   * The user's answer about an undetermined submission. Unblocks the guard and
+   * resumes a node that was paused for this answer.
+   */
+  async confirmSubmitOutcome(
+    viewKey: string,
+    outcome: 'accepted' | 'rejected',
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const node = this.nodes.find((n) => this.viewKey(n) === viewKey);
+    if (!node) return { ok: false, error: `Unknown view ${viewKey}` };
+    const guard = this.submitGuards.get(node.id);
+    if (!guard || !guard.confirmByUser(outcome)) {
+      return { ok: false, error: `No submission of ${node.displayName} is waiting for confirmation` };
+    }
+    this.sayToChat(
+      outcome === 'accepted'
+        ? `Thanks — the ${node.displayName} submission went through. Continuing from the current page.`
+        : `Thanks — the ${node.displayName} submission didn't go through. I'll look at the page again before doing anything.`,
+      viewKey,
+    );
+    if (this.awaitingSubmitConfirm.delete(node.id) && !this.paused && !this.manualControl.has(node.id)) {
+      void this.resumeNode(node, handle, prep);
+    }
+    return { ok: true };
+  }
+
   private setStatus(node: PipelineNode, status: SessionStatusKind, detail: string): void {
+    // The node ended: its form-submit guard goes with it.
+    if (status === 'done' || status === 'failed') this.disposeSubmitGuard(node.id);
     const view: PipelineNodeView = {
       nodeId: node.id,
       kind: node.kind,
@@ -482,6 +652,7 @@ export class PipelineOrchestrator {
     domains: string[],
   ): Promise<void> {
     this.emailId = prep.email;
+    this.workspace = prep.workspaceId;
     // Persist the run params so the pipeline can be rebuilt after a restart.
     await this.registry.saveRun({ handle, preparation: prep, services, domains });
     const names: Record<ServiceId, string> = {};
@@ -611,8 +782,8 @@ export class PipelineOrchestrator {
       // Restore a saved session (cookies/storageState) if we have one on disk,
       // so a restart/crash resumes the SAME authenticated session.
       const saved = await this.registry.get(handle, node.id);
-      const sandbox = await this.manager.getOrCreate(
-        viewKey,
+      const sandbox = await this.openSandbox(
+        node,
         saved?.storageState
           ? ({ sessionId: viewKey, service: viewKey, storageState: saved.storageState, lastUrl: saved.lastUrl ?? '' } as never)
           : undefined,
@@ -709,10 +880,7 @@ export class PipelineOrchestrator {
 
     try {
       // A logged-in marker means we already have an authenticated session here.
-      authenticated =
-        (await sandbox.hasSelector("a[href*='logout' i]")) ||
-        (await sandbox.hasSelector("a[href*='signout' i]")) ||
-        (await sandbox.hasSelector("[data-testid*='profile' i]"));
+      authenticated = await hasAuthMarker(sandbox);
 
       // For publicly-checkable services, reconcile against the real account.
       if (node.kind === 'service' && node.service) {
@@ -989,6 +1157,7 @@ export class PipelineOrchestrator {
       onProgress: (line) => this.setStatus(node, 'working', line),
       onSay: (message) => this.sayToChat(message, this.viewKey(node)),
       shouldStop: () => this.paused || this.manualControl.has(node.id),
+      submitGate: this.submitGateFor(node),
       ...(this.trace ? { decisionLogger: createDecisionLogger(this.trace) } : {}),
     });
   }
@@ -1036,6 +1205,16 @@ export class PipelineOrchestrator {
     }
 
     if (update.status === 'needsHuman') {
+      if (outcome.status === 'stopped' && outcome.note === SUBMIT_UNKNOWN_NOTE) {
+        // The last submission's result is undetermined: no automatic re-submit;
+        // the user confirms the outcome first (Req 5.12).
+        this.setStatus(node, 'needsHuman', 'not sure the last submission went through — please confirm');
+        this.awaitingSubmitConfirm.add(node.id);
+        this.waiting = node.id;
+        const s = this.manager.get(this.workspaceIdFor(node));
+        this.send(submitUnknownEvent(viewKey, s ? sandboxPageState(s) : null));
+        return true;
+      }
       if (outcome.status === 'stopped') {
         this.setStatus(node, 'needsHuman', update.detail);
         this.waiting = node.id;
@@ -1174,7 +1353,20 @@ export class PipelineOrchestrator {
           !isConsentLabel(it.label) &&
           /verify|next|continue|submit|confirm|done/i.test(it.label),
       );
-      if (submit) await sandbox.applyFormAction({ kind: 'click', ref: submit.ref });
+      if (submit) {
+        // Same form-submit guard as the decision pipeline (Req 5.11, 5.12).
+        const gate = this.submitGateFor(node);
+        if (gate.allow() !== 'allowed') return false;
+        const clicked = await sandbox.applyFormAction({ kind: 'click', ref: submit.ref });
+        await sandbox.waitReady();
+        if (!clicked.ok) gate.resolve('rejected');
+        else {
+          // Accepted when the code field is gone (the page moved on).
+          const after = await sandbox.describeInteractables().catch(() => null);
+          if (after) gate.resolve(after.items.some((it) => it.ref === field.ref) ? 'rejected' : 'accepted');
+        }
+        return true;
+      }
       await sandbox.waitReady();
       return true;
     } catch {
@@ -1309,7 +1501,7 @@ export class PipelineOrchestrator {
     }
 
     this.waiting = null;
-    const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));
+    const sandbox = await this.openSandbox(node);
     const pausedView = this.status.get(node.id);
     const askedFor = pausedView?.detail ?? 'a manual step';
 
@@ -1497,6 +1689,7 @@ export class PipelineOrchestrator {
     if (!run) return null;
 
     this.emailId = run.preparation.email;
+    this.workspace = run.preparation.workspaceId;
     const names: Record<ServiceId, string> = {};
     for (const s of run.services) names[s] = getService(s)?.displayName ?? s;
     this.nodes = buildPipeline(run.preparation, run.services, names, run.domains.length > 0);
@@ -1583,7 +1776,7 @@ export class PipelineOrchestrator {
         this.paused = false;
         this.sayToChat(`Okay — creating a new account${where}.`, this.viewKey(node));
         try {
-          const sandbox = this.manager.get(this.viewKey(node)) ?? (await this.manager.getOrCreate(this.viewKey(node)));
+          const sandbox = await this.openSandbox(node);
           const url = this.urlForNode(node, prep, handle);
           if (url.startsWith('http')) {
             await sandbox.run({ kind: 'navigate', url });
@@ -1682,7 +1875,7 @@ export class PipelineOrchestrator {
   takeoverNode(nodeId: string): { ok: true } | { ok: false; error: string } {
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node) return { ok: false, error: `Unknown node ${nodeId}` };
-    if (!this.manager.get(this.viewKey(node))) {
+    if (!this.manager.get(this.workspaceIdFor(node))) {
       return { ok: false, error: `Sandbox unavailable for ${node.displayName}` };
     }
     if (this.manualControl.has(nodeId)) {
@@ -1712,7 +1905,7 @@ export class PipelineOrchestrator {
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node) return { ok: false, error: `Unknown node ${nodeId}` };
-    const sandbox = this.manager.get(this.viewKey(node));
+    const sandbox = this.manager.get(this.workspaceIdFor(node));
     if (!sandbox) return { ok: false, error: `Sandbox unavailable for ${node.displayName}` };
     if (!this.manualControl.has(nodeId)) {
       this.emitControlState(nodeId, 'agent');
@@ -1747,13 +1940,24 @@ export class PipelineOrchestrator {
     if (await this.backoffGate(node, handle)) return;
     if (this.waiting === node.id) this.waiting = null;
     const viewKey = this.viewKey(node);
-    const sandbox = this.manager.get(viewKey) ?? (await this.manager.getOrCreate(viewKey));
+    const sandbox = await this.openSandbox(node);
     const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox);
     await this.persistNode(node, handle, sandbox);
     if (paused) return;
     this.cursor = Math.max(this.cursor, this.nodes.indexOf(node) + 1);
     await this.runFrom(handle, prep);
   }
+}
+
+/** UI event asking the user to confirm an undetermined submission (Req 5.12). */
+export function submitUnknownEvent(viewKey: string, s: PageState | null): AgentToUi {
+  return {
+    type: 'submitOutcomeUnknown',
+    service: viewKey,
+    message:
+      "I couldn't tell whether the last form submission went through, so I won't submit it again. Check the page and confirm.",
+    ...(s ? { url: s.url, frame: s.frame } : {}),
+  };
 }
 
 /** Extract a login + password pair from a free-text chat message. */

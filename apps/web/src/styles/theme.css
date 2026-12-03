@@ -267,6 +267,9 @@
   }
   .pmh-sv-address[aria-invalid='true'] { border-color: var(--state-taken, #e5484d); }
   .pmh-sv-nav-error { flex: 1 0 100%; font-size: 0.72rem; color: var(--state-taken, #e5484d); }
+  .pmh-sv-notices { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.25rem 0.5rem; }
+  .pmh-sv-notice { display: flex; align-items: center; gap: 0.5rem; font-size: 0.76rem; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(229, 72, 77, 0.12); color: var(--pmh-text, inherit); }
+  .pmh-sv-notice[data-kind='stream-interrupted'], .pmh-sv-notice[data-kind='restored'] { background: rgba(245, 166, 35, 0.14); }
   .pmh-sv-zoom { display: inline-flex; align-items: center; gap: 0.25rem; }
   .pmh-sv-zlabel { font-size: 0.76rem; color: var(--pmh-muted); min-width: 40px; text-align: center; }
   .pmh-sv-scroll {

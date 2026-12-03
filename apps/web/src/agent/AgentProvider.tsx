@@ -17,6 +17,11 @@ interface AgentContextValue {
 
 const AgentContext = createContext<AgentContextValue | null>(null);
 
+/** Whether a message may wait in the outbox until the socket (re)opens. */
+export function shouldQueueWhileOffline(msg: UiToAgent): boolean {
+  return msg.type !== 'sandboxInput';
+}
+
 /**
  * Owns a SINGLE shared WebSocket to the local agent and fans every event out to
  * all subscribers. One connection means the debug chat and the Register page
@@ -77,7 +82,9 @@ export function AgentProvider({ children }: { children: ReactNode }) {
   const send = useCallback((msg: UiToAgent) => {
     const s = socketRef.current;
     if (s && s.readyState === WebSocket.OPEN) s.send(JSON.stringify(msg));
-    else outbox.current.push(msg);
+    // Live input is never queued: events that could not be sent are discarded
+    // and not replayed after the connection is re-established (Req 5.9).
+    else if (shouldQueueWhileOffline(msg)) outbox.current.push(msg);
   }, []);
 
   const subscribe = useCallback((fn: Listener) => {

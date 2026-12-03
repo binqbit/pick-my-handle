@@ -350,6 +350,11 @@ export class DebugAgentDriver implements AgentDriver {
     return this.manager;
   }
 
+  workspaceForView(viewKey: string): { workspaceId: string; opened: boolean } | null {
+    // Outside a pipeline (single-service tasks) sessions are keyed by service.
+    return this.pipeline?.workspaceForView(viewKey) ?? { workspaceId: viewKey, opened: false };
+  }
+
   /**
    * Try to apply a chat message as a COMMAND to the running pipeline (pause /
    * resume / sign-in override / hint). Returns a reply when handled, or null so
@@ -363,6 +368,18 @@ export class DebugAgentDriver implements AgentDriver {
   async handBackNode(nodeId: string): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.pipeline || !this.pipelineCtx) return { ok: false, error: 'No active pipeline' };
     return this.pipeline.handBackNode(nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+  }
+
+  reconnectView(viewKey: string) {
+    return this.pipeline?.reconnectView(viewKey) ?? null;
+  }
+
+  async confirmSubmitOutcome(
+    viewKey: string,
+    outcome: 'accepted' | 'rejected',
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.pipeline || !this.pipelineCtx) return { ok: false, error: 'No active pipeline' };
+    return this.pipeline.confirmSubmitOutcome(viewKey, outcome, this.pipelineCtx.handle, this.pipelineCtx.prep);
   }
 
   async handleChatCommand(text: string): Promise<string | null> {

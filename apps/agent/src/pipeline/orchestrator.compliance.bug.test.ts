@@ -72,6 +72,9 @@ function harness(outcomes: unknown[]): Harness {
     async getOrCreate() {
       return sandbox;
     },
+    async reconnectOrRestore() {
+      return { sandbox, kind: 'reconnect' as const };
+    },
     get: () => sandbox,
   } as unknown as SandboxManager;
 

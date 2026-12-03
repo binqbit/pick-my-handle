@@ -1,5 +1,6 @@
 import type { AgentToUi, UiToAgent } from '@pmh/core';
 import type { SandboxManager } from '../sandbox/manager.js';
+import type { SubmitGuardState } from '../sandbox/submitGuard.js';
 
 /** A driver turns UI commands into a stream of agent events. */
 export interface AgentDriver {
@@ -12,6 +13,14 @@ export interface AgentDriver {
    * Mock/test drivers return undefined.
    */
   getSandboxManager?(): SandboxManager | undefined;
+  /**
+   * Map a UI view key (the `service` field of live-view / navigation messages)
+   * to the SandboxManager Workspace id behind it. `opened` is true when that
+   * session was started in this run, so a Reconnect may Restore it.
+   * Null for an unknown key. Drivers without Workspaces omit this and the
+   * server uses the view key itself as the Workspace id.
+   */
+  workspaceForView?(viewKey: string): { workspaceId: string; opened: boolean } | null;
   /**
    * A short, human-readable snapshot of what the agent is doing right now (the
    * pipeline nodes and their statuses). Used by the debug chat to answer
@@ -28,5 +37,16 @@ export interface AgentDriver {
   takeoverNode?(nodeId: string): { ok: true } | { ok: false; error: string };
   /** Hand a node back to the agent (delegates to the Orchestrator). */
   handBackNode?(nodeId: string): Promise<{ ok: true } | { ok: false; error: string }>;
+  /**
+   * A live view of `viewKey` was (re)attached: notify the node's form-submit
+   * guard and return the current page state (active tab URL, frame) and guard
+   * state for the UI (Req 2.9). Null when unknown.
+   */
+  reconnectView?(viewKey: string): { url: string; frame: string; submitState: SubmitGuardState } | null;
+  /** The user's answer about an undetermined form submission (Req 5.12). */
+  confirmSubmitOutcome?(
+    viewKey: string,
+    outcome: 'accepted' | 'rejected',
+  ): Promise<{ ok: true } | { ok: false; error: string }>;
   dispose(): Promise<void>;
 }

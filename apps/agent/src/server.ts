@@ -1,5 +1,5 @@
 import { WebSocketServer, WebSocket } from 'ws';
-import type { AgentToUi, UiToAgent } from '@pmh/core';
+import type { AgentToUi, ServiceId, UiToAgent } from '@pmh/core';
 import type { AgentConfig } from './config.js';
 import type { AgentDriver } from './drivers/types.js';
 import { MockAgentDriver } from './drivers/mock.js';
@@ -12,6 +12,8 @@ import { Suggester } from './suggest/suggester.js';
 import { ChatResponder } from './suggest/chat.js';
 import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker/domainChecker.js';
 import { ScreencastManager } from './sandbox/screencast.js';
+import { StreamWatchdog, STREAM_INTERRUPTED_REASON, textTooLongMessage } from './sandbox/streamWatchdog.js';
+import { submitUnknownEvent } from './pipeline/orchestrator.js';
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -48,6 +50,39 @@ function parseCommand(data: unknown): UiToAgent | null {
   return null;
 }
 
+/**
+ * Events for a live view that was just (re)attached: the current page state
+ * (active tab URL and frame) from the node's form-submit guard, and a
+ * confirmation request when the last submission's result is undetermined
+ * (Req 2.9, 5.12).
+ */
+export function reconnectReport(driver: Pick<AgentDriver, 'reconnectView'>, service: ServiceId): AgentToUi[] {
+  const s = driver.reconnectView?.(service);
+  if (!s) return [];
+  const out: AgentToUi[] = [
+    { type: 'sandboxPageState', service, url: s.url, frame: s.frame, submitState: s.submitState },
+  ];
+  if (s.submitState === 'undetermined') out.push(submitUnknownEvent(service, s));
+  return out;
+}
+
+/** Apply the user's answer about an undetermined submission; errors go to the view. */
+export async function handleConfirmSubmit(
+  driver: Pick<AgentDriver, 'confirmSubmitOutcome'>,
+  msg: Extract<UiToAgent, { type: 'confirmSubmitOutcome' }>,
+  send: (event: AgentToUi) => void,
+): Promise<void> {
+  const fail = (reason: string) => send({ type: 'navigationError', service: msg.service, reason });
+  if (msg.outcome !== 'accepted' && msg.outcome !== 'rejected') return fail('Invalid submission outcome');
+  if (!driver.confirmSubmitOutcome) return fail('Sandbox unavailable');
+  try {
+    const res = await driver.confirmSubmitOutcome(msg.service, msg.outcome);
+    if (!res.ok) fail(res.error);
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+  }
+}
+
 export function startAgentServer(config: AgentConfig): WebSocketServer {
   const driver = makeDriver(config);
   const reportStore = new ReportStore(config.dataDir);
@@ -63,16 +98,47 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
   });
   const wss = new WebSocketServer({ host: config.host, port: config.port });
 
+  /** UI view key -> SandboxManager Workspace id (identity for drivers without Workspaces). */
+  const workspaceForView = (viewKey: string): { workspaceId: string; opened: boolean } | null =>
+    driver.workspaceForView ? driver.workspaceForView(viewKey) : { workspaceId: viewKey, opened: false };
+
   wss.on('connection', (socket: WebSocket) => {
     const send = (event: AgentToUi) => {
       if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(event));
     };
     // Per-connection screencasts (live sandbox view + manual input).
     const screencasts = new ScreencastManager();
+    // Per-view frame-stream watchdogs (Req 6.6) and view key -> Workspace id.
+    const watchdogs = new Map<ServiceId, StreamWatchdog>();
+    const views = new Map<ServiceId, string>();
+    const stopWatchdog = (service: ServiceId) => {
+      watchdogs.get(service)?.stop();
+      watchdogs.delete(service);
+    };
 
     send({ type: 'agentReady', version: `pmh-agent/${driver.kind}` });
 
-    socket.on('close', () => void screencasts.dispose());
+    // Forward Restore notifications to this UI (Req 2.8).
+    const offSessionEvents = driver.getSandboxManager?.()?.onSessionEvent((e) => {
+      if (e.kind !== 'restored') return;
+      const matching = [...views].filter(([, wid]) => wid === e.workspaceId).map(([s]) => s);
+      if (matching.length === 0) {
+        send({ type: 'sandboxSessionRestored', workspaceId: e.workspaceId, message: e.message });
+        return;
+      }
+      for (const service of matching) {
+        send({ type: 'sandboxSessionRestored', workspaceId: e.workspaceId, service, message: e.message });
+      }
+    });
+
+    // Closing the Stream_Connection stops only its screencasts and input
+    // listeners; the BrowserSandbox keeps running for a later Reconnect (Req 2.1, 2.6).
+    socket.on('close', () => {
+      offSessionEvents?.();
+      for (const s of [...watchdogs.keys()]) stopWatchdog(s);
+      views.clear();
+      void screencasts.dispose();
+    });
 
     socket.on('message', (raw) => {
       const msg = parseCommand(raw.toString());
@@ -87,43 +153,100 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
           send({ type: 'sandboxViewOpened', service, ok: false, reason: 'no sandbox manager' });
           return;
         }
+        // The UI addresses a session by its view key; the manager keys sessions
+        // by Workspace id. Drivers without Workspaces use the view key as is.
+        const ws = workspaceForView(service);
+        if (!ws) {
+          send({ type: 'sandboxViewOpened', service, ok: false, reason: 'no active session' });
+          return;
+        }
         // The sandbox may still be opening (the node just started), so wait a
         // short while for it to appear instead of failing immediately.
         void (async () => {
-          let sandbox = mgr.get(service);
+          let sandbox = mgr.get(ws.workspaceId);
           for (let i = 0; i < 20 && !sandbox; i++) {
             await new Promise((r) => setTimeout(r, 250));
-            sandbox = mgr.get(service);
+            sandbox = mgr.get(ws.workspaceId);
+          }
+          // Map the view to its Workspace before Reconnect/Restore so a
+          // `restored` event emitted during it reaches this view (Req 2.8).
+          views.set(service, ws.workspaceId);
+          try {
+            // Reconnect to the live Browser_Session (no new Chrome), or Restore
+            // it from the Workspace profile if its Chrome has exited (Req 2.2,
+            // 2.7). Never launch a session the run has not started yet.
+            if (sandbox || ws.opened) {
+              sandbox = (await mgr.reconnectOrRestore(ws.workspaceId)).sandbox;
+            }
+          } catch (err) {
+            views.delete(service);
+            send({ type: 'sandboxViewOpened', service, ok: false, reason: err instanceof Error ? err.message : String(err) });
+            return;
           }
           if (!sandbox) {
+            views.delete(service);
             send({ type: 'sandboxViewOpened', service, ok: false, reason: 'no active session' });
             return;
           }
+          // Reconnect: tell the submit guard and show the current page state
+          // before any repeated submission (Req 2.9, 5.12).
+          for (const e of reconnectReport(driver, service)) send(e);
+          stopWatchdog(service);
+          const watchdog = new StreamWatchdog(() =>
+            send({ type: 'sandboxStreamInterrupted', service, reason: STREAM_INTERRUPTED_REASON }),
+          );
+          watchdogs.set(service, watchdog);
           try {
-            await screencasts.open(service, sandbox, (f) =>
-              send({ type: 'screencastFrame', service, data: f.data, width: f.width, height: f.height }),
+            // A fresh screencast sends the current frame right away (Req 2.5).
+            await screencasts.open(
+              service,
+              sandbox,
+              (f) => {
+                watchdog.frame();
+                send({ type: 'screencastFrame', service, data: f.data, width: f.width, height: f.height });
+              },
               (s) => send({ type: 'navigationState', state: s }),
             );
             send({ type: 'sandboxViewOpened', service, ok: true });
           } catch (err) {
+            // Attach failed: the new Stream_Connection is already closed by
+            // ScreencastManager; the BrowserSandbox and profile are untouched (Req 2.10).
+            if (watchdogs.get(service) === watchdog) stopWatchdog(service);
+            views.delete(service);
             send({ type: 'sandboxViewOpened', service, ok: false, reason: err instanceof Error ? err.message : String(err) });
           }
         })();
         return;
       }
       if (msg.type === 'closeSandboxView') {
+        stopWatchdog(msg.service);
+        views.delete(msg.service);
         void screencasts.close(msg.service);
         return;
       }
       if (msg.type === 'sandboxInput') {
-        void screencasts.input(msg.service, msg.input);
+        const service = msg.service;
+        void screencasts.input(service, msg.input).then((res) => {
+          // Rejected input (text over the limit): nothing reached the page (Req 5.6).
+          if (!res.ok) {
+            send({
+              type: 'sandboxInputError',
+              service,
+              error: res.error,
+              message: textTooLongMessage(res.length, res.max),
+              length: res.length,
+              max: res.max,
+            });
+          }
+        }, () => undefined);
         return;
       }
 
       // Navigation_Bar commands: drive the Sandbox's history/URL directly.
       if (msg.type === 'navigate') {
         const service = msg.service;
-        const sandbox = driver.getSandboxManager?.()?.get(service);
+        const ws = workspaceForView(service);
+        const sandbox = ws ? driver.getSandboxManager?.()?.get(ws.workspaceId) : undefined;
         if (!sandbox) {
           send({ type: 'navigationError', service, reason: `No active sandbox for ${service}` });
           return;
@@ -157,6 +280,11 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
             fail(err instanceof Error ? err.message : String(err));
           }
         })();
+        return;
+      }
+
+      if (msg.type === 'confirmSubmitOutcome') {
+        void handleConfirmSubmit(driver, msg, send);
         return;
       }
 

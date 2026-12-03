@@ -26,6 +26,7 @@ export class Screencast {
   private navTimer: ReturnType<typeof setInterval> | null = null;
   private lastNavKey: string | null = null;
   private stopped = false;
+  private pageLoadHandler: (() => void) | null = null;
 
   constructor(
     private readonly sandbox: BrowserSandbox,
@@ -62,6 +63,7 @@ export class Screencast {
     this.cdp = await context.newCDPSession(page);
 
     this.cdp.on('Page.screencastFrame', (params) => {
+      if (this.stopped) return;
       const p = params as { data: string; sessionId: number; metadata?: { deviceWidth?: number; deviceHeight?: number } };
       if (p.metadata?.deviceWidth) this.lastWidth = p.metadata.deviceWidth;
       if (p.metadata?.deviceHeight) this.lastHeight = p.metadata.deviceHeight;
@@ -71,7 +73,9 @@ export class Screencast {
     });
 
     const begin = () =>
-      this.cdp
+      this.stopped
+        ? undefined
+        : this.cdp
         ?.send('Page.startScreencast', {
           format: 'jpeg',
           quality: 60,
@@ -88,7 +92,10 @@ export class Screencast {
     this.cdp.on('Page.frameNavigated', () => {
       void begin();
     });
-    page.on('load', () => void begin());
+    this.pageLoadHandler = () => {
+      if (!this.stopped) void begin();
+    };
+    page.on('load', this.pageLoadHandler);
 
     // CDP screencast is change-driven: a static page (or one that loaded AFTER
     // the last frame, e.g. while paused) can freeze on a stale frame. Keep the
@@ -107,10 +114,22 @@ export class Screencast {
     }
   }
 
-  /** Forward one user input event into the page via CDP. */
-  async input(ev: SandboxInput): Promise<void> {
+  /**
+   * Forward one user input event into the page via CDP.
+   *
+   * Invariants (Requirement 5):
+   *  - Only real CDP `Input.*` events; never `element.click()`/`dispatchEvent`.
+   *  - No event buffer/queue: events are sent straight to CDP. If the view is
+   *    stopped/not started the event is discarded and never replayed later.
+   *  - `Input.insertText` text longer than MAX_INSERT_TEXT_LENGTH is rejected
+   *    without calling CDP and reported as `text-too-long`.
+   */
+  async input(ev: SandboxInput): Promise<ScreencastInputResult> {
     const cdp = this.cdp;
-    if (!cdp) return;
+    if (!cdp || this.stopped) return { ok: true };
+    if (ev.kind === 'text' && ev.text.length > MAX_INSERT_TEXT_LENGTH) {
+      return { ok: false, error: 'text-too-long', length: ev.text.length, max: MAX_INSERT_TEXT_LENGTH };
+    }
     try {
       switch (ev.kind) {
         case 'mousemove':
@@ -162,6 +181,7 @@ export class Screencast {
     } catch {
       // Input failures are non-fatal; the next frame will reflect reality.
     }
+    return { ok: true };
   }
 
   /**
@@ -196,18 +216,46 @@ export class Screencast {
       clearInterval(this.keepAlive);
       this.keepAlive = null;
     }
-    if (!this.cdp) return;
-    try {
-      await this.cdp.send('Page.stopScreencast');
-    } catch {
-      /* ignore */
-    }
-    try {
-      await this.cdp.detach();
-    } catch {
-      /* ignore */
-    }
+    const cdp = this.cdp;
+    // Drop the session first so in-flight/late input and frames are discarded.
     this.cdp = null;
+    if (this.pageLoadHandler) {
+      try {
+        this.sandbox.getPage()?.off('load', this.pageLoadHandler);
+      } catch {
+        /* ignore */
+      }
+      this.pageLoadHandler = null;
+    }
+    if (!cdp) return;
+    // Bounded so a dead connection cannot keep us past the 2s stop deadline.
+    await withTimeout(cdp.send('Page.stopScreencast'), STOP_STEP_TIMEOUT_MS);
+    await withTimeout(cdp.detach(), STOP_STEP_TIMEOUT_MS);
+  }
+}
+
+/** Max characters accepted for a single `Input.insertText` call (Req 5.6). */
+export const MAX_INSERT_TEXT_LENGTH = 10_000;
+
+/** Each CDP teardown step gets <=800ms so stop() completes well within 2s. */
+const STOP_STEP_TIMEOUT_MS = 800;
+
+export type ScreencastInputResult =
+  | { ok: true }
+  | { ok: false; error: 'text-too-long'; length: number; max: number };
+
+/** Await a promise, ignoring rejection and giving up after `ms`. */
+async function withTimeout(p: Promise<unknown>, ms: number): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      p.catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, ms);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -261,6 +309,9 @@ export class ScreencastManager {
       await sc.start();
     } catch (e) {
       if (this.active.get(service) === sc) this.active.delete(service);
+      // Attach failed: tear down the half-open Stream_Connection (CDP session,
+      // timers, listeners). The BrowserSandbox itself is left untouched.
+      await sc.stop().catch(() => undefined);
       throw e;
     }
   }
@@ -270,8 +321,8 @@ export class ScreencastManager {
     return this.active.has(serviceKey);
   }
 
-  async input(service: ServiceId, ev: SandboxInput): Promise<void> {
-    await this.active.get(service)?.input(ev);
+  async input(service: ServiceId, ev: SandboxInput): Promise<ScreencastInputResult> {
+    return (await this.active.get(service)?.input(ev)) ?? { ok: true };
   }
 
   async close(service: ServiceId): Promise<void> {

@@ -30,6 +30,7 @@ import {
   type VerifierResult,
 } from './types.js';
 import { runVerificationPass } from './verifier.js';
+import { isSubmitLabel } from '../../sandbox/submitGuard.js';
 
 export interface DecisionPipelineOptions {
   openAiApiKey: string | null;
@@ -50,7 +51,26 @@ export interface DecisionPipelineOptions {
   decisionLogger?: DecisionLogger;
   /** Test seam: delay function (the ladder's wait step and waits after a failed capture/plan). */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Form-submit guard (Req 5.11, 5.12). Asked right before a click on a submit
+   * control (Next / Continue / Create …); `false` skips that click. After an
+   * allowed submit the observed page outcome is reported with `resolve`.
+   */
+  submitGate?: SubmitGate;
 }
+
+export interface SubmitGate {
+  /**
+   * `allowed`: go ahead. `wait`: an earlier submit still awaits its result, skip
+   * the click. `blocked`: the earlier result is undetermined; stop and let the
+   * user confirm (never re-submit automatically).
+   */
+  allow(): 'allowed' | 'wait' | 'blocked';
+  resolve(outcome: 'accepted' | 'rejected'): void;
+}
+
+/** Note on the `stopped` outcome when the drive halts for the user's submit confirmation. */
+export const SUBMIT_UNKNOWN_NOTE = 'submit outcome unknown';
 
 export interface DriveExtra {
   username?: string;
@@ -156,6 +176,12 @@ export class DecisionPipelineAgent {
     } catch (e) {
       console.warn('[decision-log] write failed:', e instanceof Error ? e.message : e);
     }
+  }
+
+  /** A click on a button whose label sends the form (Next / Continue / Create …). */
+  private isSubmitClick(env: EnvironmentSnapshot, action: FormActionCmd): boolean {
+    const item = env.interactables.items.find((it) => it.ref === action.ref);
+    return !!item && item.kind === 'button' && isSubmitLabel(item.label);
   }
 
   private visionOn(): boolean {
@@ -556,6 +582,8 @@ export class DecisionPipelineAgent {
       let clickedAdvance = false;
       let filledSomething = false;
       const applied: FormActionCmd[] = [];
+      const gate = this.opts.submitGate;
+      let submitted = false;
 
       if (actions.length === 0 && step === 'wait' && !out.done && !consentBlocked) await this.sleep(1_500);
 
@@ -574,7 +602,22 @@ export class DecisionPipelineAgent {
           ? consent!.items.find((it) => it.ref === action.ref)
           : undefined;
         if (consentItem && !grants(grant, action, consent, consentApplied)) continue;
+        // Form-submit guard: one submission at a time, no re-submit after an
+        // undetermined result (Req 5.11, 5.12).
+        const isSubmit = gate !== undefined && action.kind === 'click' && this.isSubmitClick(env, action);
+        if (isSubmit && gate) {
+          const verdict = gate.allow();
+          if (verdict === 'blocked') {
+            this.report('previous submission has an unknown outcome — waiting for your confirmation');
+            return { status: 'stopped', note: SUBMIT_UNKNOWN_NOTE };
+          }
+          if (verdict === 'wait') continue;
+        }
         const res = await sandbox.applyFormAction(action);
+        if (isSubmit && gate) {
+          if (res.ok) submitted = true;
+          else gate.resolve('rejected'); // the click never reached the page
+        }
         if (consentItem && grant) consumeGrant(grant, consentItem.label, consentApplied);
         const what = consentItem
           ? `"${truncate(consentItem.label)}" (you confirmed) `
@@ -599,7 +642,14 @@ export class DecisionPipelineAgent {
 
       // Re-analyse after acting (Req 1.7).
       if (applied.length > 0) await sandbox.waitReady(6_000);
-      const after = (await this.analyse(sandbox)) ?? env;
+      const fresh = await this.analyse(sandbox);
+      const after = fresh ?? env;
+      // Observed outcome of this turn's submit: the page moved on (accepted) or
+      // stayed on the same form state (rejected). Without a fresh snapshot the
+      // guard stays pending and its 30 s timeout makes the result undetermined.
+      if (submitted && gate && fresh) {
+        gate.resolve(fresh.pageSignature !== env.pageSignature ? 'accepted' : 'rejected');
+      }
       // A rate limit that appears after acting stops the node now, so the last
       // turn never reaches the usability check (which may navigate).
       if (after.rateLimit) {

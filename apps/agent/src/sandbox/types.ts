@@ -35,6 +35,41 @@ export interface SandboxSnapshot {
   storageState: unknown;
   /** Last known page URL, so resume can re-navigate. */
   lastUrl: string;
+  /** UTC ISO 8601: when storageState was captured (Req 3.5). */
+  capturedAt: string;
+}
+
+/** Identifier of one Workspace (one person = one persistent profile). */
+export type WorkspaceId = string;
+
+/** Persistent profile metadata, stored next to userDataDir. */
+export interface ProfileMeta {
+  workspaceId: WorkspaceId;
+  /** UTC ISO 8601: last confirmed session update in the profile (Req 3.3). */
+  lastSessionUpdateAt: string;
+}
+
+/** Shared shape for Diagnostic_Matrix (Req 11.8) and Browser_Session logging (Req 14.1). */
+export interface DiagnosticRecord {
+  workspaceId: WorkspaceId;
+  browserVersion: string | 'unavailable';
+  driverName: string;
+  driverVersion: string | 'unknown';
+  /** Redacted values, original argument names. */
+  launchArgs: string[];
+  profileId: string;
+  pid: number | null;
+  egressIp: string | null;
+  step: string;
+  errorText?: string;
+  /** Redacted or omitted. */
+  screenshot?: Buffer | null;
+  createdAt: string;
+}
+
+export interface EgressCheck {
+  ip: string | null;
+  checkedAt: string;
 }
 
 /** Last main-frame navigation response, recorded passively by the sandbox. */

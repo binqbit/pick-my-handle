@@ -51,6 +51,7 @@ export class EmailCodeReader {
         service: 'codereader',
         storageState: email.storageState,
         lastUrl: inbox,
+        capturedAt: new Date().toISOString(),
       });
       await sb.run({ kind: 'navigate', url: inbox });
       await sb.waitReady();

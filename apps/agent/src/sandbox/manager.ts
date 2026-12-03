@@ -1,11 +1,40 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readlinkSync, unlinkSync } from 'node:fs';
-import { hostname } from 'node:os';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, unlinkSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
-import { chromium, type BrowserContext } from 'playwright';
+import { chromium, type BrowserContext, type Page } from 'playwright';
 import type { ServiceId } from '@pmh/core';
+import { DEFAULT_BROWSER_DRIVER, loadChromium } from '../drivers/browserDriver.js';
+import { verifyAuthAfter } from './authCheck.js';
 import { BrowserSandbox } from './browserSandbox.js';
-import type { SandboxSnapshot } from './types.js';
+import { buildSessionStartRecord, diagLog } from './diagLog.js';
+import { detectEgressIp, didEgressChange, type DetectEgressOptions } from './egress.js';
+import {
+  isEnvironmentConfigured,
+  isUsableRegion,
+  readBrowserEnvironment,
+  REGION_UNRESOLVED,
+  type ProxySettings,
+  type ResolveEgressRegion,
+  type WorkspaceEnvironmentConfig,
+} from './environment.js';
+import {
+  assertNotRoot,
+  buildLaunchOptions,
+  readChromeVersion,
+  readPlaywrightVersion,
+  readSpawnArgs,
+  UNAVAILABLE,
+} from './launchConfig.js';
+import { isPidAlive, LockHeldError, ProfileLockRegistry, type ProfileLockHandle } from './profileLock.js';
+import type { SandboxSnapshot, WorkspaceId } from './types.js';
+
+/** Chrome must be up (or have failed) within this time (Req 10.5). */
+export const LAUNCH_TIMEOUT_MS = 30_000;
+
+/** Profile locks shared by every SandboxManager in this process. */
+const sharedProfileLocks = new ProfileLockRegistry();
 
 export interface SandboxManagerOptions {
   headed: boolean;
@@ -18,7 +47,75 @@ export interface SandboxManagerOptions {
    * where Xvfb is installed.
    */
   disableXvfb?: boolean;
+  /**
+   * Test flag: allow Playwright's bundled Chromium when no `browserPath` is
+   * set. Without it (and without `disableXvfb`) the official Chrome channel is
+   * used.
+   */
+  allowBundledChromium?: boolean;
+  /** Driver_Candidate name (drivers/browserDriver.ts). Default 'playwright'. */
+  driver?: string;
+  /** Profile lock registry (default: one shared per process). */
+  profileLocks?: ProfileLockRegistry;
+  /**
+   * fetch used for the Egress_IP check (Req 7.2). `null` disables the check.
+   * Default: global fetch, except under tests (NODE_ENV=test or VITEST set),
+   * where it defaults to `null` so tests never touch the network.
+   */
+  egressFetch?: typeof fetch | null;
+  /** Echo endpoint / timeout / retry settings for the Egress_IP check. */
+  egressOptions?: DetectEgressOptions;
+  /**
+   * Egress_Policy seam (Req 7.1, 7.6, 7.7): the proxy of a Workspace, or null
+   * for a direct connection. Read once per Workspace and reused for every
+   * launch and Restore of that Workspace in this manager.
+   */
+  proxyForWorkspace?: (workspaceId: string) => ProxySettings | null;
+  /**
+   * Locale/timezone configuration of a Workspace (Req 8.4). Null/undefined
+   * means no overrides at all (Req 8.1-8.3). When configured, the values of
+   * the Egress_IP country are applied, never the configured literals.
+   */
+  environmentForWorkspace?: (workspaceId: string) => WorkspaceEnvironmentConfig | null;
+  /** Egress_IP → country/locale/timezone lookup (Req 8.4, 8.6). */
+  resolveEgressRegion?: ResolveEgressRegion;
 }
+
+/** Test runs never make real Egress checks unless a fetch is injected. */
+function defaultEgressFetch(): typeof fetch | null {
+  if (process.env.NODE_ENV === 'test' || process.env.VITEST) return null;
+  return typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : null;
+}
+
+/** Why an Egress check ran (Req 7.2). */
+export type EgressTrigger = 'launch' | 'reconnect' | 'restore';
+
+/** UI message when the Egress_IP could not be determined (Req 7.3). */
+export const EGRESS_UNKNOWN_MESSAGE = 'Egress IP unknown: the network exit of this browser session could not be determined.';
+
+/** Which path `reconnectOrRestore` took (Req 2.2, 2.7). */
+export type SessionOpenKind = 'reconnect' | 'restore';
+
+/** Message sent to the UI after a Restore (Req 2.8). */
+export const RESTORE_WARNING =
+  'The browser session was restarted from the saved profile. Previously open tabs and page state may not have been kept.';
+
+/**
+ * Session lifecycle signal for the UI (wired to the transport in server.ts).
+ * `restored` is only emitted when a previous session existed (see
+ * `reconnectOrRestore`); a first-ever launch emits nothing.
+ */
+export type SandboxSessionEvent =
+  | { kind: 'reconnected'; workspaceId: string }
+  | { kind: 'restored'; workspaceId: string; message: string }
+  /** Egress_IP could not be determined; the session keeps running (Req 7.3). */
+  | { kind: 'egress-unknown'; workspaceId: string; message: string }
+  /** Egress_IP differs from the previously recorded one (Req 7.5). */
+  | { kind: 'egress-changed'; workspaceId: string; previousIp: string; ip: string }
+  /** The configured proxy could not be applied; nothing was launched (Req 7.7). */
+  | { kind: 'proxy-failed'; workspaceId: string; message: string }
+  /** Locale/timezone configured but the Egress_IP region is unknown (Req 8.6). */
+  | { kind: 'region-unresolved'; workspaceId: string; message: string };
 
 /** How the sandbox browser is displayed. Never a user-visible display. */
 export type DisplayMode = 'xvfb' | 'headless';
@@ -47,10 +144,62 @@ const XVFB_CANDIDATES = ['/run/current-system/sw/bin/Xvfb', '/usr/bin/Xvfb'];
 const XVFB_MAX_ATTEMPTS = 5;
 const XVFB_READY_TIMEOUT_MS = 5000;
 const XVFB_POLL_MS = 50;
+/** How long the session-start record waits for the Egress_IP (Req 14.2). */
+const SESSION_START_EGRESS_WAIT_MS = 10_000;
 const STDERR_TAIL_CHARS = 1000;
 
 const log = (msg: string) => console.log(`[sandbox] ${msg}`);
 const warn = (msg: string) => console.warn(`[sandbox] ${msg}`);
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Effective user name of this process (inherited by Chrome). */
+function effectiveUser(): string {
+  try {
+    return userInfo().username || process.env.USER || 'unknown';
+  } catch {
+    return process.env.USER ?? 'unknown';
+  }
+}
+
+/** Version of an installed driver package, or `unknown`. */
+function readPackageVersion(name: string): string {
+  try {
+    const req = createRequire(import.meta.url);
+    const v = (req(`${name}/package.json`) as { version?: unknown }).version;
+    return typeof v === 'string' && v ? v : 'unknown';
+  } catch {
+    return 'unknown';
+  }
+}
+
+/**
+ * Find the Chrome browser process for `userDataDir` in /proc and return its
+ * real command line. Persistent contexts expose no `browser().process()`, so
+ * this is how the actually-passed Launch_Args are read (Req 4.6, 4.7).
+ */
+export function readChromeProcess(userDataDir: string): { pid: number; args: string[] } | null {
+  const marker = `--user-data-dir=${userDataDir}`;
+  let names: string[];
+  try {
+    names = readdirSync('/proc');
+  } catch {
+    return null;
+  }
+  for (const n of names) {
+    if (!/^\d+$/.test(n)) continue;
+    try {
+      const raw = readFileSync(`/proc/${n}/cmdline`, 'utf8');
+      // Chrome rewrites argv into one space-joined string; split it back.
+      let args = raw.split('\0').filter(Boolean);
+      if (args.length === 1) args = args[0]!.split(' ');
+      if (!args.includes(marker) || args.some((a) => a.startsWith('--type='))) continue;
+      return { pid: Number(n), args };
+    } catch {
+      /* process vanished or not readable */
+    }
+  }
+  return null;
+}
 
 /**
  * Remove Chrome's Singleton{Lock,Cookie,Socket} files left by a crashed run.
@@ -69,14 +218,7 @@ export function clearStaleProfileLocks(dir: string): void {
     const m = /^(.*)-(\d+)$/.exec(readlinkSync(lock));
     const pid = Number(m?.[2]);
     // A lock from another host name can never be ours: Chrome refuses it too.
-    if (pid && m?.[1] === hostname()) {
-      try {
-        process.kill(pid, 0);
-        alive = true;
-      } catch (e) {
-        alive = (e as NodeJS.ErrnoException).code === 'EPERM';
-      }
-    }
+    alive = isPidAlive(m?.[1], pid);
   } catch {
     /* unreadable: treat as stale */
   }
@@ -193,9 +335,12 @@ export async function startXvfb(
 }
 
 /**
- * Owns the per-node sandboxes. Each node launches its own persistent Chrome
- * profile (Playwright launchPersistentContext) under <dataDir>/profiles/<key>;
- * all of them share one private Xvfb display.
+ * Owns the per-Workspace sandboxes. Each Workspace (one person) launches its own
+ * persistent Chrome profile (Playwright launchPersistentContext) under
+ * <dataDir>/profiles/<workspaceId>; all of them share one private Xvfb display.
+ * The profile address depends only on the Workspace identifier, never on which
+ * pipeline node uses it. Workspace profiles are always persistent contexts:
+ * `browser.newContext()` (an in-memory context) is never used for them.
  *
  * Display selection order: a private Xvfb virtual display first (the documented
  * headed session, isolated from the user's own display), then headless if Xvfb
@@ -209,14 +354,193 @@ export async function startXvfb(
  * per node key, so sessions never share cookies/credentials (design §2).
  */
 export class SandboxManager {
-  private readonly opening = new Map<ServiceId, Promise<BrowserSandbox>>();
-  private readonly sandboxes = new Map<ServiceId, BrowserSandbox>();
+  /** In-flight launches, keyed by Workspace identifier. */
+  private readonly opening = new Map<WorkspaceId, Promise<BrowserSandbox>>();
+  /** Live sandboxes: exactly one per Workspace identifier (Req 1.10). */
+  private readonly sandboxes = new Map<WorkspaceId, BrowserSandbox>();
   private xvfb: ChildProcess | null = null;
   private selection: Promise<DisplaySelection> | null = null;
   private selectedMode: DisplayMode | null = null;
   private warnedRealDisplay = false;
+  private readonly profileLocks: ProfileLockRegistry;
+  /** Profile_Locks held by this manager's live browsers, by lock key. */
+  private readonly locks = new Map<string, ProfileLockHandle>();
+  /** Workspaces that had a live sandbox earlier in this process. */
+  private readonly hadSession = new Set<string>();
+  private readonly sessionListeners = new Set<(e: SandboxSessionEvent) => void>();
+  /** fetch for the Egress check, or null when the check is disabled. */
+  private readonly egressFetch: typeof fetch | null;
+  /** Last recorded Egress_IP per Workspace (Req 7.5). */
+  private readonly lastEgressIp = new Map<string, string>();
+  /** Egress_Policy per Workspace, fixed on first use (Req 7.1, 7.6). */
+  private readonly egressPolicies = new Map<string, ProxySettings | null>();
+  /** Egress checks still running (awaited by `settleBackgroundChecks`). */
+  private readonly backgroundChecks = new Set<Promise<void>>();
 
-  constructor(private readonly opts: SandboxManagerOptions) {}
+  constructor(private readonly opts: SandboxManagerOptions) {
+    this.profileLocks = opts.profileLocks ?? sharedProfileLocks;
+    this.egressFetch = opts.egressFetch === undefined ? defaultEgressFetch() : opts.egressFetch;
+  }
+
+  /** Run a best-effort background task; it never rejects or blocks the caller. */
+  private background(task: () => Promise<void>): void {
+    const p = task().catch((e) => warn(`background check failed: ${errMsg(e)}`));
+    this.backgroundChecks.add(p);
+    void p.finally(() => this.backgroundChecks.delete(p));
+  }
+
+  /** Wait for in-flight Egress/environment checks (used by tests and dispose). */
+  async settleBackgroundChecks(): Promise<void> {
+    while (this.backgroundChecks.size) await Promise.allSettled([...this.backgroundChecks]);
+  }
+
+  /**
+   * The Workspace's Egress_Policy: read once and then reused for every launch
+   * and Restore, so it never changes during the Workspace's sessions (Req 7.1).
+   */
+  private egressPolicy(workspaceId: string): ProxySettings | null {
+    if (this.egressPolicies.has(workspaceId)) return this.egressPolicies.get(workspaceId) ?? null;
+    const proxy = this.opts.proxyForWorkspace ? this.opts.proxyForWorkspace(workspaceId) : null;
+    this.egressPolicies.set(workspaceId, proxy ?? null);
+    return proxy ?? null;
+  }
+
+  /** The Workspace's recorded Egress_IP, if a check succeeded. */
+  egressIp(workspaceId: string): string | null {
+    return this.lastEgressIp.get(workspaceId) ?? null;
+  }
+
+  /**
+   * Record an Egress check result (Req 7.2, 7.3, 7.5): log it with the
+   * Workspace id, notify the UI if it is unknown or changed. Never throws.
+   */
+  private recordEgress(workspaceId: string, ip: string | null, trigger: EgressTrigger, checkedAt: string): void {
+    if (ip === null) {
+      warn(`egress IP unknown for workspace "${workspaceId}" (${trigger})`);
+      diagLog({ event: 'egress-unknown', level: 'warn', sessionId: workspaceId, workspaceId, trigger, checkedAt });
+      this.emitSessionEvent({ kind: 'egress-unknown', workspaceId, message: EGRESS_UNKNOWN_MESSAGE });
+      return;
+    }
+    const previous = this.lastEgressIp.get(workspaceId);
+    this.lastEgressIp.set(workspaceId, ip);
+    diagLog({ event: 'egress', sessionId: workspaceId, workspaceId, egressIp: ip, trigger, checkedAt });
+    if (didEgressChange(previous, ip)) {
+      warn(`egress IP of workspace "${workspaceId}" changed: ${previous} -> ${ip}`);
+      diagLog({
+        event: 'egress-changed',
+        level: 'warn',
+        sessionId: workspaceId,
+        workspaceId,
+        previousEgressIp: previous ?? null,
+        egressIp: ip,
+        trigger,
+      });
+      this.emitSessionEvent({ kind: 'egress-changed', workspaceId, previousIp: previous!, ip });
+    }
+  }
+
+  /**
+   * Fire-and-forget Egress check; skipped (returns null) when no fetch is
+   * configured. The returned promise resolves to the IP (or null) and never rejects.
+   */
+  private checkEgressInBackground(workspaceId: string, trigger: EgressTrigger): Promise<string | null> | null {
+    const fetchImpl = this.egressFetch;
+    if (!fetchImpl) return null;
+    const check = detectEgressIp(fetchImpl, this.opts.egressOptions)
+      .then((res) => {
+        this.recordEgress(workspaceId, res.ip, trigger, res.checkedAt);
+        return res.ip;
+      })
+      .catch((e) => {
+        warn(`egress check failed for workspace "${workspaceId}": ${errMsg(e)}`);
+        return null;
+      });
+    this.background(async () => {
+      await check;
+    });
+    return check;
+  }
+
+  /**
+   * Locale/timezone overrides for a launch (Req 8.1-8.4, 8.6). Returns `{}`
+   * when the Workspace configures none. Otherwise resolves the Egress_IP
+   * region and returns its locale/timezone, or throws REGION_UNRESOLVED.
+   * The Egress_IP found here is recorded as the launch check result.
+   */
+  private async environmentOverrides(
+    workspaceId: string,
+    trigger: EgressTrigger,
+  ): Promise<{ overrides: { locale?: string; timezoneId?: string }; egressChecked: boolean }> {
+    const cfg = this.opts.environmentForWorkspace?.(workspaceId) ?? null;
+    if (!isEnvironmentConfigured(cfg)) return { overrides: {}, egressChecked: false };
+    // Note: this check uses `egressFetch`, not the browser. With a proxy the
+    // caller must inject a fetch that goes through the same proxy.
+    let ip: string | null = null;
+    let egressChecked = false;
+    if (this.egressFetch) {
+      const res = await detectEgressIp(this.egressFetch, this.opts.egressOptions);
+      this.recordEgress(workspaceId, res.ip, trigger, res.checkedAt);
+      ip = res.ip;
+      egressChecked = true;
+    }
+    let region = null;
+    if (ip && this.opts.resolveEgressRegion) {
+      try {
+        region = await this.opts.resolveEgressRegion(ip);
+      } catch (e) {
+        warn(`egress region lookup failed for workspace "${workspaceId}": ${errMsg(e)}`);
+      }
+    }
+    if (!isUsableRegion(region)) throw new Error(REGION_UNRESOLVED);
+    diagLog({
+      event: 'environment-region',
+      sessionId: workspaceId,
+      workspaceId,
+      egressIp: ip,
+      country: region.country,
+      locale: region.locale,
+      timezoneId: region.timezoneId,
+    });
+    const overrides: { locale?: string; timezoneId?: string } = {};
+    if (cfg!.locale !== undefined) overrides.locale = region.locale;
+    if (cfg!.timezoneId !== undefined) overrides.timezoneId = region.timezoneId;
+    return { overrides, egressChecked };
+  }
+
+  /** Log what the running browser reports about itself, ≤ 5 s after ready (Req 8.5). */
+  private logBrowserEnvironment(workspaceId: string, sandbox: BrowserSandbox): void {
+    const page = sandbox.getPage();
+    if (!page || typeof (page as Partial<Page>).evaluate !== 'function') return;
+    this.background(async () => {
+      const env = await readBrowserEnvironment(page, 5000);
+      if (!env) {
+        diagLog({ event: 'browser-environment', sessionId: workspaceId, workspaceId, status: UNAVAILABLE });
+        return;
+      }
+      diagLog({
+        event: 'browser-environment',
+        sessionId: workspaceId,
+        workspaceId,
+        userAgent: env.userAgent,
+        clientHints: JSON.stringify(env.clientHints),
+        platform: env.platform,
+        webglVendor: env.webglVendor,
+        webglRenderer: env.webglRenderer,
+        viewport: env.viewport,
+        locale: env.locale,
+        languages: env.languages,
+        timezone: env.timezone,
+      });
+    });
+  }
+
+  /** Release the Profile_Lock for `key` if this manager holds it (idempotent). */
+  private async releaseLock(key: string): Promise<void> {
+    const lock = this.locks.get(key);
+    if (!lock) return;
+    this.locks.delete(key);
+    await lock.release().catch(() => undefined);
+  }
 
   /** The selected display mode (null until the browser has been launched). */
   get displayMode(): DisplayMode | null {
@@ -282,89 +606,412 @@ export class SandboxManager {
     return { sel, xvfbMode: sel.kind === 'xvfb' };
   }
 
+  /** The configured driver's `chromium` (static import for the default driver). */
+  private async chromiumLauncher(): Promise<typeof chromium> {
+    const name = this.opts.driver ?? DEFAULT_BROWSER_DRIVER;
+    if (name === DEFAULT_BROWSER_DRIVER) return chromium;
+    return loadChromium(name);
+  }
+
   /**
    * Launch one persistent Chrome profile (its own Chrome process) on the shared
-   * private Xvfb display (or headless). The context uses Playwright's default
-   * launch flags (including --enable-automation) and no custom UA or headers.
-   * There is no fixed viewport: the window size is pinned with --window-size so
-   * screencast and page analysis see a stable layout.
+   * private Xvfb display (or headless). Order (Req 1.5, 10.3, 10.4): refuse
+   * root, take the Profile_Lock, then launch with the Control_Config options
+   * from launchConfig (channel 'chrome' unless a browserPath or a test flag is
+   * set, chromiumSandbox: true, viewport: null, closed set of Launch_Args).
+   *
+   * Headless mode passes `headless: true` (Xvfb mode passes false). Chrome also
+   * runs headless with `headless: false` plus `--headless=new`, but Playwright
+   * then skips its own headless handling and the display-selection contract
+   * (manager.bug.test.ts) expects `headless: true` for the fallback.
+   *
+   * A failed launch releases the lock and is never retried with the sandbox
+   * disabled (Req 1.8, 10.5). The lock is released when the context closes,
+   * which Playwright also reports when the Chrome process dies (Req 1.9).
+   * `lockKey` is the Workspace identifier, or a transient reader's profileKey.
    */
-  private async launchProfile(profileKey: string): Promise<BrowserContext> {
-    const { sel, xvfbMode } = await this.launchSettings();
-    const userDataDir = this.profileDir(profileKey);
-    mkdirSync(userDataDir, { recursive: true });
-    clearStaleProfileLocks(userDataDir);
-
-    const args = [
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--window-size=1280,800',
-      '--window-position=0,0',
-      '--use-angle=swiftshader',
-      '--enable-unsafe-swiftshader',
-      xvfbMode ? '--ozone-platform=x11' : '--headless=new',
-    ];
-    const launchOpts: Parameters<typeof chromium.launchPersistentContext>[1] = {
-      headless: !xvfbMode,
-      ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
-      env: buildBrowserEnv(sel.kind === 'xvfb' ? sel.display : undefined) as Record<string, string>,
-      args,
-      // No fixed viewport: the window size (--window-size) is the layout.
-      viewport: null,
+  private async launchProfile(lockKey: string, workspace?: { trigger: EgressTrigger }): Promise<BrowserContext> {
+    const uid = typeof process.getuid === 'function' ? process.getuid() : undefined;
+    const user = effectiveUser();
+    const driver = this.opts.driver ?? DEFAULT_BROWSER_DRIVER;
+    const fail = (reason: string): Error => {
+      diagLog({ event: 'launch-failed', sessionId: lockKey, workspaceId: lockKey, reason, uid: uid ?? UNAVAILABLE, user });
+      return new Error(reason);
     };
-    log(
-      `launching profile ${profileKey}: executablePath=${this.opts.browserPath ?? '(bundled)'} headless=${launchOpts.headless} userDataDir=${userDataDir} args=${args.join(' ')}`,
-    );
+
     try {
-      return await chromium.launchPersistentContext(userDataDir, launchOpts);
+      assertNotRoot(uid, user);
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (xvfbMode) throw e;
-      throw new Error(
-        `Cannot start a sandbox browser: Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}) and headless launch failed (${msg})`,
+      throw fail(`Cannot start sandbox browser for workspace "${lockKey}": ${errMsg(e)}`);
+    }
+
+    // Workspace launches only: Egress_Policy (proxy) and the locale/timezone
+    // of the Egress_IP country. Both are settled before Chrome starts, so a
+    // refusal leaves the profile and the Workspace configuration untouched.
+    let proxy: ProxySettings | null = null;
+    let envOverrides: { locale?: string; timezoneId?: string } = {};
+    let egressChecked = false;
+    if (workspace) {
+      try {
+        proxy = this.egressPolicy(lockKey);
+      } catch (e) {
+        const message = `Cannot apply proxy for workspace "${lockKey}": ${errMsg(e)}`;
+        this.emitSessionEvent({ kind: 'proxy-failed', workspaceId: lockKey, message });
+        throw fail(message);
+      }
+      try {
+        ({ overrides: envOverrides, egressChecked } = await this.environmentOverrides(lockKey, workspace.trigger));
+      } catch (e) {
+        const message = `Cannot start sandbox browser for workspace "${lockKey}": ${errMsg(e)}`;
+        this.emitSessionEvent({ kind: 'region-unresolved', workspaceId: lockKey, message });
+        throw fail(message);
+      }
+    }
+
+    const { sel, xvfbMode } = await this.launchSettings();
+    let launcher: typeof chromium;
+    try {
+      launcher = await this.chromiumLauncher();
+    } catch (e) {
+      throw fail(`Cannot start sandbox browser for workspace "${lockKey}": ${errMsg(e)}`);
+    }
+
+    const userDataDir = this.profileDir(lockKey);
+    let lock: ProfileLockHandle;
+    try {
+      lock = await this.profileLocks.acquire(lockKey, userDataDir);
+    } catch (e) {
+      if (e instanceof LockHeldError) {
+        fail(e.message);
+        throw e;
+      }
+      throw fail(`Cannot lock profile for workspace "${lockKey}": ${errMsg(e)}`);
+    }
+    this.locks.set(lockKey, lock);
+    const releaseLock = () => {
+      if (this.locks.get(lockKey) === lock) this.locks.delete(lockKey);
+      void lock.release().catch(() => undefined);
+    };
+
+    let context: BrowserContext | null = null;
+    try {
+      mkdirSync(userDataDir, { recursive: true });
+      clearStaleProfileLocks(userDataDir);
+
+      const useChannel = !this.opts.browserPath && !this.opts.allowBundledChromium && !this.opts.disableXvfb;
+      const base = buildLaunchOptions(sel.kind, { allowBundledChromium: !useChannel });
+      const launchOpts: Parameters<typeof chromium.launchPersistentContext>[1] = {
+        ...base,
+        headless: !xvfbMode,
+        ...(this.opts.browserPath ? { executablePath: this.opts.browserPath } : {}),
+        env: buildBrowserEnv(sel.kind === 'xvfb' ? sel.display : undefined) as Record<string, string>,
+        timeout: LAUNCH_TIMEOUT_MS,
+        // Set only when configured (Req 7.6, 8.4); otherwise Chrome's own values.
+        ...(proxy ? { proxy } : {}),
+        ...envOverrides,
+      };
+      log(
+        `launching profile ${lockKey}: driver=${driver} channel=${launchOpts.channel ?? '(none)'} executablePath=${this.opts.browserPath ?? '(default)'} headless=${launchOpts.headless} chromiumSandbox=${launchOpts.chromiumSandbox} userDataDir=${userDataDir} proxy=${proxy ? 'configured' : 'none'} locale=${envOverrides.locale ?? '(native)'} timezone=${envOverrides.timezoneId ?? '(native)'} args=${base.args.join(' ')}`,
       );
+      context = await launcher.launchPersistentContext(userDataDir, launchOpts);
+    } catch (e) {
+      const msg = errMsg(e);
+      const cause = /sandbox/i.test(msg) ? `Chrome sandbox failed to start (${msg})` : msg;
+      const where = xvfbMode
+        ? `display ${sel.kind === 'xvfb' ? sel.display : ''}`
+        : `Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}), headless launch`;
+      const message = `Cannot start sandbox browser for workspace "${lockKey}" (${where})${proxy ? ' with proxy' : ''}: ${cause}`;
+      // No Chrome came up, so no request was made without the proxy (Req 7.7).
+      if (proxy) this.emitSessionEvent({ kind: 'proxy-failed', workspaceId: lockKey, message });
+      throw fail(message);
+    } finally {
+      if (!context) releaseLock();
+    }
+
+    const ctx = context;
+    const onExit = () => {
+      releaseLock();
+      if (this.sandboxes.get(lockKey)?.getContext() === ctx) this.sandboxes.delete(lockKey);
+    };
+    if (typeof ctx.on === 'function') ctx.on('close', onExit);
+    // Also release right after an explicit close() returns, in case the
+    // 'close' event is not delivered (e.g. the connection already broke).
+    const origClose = ctx.close.bind(ctx);
+    ctx.close = async (...a: Parameters<BrowserContext['close']>) => {
+      try {
+        return await origClose(...a);
+      } finally {
+        onExit();
+      }
+    };
+    // Playwright exposes no browser process for persistent contexts; it emits
+    // 'close' when the Chrome process exits (crash/SIGKILL included, measured
+    // at ~40 ms), well inside the 5 s budget of Req 1.9.
+
+    this.watchRoutes(ctx, lockKey);
+    // Egress_IP for the session (Req 7.2): asynchronous, never delays the launch.
+    const check = workspace && !egressChecked ? this.checkEgressInBackground(lockKey, workspace.trigger) : null;
+    if (!check) {
+      const ip = workspace && egressChecked ? this.egressIp(lockKey) : null;
+      this.logSessionStart(ctx, lockKey, userDataDir, driver, uid, user, ip);
+    } else {
+      // Session-start record carries the Egress_IP, or `unavailable` when it
+      // is not known within 10 s (Req 14.1, 14.2). The session keeps running.
+      this.background(async () => {
+        let timer: NodeJS.Timeout | undefined;
+        const timeout = new Promise<null>((r) => {
+          timer = setTimeout(() => r(null), SESSION_START_EGRESS_WAIT_MS);
+        });
+        const ip = await Promise.race([check, timeout]);
+        if (timer) clearTimeout(timer);
+        this.logSessionStart(ctx, lockKey, userDataDir, driver, uid, user, ip);
+      });
+    }
+    return ctx;
+  }
+
+  /** Session-start record (Req 4.6-4.8, 10.6, 14.1) and the 0-routes entry (Req 9.6). */
+  private logSessionStart(
+    ctx: BrowserContext,
+    workspaceId: string,
+    userDataDir: string,
+    driver: string,
+    uid: number | undefined,
+    user: string,
+    egressIp: string | null = null,
+  ): void {
+    let spawn = readSpawnArgs(ctx);
+    let pid: number | null = null;
+    if (spawn.value === UNAVAILABLE) {
+      const proc = readChromeProcess(userDataDir);
+      if (proc) {
+        spawn = { value: proc.args };
+        pid = proc.pid;
+      }
+    }
+    const chrome = readChromeVersion(ctx);
+    const pw = readPlaywrightVersion();
+    const driverVersion = driver === DEFAULT_BROWSER_DRIVER ? pw.value : readPackageVersion(driver);
+    for (const item of [spawn, chrome, pw]) if (item.error) warn(item.error);
+    const args = spawn.value === UNAVAILABLE ? null : spawn.value;
+    // One record: workspace, pid, profile, versions, driver, Launch_Args, plus
+    // sandbox status and effective user/UID (Req 10.6). Egress_IP is
+    // `unavailable` when unknown (Req 14.2); the Egress check also writes its
+    // own 'egress' entry with the same workspaceId (Req 7.2).
+    diagLog({
+      ...buildSessionStartRecord({
+        workspaceId,
+        pid,
+        profilePath: userDataDir,
+        chromeVersion: chrome.value,
+        playwrightVersion: pw.value,
+        driver,
+        launchArgs: args,
+        egressIp,
+      }),
+      driverVersion,
+      // Playwright adds --no-sandbox only when chromiumSandbox is false.
+      chromiumSandbox: args ? (args.includes('--no-sandbox') ? 'disabled' : 'enabled') : 'enabled (configured; process args unavailable)',
+      uid: uid ?? UNAVAILABLE,
+      user,
+    });
+    diagLog({ event: 'interception-routes', sessionId: workspaceId, workspaceId, registeredRoutes: 0 });
+  }
+
+  /** Warn whenever a request interception route is registered after launch (Req 9.7). */
+  private watchRoutes(ctx: BrowserContext, workspaceId: string): void {
+    const wrap = (target: object, scope: 'context' | 'page') => {
+      for (const method of ['route', 'routeFromHAR', 'routeWebSocket'] as const) {
+        const t = target as Record<string, unknown>;
+        const orig = t[method];
+        if (typeof orig !== 'function') continue;
+        t[method] = function (this: unknown, ...a: unknown[]) {
+          warn(`interception route registered in session of workspace "${workspaceId}" (${scope}.${method})`);
+          diagLog({ event: 'interception-route-registered', level: 'warn', sessionId: workspaceId, workspaceId, scope, method });
+          return (orig as (...x: unknown[]) => unknown).apply(this, a);
+        };
+      }
+    };
+    wrap(ctx, 'context');
+    try {
+      for (const p of ctx.pages()) wrap(p, 'page');
+    } catch {
+      /* no pages yet */
+    }
+    if (typeof ctx.on === 'function') ctx.on('page', (p: Page) => wrap(p, 'page'));
+  }
+
+  /**
+   * The Workspace profile directory: <dataDir>/profiles/<workspaceId>. Derived
+   * only from the Workspace identifier (Req 1.1, 4.2), so it is the same for
+   * every pipeline node and every run of that Workspace.
+   */
+  profileDir(workspaceId: WorkspaceId): string {
+    const safe = workspaceId.replace(/[^A-Za-z0-9._-]+/g, '_');
+    // '', '.' and '..' would resolve to profiles/ itself or escape it. '@' never
+    // appears in a sanitized id, so the prefix keeps the mapping injective.
+    const name = safe === '' || safe === '.' || safe === '..' ? `@${safe}` : safe;
+    return resolve(this.opts.dataDir, 'profiles', name);
+  }
+
+  /**
+   * Get (or lazily create) the single sandbox for a Workspace. Each Workspace
+   * owns its own persistent Chrome profile, so cookies never cross Workspaces.
+   *
+   * The key is the Workspace identifier. Callers not yet migrated still pass a
+   * node/service key; it is treated as a workspaceId (one profile per key).
+   */
+  async getOrCreate(workspaceId: WorkspaceId | ServiceId, restoreFrom?: SandboxSnapshot): Promise<BrowserSandbox> {
+    return (await this.reconnectOrRestore(workspaceId, restoreFrom)).sandbox;
+  }
+
+  /**
+   * Subscribe to session lifecycle events (Reconnect / Restore) for the UI.
+   * Returns an unsubscribe function. Listener errors are logged and ignored.
+   */
+  onSessionEvent(cb: (e: SandboxSessionEvent) => void): () => void {
+    this.sessionListeners.add(cb);
+    return () => {
+      this.sessionListeners.delete(cb);
+    };
+  }
+
+  private emitSessionEvent(e: SandboxSessionEvent): void {
+    for (const cb of [...this.sessionListeners]) {
+      try {
+        cb(e);
+      } catch (err) {
+        warn(`session event listener failed: ${errMsg(err)}`);
+      }
     }
   }
 
-  /** The per-node profile directory: <dataDir>/profiles/<viewKey>. */
-  profileDir(viewKey: string): string {
-    return resolve(this.opts.dataDir, 'profiles', viewKey.replace(/[^A-Za-z0-9._-]+/g, '_'));
+  /**
+   * True when the sandbox's Chrome is still usable: its context is open, its
+   * pages can be listed and, when a Browser object is exposed, it is connected.
+   * The context 'close' handler already drops dead entries; this double-checks.
+   */
+  private isAlive(sb: BrowserSandbox): boolean {
+    const ctx = sb.getContext();
+    if (!ctx) return false;
+    try {
+      ctx.pages();
+      const browser = typeof ctx.browser === 'function' ? ctx.browser() : null;
+      if (browser && typeof browser.isConnected === 'function' && !browser.isConnected()) return false;
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   /**
-   * Get (or lazily create) the single sandbox for a node. Each node owns its
-   * own persistent Chrome profile, so cookies never cross nodes.
+   * Attach to the Workspace's running Browser_Session, or start a new Chrome on
+   * the same Workspace_Profile when there is none (Req 2.2, 2.7).
+   *
+   * - Live sandbox → `kind: 'reconnect'`, the same BrowserSandbox, no launch.
+   * - Otherwise → `kind: 'restore'`: Profile_Lock + exactly one launch.
+   *   Concurrent calls share the in-flight launch, so Chrome starts once.
+   *
+   * UI signal (Req 2.8): `restored` is emitted only when a previous session
+   * existed, i.e. this Workspace had a live sandbox earlier in this process or
+   * its profile directory already existed on disk before the launch. A
+   * first-ever launch returns `kind: 'restore'` but sends no notification,
+   * because there were no tabs to lose. Concurrent callers sharing one launch
+   * produce a single `restored` event.
+   *
+   * On failure the error propagates; the new Chrome (if it came up) is closed
+   * without writing profile metadata and the lock is released, so the
+   * Workspace_Profile is not modified (Req 2.10).
    */
-  async getOrCreate(service: ServiceId, restoreFrom?: SandboxSnapshot): Promise<BrowserSandbox> {
-    const existing = this.sandboxes.get(service);
-    if (existing) return existing;
-    const pending = this.opening.get(service);
-    if (pending) return pending;
+  async reconnectOrRestore(
+    workspaceId: WorkspaceId | ServiceId,
+    restoreFrom?: SandboxSnapshot,
+  ): Promise<{ sandbox: BrowserSandbox; kind: SessionOpenKind }> {
+    const existing = this.sandboxes.get(workspaceId);
+    if (existing) {
+      if (this.isAlive(existing)) {
+        this.emitSessionEvent({ kind: 'reconnected', workspaceId });
+        this.checkEgressInBackground(workspaceId, 'reconnect');
+        this.verifyAuthInBackground('reconnect', workspaceId, existing);
+        return { sandbox: existing, kind: 'reconnect' };
+      }
+      // Dead but not yet removed (e.g. 'close' not delivered): forget it.
+      this.sandboxes.delete(workspaceId);
+      await this.releaseLock(workspaceId);
+    }
+    const pending = this.opening.get(workspaceId);
+    if (pending) return { sandbox: await pending, kind: 'restore' };
 
-    const p = (async () => {
+    const previous = this.hadSession.has(workspaceId) || existsSync(this.profileDir(workspaceId));
+    const p = this.launchSandbox(workspaceId, previous ? 'restore' : 'launch', restoreFrom).then((sandbox) => {
+      this.hadSession.add(workspaceId);
+      if (previous) this.emitSessionEvent({ kind: 'restored', workspaceId, message: RESTORE_WARNING });
+      if (previous) this.verifyAuthInBackground('restore', workspaceId, sandbox);
+      return sandbox;
+    });
+    this.opening.set(workspaceId, p);
+    try {
+      return { sandbox: await p, kind: 'restore' };
+    } finally {
+      if (this.opening.get(workspaceId) === p) this.opening.delete(workspaceId);
+    }
+  }
+
+  /** Auth check after Reconnect/Restore (Req 3.7-3.10); read-only, off the critical path. */
+  private verifyAuthInBackground(kind: SessionOpenKind, workspaceId: string, sandbox: BrowserSandbox): void {
+    this.background(async () => {
+      await verifyAuthAfter(kind, sandbox, {
+        workspaceId,
+        launchArgs: () => {
+          const ctx = sandbox.getContext();
+          const r = ctx ? readSpawnArgs(ctx) : null;
+          return r && r.value !== UNAVAILABLE ? (r.value as string[]) : null;
+        },
+        egressIp: () => this.egressIp(workspaceId),
+      });
+    });
+  }
+
+  /** Launch and open a new sandbox for a Workspace (lock taken in launchProfile). */
+  private launchSandbox(
+    workspaceId: WorkspaceId | ServiceId,
+    trigger: EgressTrigger,
+    restoreFrom?: SandboxSnapshot,
+  ): Promise<BrowserSandbox> {
+    return (async () => {
       await this.launchSettings();
       const sandbox = new BrowserSandbox(
-        () => this.launchProfile(service),
-        service,
+        () => this.launchProfile(workspaceId, { trigger }),
+        workspaceId,
         restoreFrom?.sessionId,
         this.selectedMode ?? undefined,
       );
-      await sandbox.open(restoreFrom);
-      this.sandboxes.set(service, sandbox);
+      try {
+        await sandbox.open(restoreFrom, { profileDir: this.profileDir(workspaceId), workspaceId });
+      } catch (e) {
+        // Chrome may be up while open() failed: stop it so the lock is freed.
+        await sandbox.getContext()?.close().catch(() => undefined);
+        await this.releaseLock(workspaceId);
+        // Errors always name the Workspace (Req 10.5); launchProfile's already do.
+        const msg = errMsg(e);
+        if (msg.includes(`"${workspaceId}"`)) throw e;
+        const message = `Cannot open sandbox browser for workspace "${workspaceId}": ${msg}`;
+        diagLog({ event: 'launch-failed', sessionId: workspaceId, workspaceId, reason: message });
+        throw new Error(message, { cause: e });
+      }
+      this.sandboxes.set(workspaceId, sandbox);
+      this.logBrowserEnvironment(workspaceId, sandbox);
       return sandbox;
     })();
-    this.opening.set(service, p);
-    try {
-      return await p;
-    } finally {
-      this.opening.delete(service);
-    }
   }
 
   /**
    * Open a SHORT-LIVED sandbox with its own profile dir (e.g. the mailbox code
-   * reader). It is not registered under a node key; the caller must close() it.
+   * reader). It is not a Workspace: it uses its own `profileKey`, is not
+   * registered in the Workspace map, and the caller must close() it.
    * The saved storageState is always applied (the profile may be stale).
+   * It goes through the same launch guards; its Profile_Lock key is its own
+   * `profileKey` and is released when its context closes.
    */
   async openTransient(profileKey: string, restoreFrom?: SandboxSnapshot): Promise<BrowserSandbox> {
     await this.launchSettings();
@@ -378,28 +1025,32 @@ export class SandboxManager {
     return sandbox;
   }
 
-  has(service: ServiceId): boolean {
-    return this.sandboxes.has(service);
+  has(workspaceId: WorkspaceId | ServiceId): boolean {
+    return this.sandboxes.has(workspaceId);
   }
 
-  /** The existing sandbox for a service, if any (no creation). */
-  get(service: ServiceId): BrowserSandbox | undefined {
-    return this.sandboxes.get(service);
+  /** The existing sandbox for a Workspace, if any (no creation). */
+  get(workspaceId: WorkspaceId | ServiceId): BrowserSandbox | undefined {
+    return this.sandboxes.get(workspaceId);
   }
 
-  /** Close and forget one service's sandbox. */
-  async closeSandbox(service: ServiceId): Promise<void> {
-    const sb = this.sandboxes.get(service);
+  /** Close and forget one Workspace's sandbox. */
+  async closeSandbox(workspaceId: WorkspaceId | ServiceId): Promise<void> {
+    const sb = this.sandboxes.get(workspaceId);
     if (!sb) return;
     await sb.close();
-    this.sandboxes.delete(service);
+    this.sandboxes.delete(workspaceId);
+    // The context 'close' event normally released it already; this is idempotent.
+    await this.releaseLock(workspaceId);
   }
 
   /** Tear everything down (closes the browser and any Xvfb we started). */
   async dispose(): Promise<void> {
     await Promise.allSettled([...this.opening.values()]);
+    await this.settleBackgroundChecks();
     for (const sb of this.sandboxes.values()) await sb.close();
     this.sandboxes.clear();
+    for (const key of [...this.locks.keys()]) await this.releaseLock(key);
     const xvfb = this.xvfb;
     this.xvfb = null;
     this.selection = null;

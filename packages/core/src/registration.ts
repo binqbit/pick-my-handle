@@ -89,6 +89,13 @@ export interface PreparationConfig {
   registrar?: RegistrarId;
   /** Basic non-secret profile used to fill signup forms. */
   profile: BrandProfile;
+  /**
+   * Optional Workspace (user) identifier for this run. The agent derives each
+   * browser profile from it plus the pipeline slot (service / foundation role),
+   * so the same user + service reuses the same persistent profile across runs.
+   * Defaults to "default" when omitted.
+   */
+  workspaceId?: string;
 }
 
 /** Validate the required profile fields. Returns a list of problems (empty = ok). */
