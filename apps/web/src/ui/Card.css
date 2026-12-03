@@ -1,0 +1,132 @@
+/* Card surfaces. Scoped `.ui-card[data-surface]` to win over the legacy `.pmh-card` alias. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-card[data-surface] {
+    --card-edge: var(--void-500);
+    --card-edge-hi: color-mix(in srgb, var(--stage-glow) 70%, white 10%);
+
+    position: relative;
+    isolation: isolate;
+    padding: var(--s-4) var(--s-5);
+    border: var(--border-w) solid var(--card-edge);
+    border-radius: var(--r-md);
+    color: var(--ink-100);
+    transition: transform var(--d-base) var(--ease-out);
+  }
+
+  /* Grain layer (removes gradient banding). */
+  .ui-card[data-surface]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+  }
+
+  /* ── Surfaces ───────────────────────────────────────────────────────── */
+  .ui-card--flat[data-surface] {
+    background: var(--void-800);
+    box-shadow: var(--e-0);
+  }
+
+  .ui-card--raised[data-surface] {
+    background:
+      radial-gradient(120% 80% at 50% -20%, rgb(255 255 255 / 0.04), transparent 60%),
+      linear-gradient(180deg, var(--void-700), var(--void-600));
+    box-shadow: var(--e-1);
+  }
+
+  .ui-card--glass[data-surface] {
+    --card-edge: rgb(255 255 255 / 0.08);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: var(--e-3);
+  }
+
+  .ui-card--parchment[data-surface] {
+    --card-edge: rgb(205 191 159 / 0.28);
+    --card-edge-hi: var(--bone-300);
+    color: var(--bone-100);
+    background:
+      radial-gradient(140% 90% at 20% 0%, rgb(205 191 159 / 0.14), transparent 55%),
+      radial-gradient(120% 80% at 100% 100%, rgb(194 65 12 / 0.16), transparent 60%),
+      linear-gradient(170deg, #3a2a1c, #2a1d14 55%, #1e140e);
+    box-shadow:
+      inset 0 0 40px rgb(0 0 0 / 0.45),
+      inset 0 1px 0 rgb(243 234 217 / 0.08),
+      var(--e-1);
+    /* Torn top and bottom edges. */
+    -webkit-mask:
+      radial-gradient(6px 5px at 50% 0, transparent 98%, #000) 0 0 / 14px 51% repeat-x,
+      radial-gradient(6px 5px at 50% 100%, transparent 98%, #000) 0 100% / 14px 51% repeat-x;
+    mask:
+      radial-gradient(6px 5px at 50% 0, transparent 98%, #000) 0 0 / 14px 51% repeat-x,
+      radial-gradient(6px 5px at 50% 100%, transparent 98%, #000) 0 100% / 14px 51% repeat-x;
+    padding-block: var(--s-5);
+  }
+  .ui-card--parchment[data-surface]::before { mix-blend-mode: soft-light; opacity: 0.12; }
+
+  /* ── Interactive: lift + glow edge ──────────────────────────────────── */
+  /* Pre-rendered glow edge (1px gradient ring via mask), faded in on hover. */
+  .ui-card.is-interactive[data-surface]::after,
+  .ui-card.has-spotlight[data-surface]::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    border-radius: inherit;
+    padding: 1px;
+    pointer-events: none;
+    background: radial-gradient(
+      220px circle at var(--mx, 50%) var(--my, 0%),
+      var(--card-edge-hi),
+      transparent 70%
+    );
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+
+  .ui-card.is-interactive[data-surface]:hover {
+    transform: translate3d(0, calc(-3px * var(--motion-k)), 0);
+  }
+  .ui-card.is-interactive[data-surface]:hover::after,
+  .ui-card.has-spotlight[data-surface]:hover::after,
+  .ui-card.is-interactive[data-surface]:focus-within::after { opacity: 1; }
+
+  /* Raised hover elevation: a second shadow layer faded in, never animated. */
+  .ui-card.is-interactive.ui-card--raised[data-surface]:hover { box-shadow: var(--e-2); }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .ui-card--glass[data-surface] {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .ui-card--glass[data-surface] { background: var(--glass-bg-opaque); }
+  }
+  @media (prefers-contrast: more) {
+    .ui-card[data-surface]::before { display: none; }
+    .ui-card--glass[data-surface] {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+  @media (forced-colors: active) {
+    .ui-card[data-surface] { border-color: CanvasText; box-shadow: none; }
+    .ui-card[data-surface]::before,
+    .ui-card[data-surface]::after { display: none; }
+    .ui-card--parchment[data-surface] { -webkit-mask: none; mask: none; }
+  }
+}

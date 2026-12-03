@@ -1,0 +1,78 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-dial {
+    --dial-lit: hsl(var(--stage-hue) 92% 64%);
+    --dial-dim: var(--void-400);
+    inline-size: min(100%, 220px);
+    aspect-ratio: 1;
+    margin-inline: auto;
+    pointer-events: none;
+  }
+  .ui-dial__svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+
+  .ui-dial__core {
+    fill: hsl(var(--stage-hue) 80% 55% / 0.18);
+    stroke: var(--bone-300);
+    stroke-width: 1;
+    opacity: 0.7;
+  }
+
+  /* Unlit ring: dashed and dim. */
+  .ui-dial__base {
+    fill: none;
+    stroke: var(--dial-dim);
+    stroke-width: 1.5;
+    stroke-dasharray: 3 5;
+    opacity: 0.55;
+  }
+
+  /* Lit ring: a solid glowing stroke drawn over the base. */
+  .ui-dial__glow {
+    fill: none;
+    stroke: var(--dial-lit);
+    stroke-width: 2.5;
+    stroke-dasharray: 100;
+    stroke-dashoffset: 0;
+    filter: drop-shadow(0 0 4px var(--stage-glow));
+    opacity: 0;
+    transition: opacity var(--d-base) var(--ease-out);
+  }
+
+  .ui-dial__rune {
+    fill: var(--bone-300);
+    font-size: 9px;
+    text-anchor: middle;
+    dominant-baseline: central;
+    opacity: 0.25;
+    transition: opacity var(--d-base) var(--ease-out);
+  }
+
+  .ui-dial__ring[data-lit] .ui-dial__glow {
+    opacity: 1;
+    /* Inner rings light first. */
+    transition-delay: calc(var(--i, 0) * 60ms);
+    animation: ui-dial-draw var(--d-slow) var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * 60ms);
+  }
+  .ui-dial__ring[data-lit] .ui-dial__rune { fill: var(--bone-100); opacity: 0.9; }
+  .ui-dial__ring[data-selected] .ui-dial__glow { stroke-width: 3.5; }
+
+  @keyframes ui-dial-draw {
+    from { stroke-dashoffset: 100; }
+    to { stroke-dashoffset: 0; }
+  }
+
+  /* Reduced motion: rings fade in only, no stroke drawing. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-dial__ring[data-lit] .ui-dial__glow { animation: none; transition-delay: 0ms; }
+  }
+  :root[data-motion='reduce'] .ui-dial__ring[data-lit] .ui-dial__glow { animation: none; transition-delay: 0ms; }
+
+  @media (forced-colors: active) {
+    .ui-dial__base, .ui-dial__core { stroke: GrayText; fill: none; }
+    .ui-dial__glow { stroke: Highlight; filter: none; }
+    .ui-dial__rune { fill: CanvasText; }
+  }
+}

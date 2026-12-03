@@ -1,0 +1,46 @@
+/* StatePill: compact availability pill for domains and email. Shape and border differ per state. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-pill[data-state] {
+    --pill-color: var(--state-unverified);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border: var(--border-w) solid color-mix(in srgb, var(--pill-color) 50%, var(--void-500));
+    border-radius: var(--r-pill);
+    background: var(--void-800);
+    color: var(--pill-color);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: 700;
+    white-space: nowrap;
+    cursor: help;
+    animation: m-scale-in var(--d-base) var(--ease-out) both;
+    transition: transform var(--d-fast) var(--ease-out);
+  }
+  .ui-pill[data-state]:hover { transform: translate3d(0, calc(-2px * var(--motion-k)), 0); }
+  .ui-pill[data-state='available'] { --pill-color: var(--state-available); }
+  .ui-pill[data-state='taken'] { --pill-color: var(--state-taken); }
+  .ui-pill[data-state='invalid'] { --pill-color: var(--state-invalid); border-radius: var(--r-xs); }
+  .ui-pill[data-state='unverified'] { --pill-color: var(--state-unverified); border-style: dashed; }
+  .ui-pill__text { display: inline-flex; flex-direction: column; line-height: 1.15; }
+  .ui-pill__state {
+    font-size: var(--fs-micro);
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    opacity: 0.9;
+  }
+  .ui-pill .pe { font-size: 0.95rem; line-height: 1; }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-pill[data-state] { animation-name: m-fade-in; }
+  }
+  :root[data-motion='reduce'] .ui-pill[data-state] { animation-name: m-fade-in; }
+
+  @media (forced-colors: active) {
+    .ui-pill[data-state] { border-color: CanvasText; color: CanvasText; }
+  }
+}

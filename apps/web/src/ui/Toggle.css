@@ -1,0 +1,122 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-3);
+    min-block-size: 32px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink-100);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: 600;
+    text-align: start;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ui-toggle:focus-visible { outline-offset: 4px; border-radius: var(--r-xs); }
+
+  .ui-toggle__track {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    inline-size: 44px;
+    block-size: 26px;
+    border-radius: var(--r-pill);
+    border: var(--border-w) solid var(--void-500);
+    background: var(--void-850);
+    box-shadow: inset 0 2px 5px rgb(0 0 0 / 0.5);
+  }
+
+  /* "On" fill: an ember gradient faded in over the dim track. */
+  .ui-toggle__track::before {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--ember-600), var(--pumpkin-500) 60%, var(--pumpkin-400));
+    box-shadow: 0 0 16px -3px rgb(255 122 26 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+
+  .ui-toggle__thumb {
+    position: absolute;
+    inset-block-start: 3px;
+    inset-inline-start: 3px;
+    display: grid;
+    place-items: center;
+    inline-size: 18px;
+    block-size: 18px;
+    border-radius: 50%;
+    background: var(--ink-300);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.5);
+    transform: translateX(0) scale(1);
+    transition: transform var(--d-fast) var(--ease-spring);
+  }
+
+  /* The flame lives on the thumb and lights when on. */
+  .ui-toggle__flame {
+    inline-size: 12px;
+    block-size: 12px;
+    fill: var(--pumpkin-500);
+    opacity: 0;
+    transform: scale(0.4) translateY(2px);
+    transform-origin: 50% 80%;
+    transition:
+      opacity var(--d-fast) var(--ease-out),
+      transform var(--d-fast) var(--ease-spring);
+  }
+
+  /* Hover: thumb grows by 2px (18 → 20). */
+  .ui-toggle:hover:not(:disabled) .ui-toggle__thumb { transform: translateX(0) scale(1.111); }
+  /* Press: thumb squishes horizontally. */
+  .ui-toggle:active:not(:disabled) .ui-toggle__thumb {
+    transform: translateX(0) scale(1.22, 0.9);
+    transition-duration: var(--d-instant);
+  }
+
+  .ui-toggle.is-on .ui-toggle__track { border-color: transparent; }
+  .ui-toggle.is-on .ui-toggle__track::before { opacity: 1; }
+  .ui-toggle.is-on .ui-toggle__thumb { background: #1a0d04; transform: translateX(18px) scale(1); }
+  .ui-toggle.is-on:hover:not(:disabled) .ui-toggle__thumb { transform: translateX(18px) scale(1.111); }
+  .ui-toggle.is-on:active:not(:disabled) .ui-toggle__thumb { transform: translateX(16px) scale(1.22, 0.9); }
+  .ui-toggle.is-on .ui-toggle__flame {
+    opacity: 1;
+    transform: none;
+    animation: m-flicker 3.2s var(--ease-flicker) 1;
+  }
+
+  .ui-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .ui-visually-hidden {
+    position: absolute !important;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Reduced motion: the thumb still changes side (state), without the spring. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-toggle__thumb { transition-duration: 0ms; }
+    :root:not([data-motion='full']) .ui-toggle__flame { transform: none; animation: none; }
+  }
+  :root[data-motion='reduce'] .ui-toggle__thumb { transition-duration: 0ms; }
+  :root[data-motion='reduce'] .ui-toggle__flame { transform: none; animation: none; }
+
+  @media (forced-colors: active) {
+    .ui-toggle__track { border-color: CanvasText; }
+    .ui-toggle__thumb { background: CanvasText; }
+    .ui-toggle.is-on .ui-toggle__track { background: Highlight; }
+  }
+}

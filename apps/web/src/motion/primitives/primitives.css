@@ -1,0 +1,88 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+/*
+ * Motion primitives. Entrances reuse the m-* keyframes from styles/motion.css
+ * and animate only transform, opacity, and filter. Fill mode is `backwards`
+ * so a finished animation leaves no effect behind (hover transforms still work).
+ */
+@layer components {
+  /* ── Reveal ─────────────────────────────────────────────────────────── */
+  .m-reveal[data-reveal-state='pending'] {
+    opacity: 0;
+  }
+
+  .m-reveal[data-reveal-state='in'] {
+    animation-name: m-rise-in;
+    animation-duration: var(--d-base);
+    animation-timing-function: var(--ease-out);
+    animation-delay: calc(var(--reveal-delay, 0ms) + var(--stagger-delay, 0ms));
+    animation-fill-mode: backwards;
+  }
+
+  .m-reveal[data-reveal='fade'][data-reveal-state='in'] { animation-name: m-fade-in; }
+  .m-reveal[data-reveal='scale'][data-reveal-state='in'] { animation-name: m-scale-in; }
+  .m-reveal[data-reveal='blur'][data-reveal-state='in'] { animation-name: m-blur-in; }
+
+  /*
+   * ── Stagger: item N waits min(N × --stagger, --stagger-max) ──────────
+   * `step` / `max` props arrive as --stagger-step / --stagger-cap so the
+   * global tokens (zeroed under reduced motion) stay the default.
+   */
+  .m-stagger > * {
+    --stagger-delay: min(
+      calc(var(--i, 0) * var(--stagger-step, var(--stagger, 0ms))),
+      var(--stagger-cap, var(--stagger-max, 0ms))
+    );
+    animation-delay: var(--stagger-delay);
+  }
+
+  /* ── Magnetic: drift written by JS, scaled away under reduced motion ── */
+  .m-magnetic {
+    display: inline-block;
+    transition: transform var(--d-fast) var(--ease-out);
+  }
+
+  .m-magnetic[data-magnetic-active] {
+    transform: translate3d(
+      calc(var(--mag-x, 0px) * var(--motion-k, 1)),
+      calc(var(--mag-y, 0px) * var(--motion-k, 1)),
+      0
+    );
+  }
+
+  /* ── CountUp ───────────────────────────────────────────────────────── */
+  .m-countup {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .m-countup-sr {
+    position: absolute !important;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ── Flicker: ≥ 3 s cycle, opacity dips at most 8% (see m-flicker) ──── */
+  .m-flicker[data-flicker='on'] {
+    animation: m-flicker var(--flicker-dur, 3600ms) var(--ease-flicker, steps(1, end)) infinite;
+  }
+
+  /* Reduced motion: opacity-only entrances, no drift, no flicker. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .m-reveal[data-reveal-state='in'] { animation-name: m-fade-in; }
+    :root:not([data-motion='full']) .m-stagger > * { --stagger-delay: 0ms; }
+    :root:not([data-motion='full']) .m-magnetic[data-magnetic-active] { transform: none; }
+    :root:not([data-motion='full']) .m-flicker { animation: none; }
+  }
+
+  :root[data-motion='reduce'] .m-reveal[data-reveal-state='in'] { animation-name: m-fade-in; }
+  :root[data-motion='reduce'] .m-stagger > * { --stagger-delay: 0ms; }
+  :root[data-motion='reduce'] .m-magnetic[data-magnetic-active] { transform: none; }
+  :root[data-motion='reduce'] .m-flicker { animation: none; }
+}

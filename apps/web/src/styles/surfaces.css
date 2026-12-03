@@ -1,0 +1,153 @@
+/*
+ * Surface treatments: grain, vignette, glass, and the contrast / forced-colour
+ * adaptations that strip them.
+ */
+
+@layer tokens {
+  :root {
+    /* 160×160 tileable feTurbulence noise. */
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .9 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    --grain-opacity: 0.05;
+    --vignette: radial-gradient(ellipse 120% 90% at 50% 45%, transparent 55%, rgb(7 4 13 / 0.55) 100%);
+    --glass-bg: rgb(14 7 23 / 0.72);
+    --glass-bg-opaque: var(--void-900);
+    --glass-filter: blur(14px) saturate(1.2);
+  }
+}
+
+@layer base {
+  /* Grain over the page background (below content). */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-fx);
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+  }
+
+  /* Vignette: darkens the viewport edges so content reads as lit from the centre. */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-fx);
+    pointer-events: none;
+    background: var(--vignette);
+  }
+}
+
+@layer components {
+  .surface-glass {
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+  }
+
+  /* Grain for cards: add the class to any positioned surface. */
+  .surface-grain {
+    position: relative;
+    isolation: isolate;
+  }
+  .surface-grain::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+  }
+}
+
+/* Opaque glass: applies to the new glass class and the legacy blurred surfaces. */
+@layer utilities {
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .surface-glass,
+    .pmh-header,
+    .pmh-sv-overlay {
+      background: var(--glass-bg-opaque);
+    }
+  }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .surface-glass,
+    .pmh-header,
+    .pmh-sv-overlay {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .pmh-chat-scrim {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+  }
+
+  /* High contrast: no grain, no glass, 2px borders. */
+  @media (prefers-contrast: more) {
+    body::before,
+    .surface-grain::before {
+      display: none;
+    }
+
+    .surface-glass,
+    .pmh-header,
+    .pmh-sv-overlay {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+    .pmh-chat-scrim {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    /* Thicken 1px borders. Wider accent borders (state stripe, spinner) keep their width. */
+    [class*='pmh-']:not(.pmh-avail, .pmh-sv-spinner),
+    code {
+      border-width: var(--border-w);
+    }
+    .pmh-avail {
+      border-top-width: var(--border-w);
+      border-right-width: var(--border-w);
+      border-bottom-width: var(--border-w);
+    }
+  }
+
+  /* Forced colours: system-coloured borders and focus, no decorative backgrounds. */
+  @media (forced-colors: active) {
+    body::before,
+    body::after,
+    .surface-grain::before,
+    .pmh-bg,
+    .pmh-particles {
+      display: none;
+    }
+
+    .surface-glass,
+    .pmh-header,
+    .pmh-sv-overlay,
+    .pmh-chat-scrim {
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
+
+    [class*='pmh-'],
+    code {
+      border-color: CanvasText;
+      box-shadow: none;
+      text-shadow: none;
+    }
+
+    :focus-visible {
+      outline-color: Highlight;
+    }
+  }
+}

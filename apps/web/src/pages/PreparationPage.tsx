@@ -1,9 +1,8 @@
-import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useId, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { usePageTransition } from '../motion/usePageTransition.js';
 import {
   EMAIL_PROVIDERS,
   REGISTRARS,
-  validateProfile,
   type BrandProfile,
   type EmailProviderId,
   type PreparationConfig,
@@ -11,6 +10,73 @@ import {
 } from '@pmh/core';
 import { useLaunch } from '../state/LaunchContext.js';
 import { DatePicker } from '../components/DatePicker.js';
+import { Reveal, Stagger } from '../motion/primitives';
+import { Button, Card, Checkbox, Chip, Icon, Input, StageEmpty, StageHeader, Tooltip, type SigilId } from '../ui';
+import { CauldronProgress } from '../stages/prepare/CauldronProgress';
+import { prepareCompleteness, type PrepareField } from '../stages/prepare/completeness';
+import '../stages/prepare/prepare.css';
+
+const SUBTITLE = (
+  <>
+    Set up the foundations the agent needs before it registers anything — your non-secret profile, the
+    mailbox everything registers to, and (if you're claiming domains) the registrar.{' '}
+    <strong>No passwords or codes are stored here.</strong>
+  </>
+);
+
+interface IngredientProps {
+  sigil: SigilId;
+  title: string;
+  hint: ReactNode;
+  /** Required fields of this card that are still missing or invalid. */
+  missing: number;
+  /** Whether this card has any required field at all. */
+  hasRequired: boolean;
+  /** Set by `Stagger` (`--i`). */
+  style?: CSSProperties;
+  children: ReactNode;
+}
+
+/** One labelled "ingredient" card: an apothecary label (visible heading) over its fields. */
+function Ingredient({ sigil, title, hint, missing, hasRequired, style, children }: IngredientProps) {
+  const headingId = `ing-${useId().replace(/:/g, '')}`;
+  const ready = hasRequired && missing === 0;
+  return (
+    <Reveal from="up" style={style}>
+      <Card
+        as="section"
+        surface="raised"
+        className="prep-ingredient pmh-prep-card"
+        aria-labelledby={headingId}
+        data-ready={ready || undefined}
+      >
+        <header className="prep-ingredient__label">
+          <span className="prep-ingredient__jar" aria-hidden="true">
+            <Icon name={sigil} size={20} />
+          </span>
+          <h2 className="prep-ingredient__title pmh-prep-title" id={headingId}>
+            {title}
+          </h2>
+          {hasRequired && (
+            <span className="prep-ingredient__status" data-ready={ready || undefined}>
+              {ready ? (
+                <>
+                  <Icon name="check" size={14} /> Ready
+                </>
+              ) : (
+                `${missing} needed`
+              )}
+            </span>
+          )}
+        </header>
+        <p className="prep-ingredient__hint pmh-prep-hint">{hint}</p>
+        {children}
+      </Card>
+    </Reveal>
+  );
+}
+
+const PROFILE_FIELDS: readonly PrepareField[] = ['name', 'birthDate'];
 
 /**
  * Preparation — the step BEFORE registration. Collects the non-secret brand
@@ -20,7 +86,7 @@ import { DatePicker } from '../components/DatePicker.js';
  */
 export function PreparationPage() {
   const launch = useLaunch();
-  const navigate = useNavigate();
+  const navigate = usePageTransition();
 
   const existing = launch.preparation;
   const [profile, setProfile] = useState<BrandProfile>(
@@ -47,9 +113,12 @@ export function PreparationPage() {
   );
 
   const hasPlan = Boolean(launch.plan?.confirmed);
-  const errors = validateProfile(profile);
-  const emailError = email === 'custom' && !existingEmail.trim() ? ['Enter your existing email.'] : [];
-  const allErrors = [...errors, ...emailError];
+  // Same messages, in the same order, as validateProfile + the custom-email rule.
+  const completeness = prepareCompleteness({ profile, email, existingEmail });
+  const allErrors = completeness.errors;
+  const incomplete = allErrors.length > 0;
+  const missing = new Set(completeness.missingOrInvalid);
+  const showInvalid = (f: PrepareField) => touched && missing.has(f);
 
   const set = <K extends keyof BrandProfile>(k: K, v: BrandProfile[K]) =>
     setProfile((p) => ({ ...p, [k]: v }));
@@ -72,201 +141,249 @@ export function PreparationPage() {
 
   if (!hasPlan) {
     return (
-      <div className="pmh-soon">
-        <span className="emoji">🧪</span>
-        <h2>Confirm a plan first</h2>
-        <p>Preparation sets up the foundations for your confirmed plan. Build and confirm a plan, then come back.</p>
-        <button className="pmh-btn" style={{ marginTop: '1rem' }} onClick={() => navigate('/plan')}>
-          → Go to plan
-        </button>
+      <div className="prep-stage">
+        <StageHeader stage="prepare" title="Preparation" />
+        <StageEmpty
+          variant="locked"
+          stage="prepare"
+          title="Confirm a plan first"
+          text="Preparation sets up the foundations for your confirmed plan. Build and confirm a plan, then come back."
+          action={{ label: 'Go to plan', icon: 'plan', onClick: () => navigate('/plan') }}
+        />
       </div>
     );
   }
 
+  // Explained-disabled: the button stays focusable, looks disabled, and a click
+  // only reveals the errors list (save() returns early while anything is missing).
+  const continueButton = (
+    <Button variant="secondary" iconEnd="register" aria-disabled={incomplete || undefined} onClick={save}>
+      Continue to registration
+    </Button>
+  );
+
+  const profileMissing = PROFILE_FIELDS.filter((f) => missing.has(f)).length;
+
   return (
-    <div>
-      <h1 className="pmh-page-title">Preparation 🧪</h1>
-      <p className="pmh-page-sub">
-        Set up the foundations the agent needs before it registers anything — your
-        non-secret profile, the mailbox everything registers to, and (if you're claiming
-        domains) the registrar. <strong>No passwords or codes are stored here.</strong>
-      </p>
+    <div className="prep-stage">
+      <StageHeader stage="prepare" title="Preparation" subtitle={SUBTITLE} />
 
-      {/* Brand profile */}
-      <div className="pmh-prep-card">
-        <div className="pmh-prep-title">🏷️ Brand profile</div>
-        <p className="pmh-prep-hint">
-          <strong>Brand name</strong> is your single-name identity used on most platforms. On
-          sites that force a first/last split, the agent uses your first name (or falls back to
-          the brand name). Either a brand name or a first name is required.
-        </p>
-        <div className="pmh-prep-grid">
-          <label className="pmh-field">
-            <span>Brand name</span>
-            <input
-              className="pmh-input"
-              value={profile.brandName ?? ''}
-              placeholder="e.g. Nightjar"
-              onChange={(e) => set('brandName', e.target.value)}
-            />
-          </label>
-          <label className="pmh-field">
-            <span>First name <em>(optional)</em></span>
-            <input
-              className="pmh-input"
-              value={profile.firstName ?? ''}
-              placeholder="e.g. Alex"
-              onChange={(e) => set('firstName', e.target.value)}
-            />
-          </label>
-          <label className="pmh-field">
-            <span>Last name <em>(optional)</em></span>
-            <input
-              className="pmh-input"
-              value={profile.lastName ?? ''}
-              placeholder="e.g. Nightingale"
-              onChange={(e) => set('lastName', e.target.value)}
-            />
-          </label>
-          <label className="pmh-field">
-            <span>Birth date <strong className="req">*</strong></span>
-            <DatePicker
-              value={profile.birthDate}
-              onChange={(iso) => set('birthDate', iso)}
-              placeholder="Select your birth date"
-            />
-          </label>
-          <label className="pmh-field">
-            <span>Phone <em>(optional)</em></span>
-            <input
-              className="pmh-input"
-              type="tel"
-              value={profile.phone ?? ''}
-              placeholder="+1 555 123 4567"
-              onChange={(e) => set('phone', e.target.value)}
-            />
-          </label>
-          <label className="pmh-field">
-            <span>Gender <em>(optional)</em></span>
-            <select
-              className="pmh-input"
-              value={profile.gender ?? ''}
-              onChange={(e) => set('gender', (e.target.value || undefined) as BrandProfile['gender'])}
-            >
-              <option value="">Prefer not to say</option>
-              <option value="female">Female</option>
-              <option value="male">Male</option>
-              <option value="other">Other</option>
-            </select>
-          </label>
-          <label className="pmh-field pmh-field-wide">
-            <span>Short description <em>(optional)</em></span>
-            <input
-              className="pmh-input"
-              value={profile.shortDescription ?? ''}
-              placeholder="One line for profile bios"
-              onChange={(e) => set('shortDescription', e.target.value)}
-            />
-          </label>
-        </div>
-      </div>
-
-      {/* Primary email */}
-      <div className="pmh-prep-card">
-        <div className="pmh-prep-title">📬 Primary email</div>
-        <p className="pmh-prep-hint">
-          The mailbox every account registers to. The agent can later read verification codes
-          from this session — you enter the password yourself in the visible browser.
-        </p>
-        <div className="pmh-chips">
-          {EMAIL_PROVIDERS.map((p) => (
-            <button
-              key={p.id}
-              className={`pmh-chip ${email === p.id ? 'active' : ''}`}
-              onClick={() => setEmail(p.id)}
-            >
-              {p.displayName}
-            </button>
-          ))}
-        </div>
-        {email === 'custom' && (
-          <input
-            className="pmh-input"
-            style={{ marginTop: '0.5rem' }}
-            placeholder="your-brand@example.com"
-            value={existingEmail}
-            onChange={(e) => setExistingEmail(e.target.value)}
+      <div className="prep-layout">
+        <aside className="prep-aside" aria-label="Preparation progress">
+          <CauldronProgress
+            completed={completeness.completed}
+            total={completeness.total}
+            ratio={completeness.ratio}
           />
-        )}
+        </aside>
 
-        {/* Already have this mailbox? Let the agent SIGN IN instead of creating. */}
-        <label className="pmh-checkbox" style={{ marginTop: '0.75rem' }}>
-          <input type="checkbox" checked={hasMailAccount} onChange={(e) => setHasMailAccount(e.target.checked)} />
-          <span className="box">{hasMailAccount ? '✓' : ''}</span>
-          I already have this mailbox — sign in instead of creating one
-        </label>
-        {hasMailAccount && (
-          <div className="pmh-cred-fields">
-            <input
-              className="pmh-input"
-              placeholder="login / email address"
-              autoComplete="off"
-              value={emailLogin}
-              onChange={(e) => setEmailLogin(e.target.value)}
-            />
-            <input
-              className="pmh-input"
-              type="password"
-              placeholder="password"
-              autoComplete="new-password"
-              value={emailPassword}
-              onChange={(e) => setEmailPassword(e.target.value)}
-            />
-            <p className="pmh-prep-hint" style={{ margin: 0 }}>
-              The agent will sign in to this existing account and reuse it (e.g. to read
-              verification codes). Stored locally only, never exported.
-            </p>
-          </div>
-        )}
-      </div>
+        <div className="prep-main">
+          <Stagger className="prep-shelf">
+            <Ingredient
+              sigil="skull"
+              title="Profile"
+              missing={profileMissing}
+              hasRequired
+              hint={
+                <>
+                  <strong>Brand name</strong> is your single-name identity used on most platforms. On sites
+                  that force a first/last split, the agent uses your first name (or falls back to the brand
+                  name). Either a brand name or a first name is required.
+                </>
+              }
+            >
+              <div className="prep-grid pmh-prep-grid">
+                <Input
+                  label="Brand name"
+                  value={profile.brandName ?? ''}
+                  placeholder="e.g. Nightjar"
+                  status={showInvalid('name') ? 'invalid' : 'none'}
+                  onChange={(e) => set('brandName', e.target.value)}
+                />
+                <Input
+                  label={
+                    <>
+                      First name <em>(optional)</em>
+                    </>
+                  }
+                  value={profile.firstName ?? ''}
+                  placeholder="e.g. Alex"
+                  onChange={(e) => set('firstName', e.target.value)}
+                />
+                <Input
+                  label={
+                    <>
+                      Last name <em>(optional)</em>
+                    </>
+                  }
+                  value={profile.lastName ?? ''}
+                  placeholder="e.g. Nightingale"
+                  onChange={(e) => set('lastName', e.target.value)}
+                />
+                <label className="prep-static" data-invalid={showInvalid('birthDate') || undefined}>
+                  <span className="prep-static__label">
+                    Birth date <strong className="req" aria-hidden="true">*</strong>
+                  </span>
+                  <DatePicker
+                    value={profile.birthDate}
+                    onChange={(iso) => set('birthDate', iso)}
+                    placeholder="Select your birth date"
+                  />
+                </label>
+                <Input
+                  label={
+                    <>
+                      Phone <em>(optional)</em>
+                    </>
+                  }
+                  type="tel"
+                  value={profile.phone ?? ''}
+                  placeholder="+1 555 123 4567"
+                  onChange={(e) => set('phone', e.target.value)}
+                />
+                <label className="prep-static">
+                  <span className="prep-static__label">
+                    Gender <em>(optional)</em>
+                  </span>
+                  <select
+                    className="pmh-input prep-select"
+                    value={profile.gender ?? ''}
+                    onChange={(e) => set('gender', (e.target.value || undefined) as BrandProfile['gender'])}
+                  >
+                    <option value="">Prefer not to say</option>
+                    <option value="female">Female</option>
+                    <option value="male">Male</option>
+                    <option value="other">Other</option>
+                  </select>
+                </label>
+                <Input
+                  wrapperClassName="prep-grid__wide pmh-field-wide"
+                  label={
+                    <>
+                      Short description <em>(optional)</em>
+                    </>
+                  }
+                  value={profile.shortDescription ?? ''}
+                  placeholder="One line for profile bios"
+                  onChange={(e) => set('shortDescription', e.target.value)}
+                />
+              </div>
+            </Ingredient>
 
-      {/* Registrar (only if domains in the plan) */}
-      {hasDomains && (
-        <div className="pmh-prep-card">
-          <div className="pmh-prep-title">🌐 Domain registrar</div>
-          <p className="pmh-prep-hint">
-            Your plan includes domains. Pick where to authorize domain registration — you log
-            in yourself in the visible browser.
-          </p>
-          <div className="pmh-chips">
-            {REGISTRARS.map((r) => (
-              <button
-                key={r.id}
-                className={`pmh-chip ${registrar === r.id ? 'active' : ''}`}
-                onClick={() => setRegistrar(r.id)}
+            <Ingredient
+              sigil="lantern"
+              title="Primary email"
+              missing={missing.has('existingEmail') ? 1 : 0}
+              hasRequired={email === 'custom'}
+              hint="The mailbox every account registers to. The agent can later read verification codes from this session — you enter the password yourself in the visible browser."
+            >
+              <div className="prep-chips pmh-chips" role="group" aria-label="Email provider">
+                {EMAIL_PROVIDERS.map((p) => (
+                  <Chip key={p.id} active={email === p.id} onClick={() => setEmail(p.id)}>
+                    {p.displayName}
+                  </Chip>
+                ))}
+              </div>
+              {email === 'custom' && (
+                <Input
+                  wrapperClassName="prep-gap"
+                  label="Existing email"
+                  type="email"
+                  mono
+                  aria-required="true"
+                  placeholder="your-brand@example.com"
+                  status={showInvalid('existingEmail') ? 'invalid' : 'none'}
+                  value={existingEmail}
+                  onChange={(e) => setExistingEmail(e.target.value)}
+                />
+              )}
+
+              {/* Already have this mailbox? Let the agent SIGN IN instead of creating. */}
+              <Checkbox
+                wrapperClassName="prep-gap"
+                checked={hasMailAccount}
+                onChange={(e) => setHasMailAccount(e.target.checked)}
+                label="I already have this mailbox — sign in instead of creating one"
+              />
+              {hasMailAccount && (
+                <div className="prep-cred pmh-cred-fields">
+                  <Input
+                    label="Login / email address"
+                    mono
+                    autoComplete="off"
+                    value={emailLogin}
+                    onChange={(e) => setEmailLogin(e.target.value)}
+                  />
+                  <Input
+                    label="Password"
+                    type="password"
+                    mono
+                    autoComplete="new-password"
+                    value={emailPassword}
+                    onChange={(e) => setEmailPassword(e.target.value)}
+                  />
+                  <p className="prep-ingredient__hint pmh-prep-hint">
+                    The agent will sign in to this existing account and reuse it (e.g. to read verification
+                    codes). Stored locally only, never exported.
+                  </p>
+                </div>
+              )}
+            </Ingredient>
+
+            {/* Registrar (only if domains in the plan) */}
+            {hasDomains && (
+              <Ingredient
+                sigil="key"
+                title="Registrar"
+                missing={0}
+                hasRequired={false}
+                hint="Your plan includes domains. Pick where to authorize domain registration — you log in yourself in the visible browser."
               >
-                {r.displayName}
-              </button>
-            ))}
+                <div className="prep-chips pmh-chips" role="group" aria-label="Domain registrar">
+                  {REGISTRARS.map((r) => (
+                    <Chip key={r.id} active={registrar === r.id} onClick={() => setRegistrar(r.id)}>
+                      {r.displayName}
+                    </Chip>
+                  ))}
+                </div>
+              </Ingredient>
+            )}
+          </Stagger>
+
+          {/* The alert region is always mounted so inserted errors are announced. */}
+          <div role="alert" className="prep-alert">
+            {touched && allErrors.length > 0 && (
+              <ul className="pmh-errors prep-errors">
+                {allErrors.map((e) => (
+                  <li key={e}>
+                    <Icon name="warn" size={16} /> {e}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          <div className="prep-actions pmh-prep-actions">
+            <Button variant="ghost" onClick={() => navigate('/plan')}>
+              ← Back to plan
+            </Button>
+            {incomplete ? (
+              <Tooltip
+                placement="top"
+                content={
+                  <span className="prep-tip">
+                    <span className="prep-tip__head">Still needed:</span>{' '}
+                    {completeness.missingLabels.join(', ')}
+                  </span>
+                }
+              >
+                {continueButton}
+              </Tooltip>
+            ) : (
+              continueButton
+            )}
           </div>
         </div>
-      )}
-
-      {touched && allErrors.length > 0 && (
-        <ul className="pmh-errors">
-          {allErrors.map((e) => (
-            <li key={e}>⚠️ {e}</li>
-          ))}
-        </ul>
-      )}
-
-      <div className="pmh-prep-actions">
-        <button className="pmh-btn ghost" onClick={() => navigate('/plan')}>
-          ← Back to plan
-        </button>
-        <button className="pmh-btn candy" onClick={save}>
-          Continue to registration →
-        </button>
       </div>
     </div>
   );

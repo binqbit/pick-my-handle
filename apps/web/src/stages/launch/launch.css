@@ -1,0 +1,240 @@
+/*
+ * Register stage composition ("Cast the spells"): a ritual start, then the
+ * pipeline as a grid of PipelineNodes joined by a lit rail, a faint rotating
+ * sigil ring behind them, and a lantern wave when every node is done.
+ * Tinted with the stage glow (arcane violet, hue 275).
+ *
+ * Only transform / opacity / stroke-dashoffset animate. The sigil rotation,
+ * wisp glide, and lantern wave stop under reduced motion.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer stage {
+  .launch-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+  }
+
+  /* ── Pre-launch ritual ─────────────────────────────────────────────── */
+  .launch-ritual {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-4);
+    padding: var(--s-7, 3rem) var(--s-5);
+    overflow: hidden;
+    border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 28%, var(--void-500));
+    border-radius: var(--r-lg);
+    background:
+      radial-gradient(60% 70% at 50% 40%, color-mix(in srgb, var(--stage-glow) 14%, transparent), transparent 70%),
+      var(--void-800);
+    text-align: center;
+  }
+  .launch-ritual__circle {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    inline-size: 320px;
+    block-size: 320px;
+    margin: -160px 0 0 -160px;
+    border: 1px dashed color-mix(in srgb, var(--stage-glow) 30%, transparent);
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .launch-ritual__lede { position: relative; max-inline-size: 52ch; margin: 0; color: var(--ink-300); }
+  .launch-ritual__row {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-3);
+  }
+  .launch-ritual__start { box-shadow: 0 0 32px -8px var(--stage-glow); }
+  .launch-ritual__offline {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2);
+    margin: 0;
+    color: var(--ink-300);
+    font-size: var(--fs-small);
+  }
+
+  .launch-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px var(--s-3);
+    border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 50%, transparent);
+    border-radius: var(--r-pill);
+    color: var(--stage-glow);
+    font-size: var(--fs-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .launch-cmd {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-block-size: 32px;
+    padding: 2px var(--s-3);
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-pill);
+    background: var(--void-900, rgb(0 0 0 / 0.35));
+    color: var(--ink-100);
+    font: inherit;
+    cursor: pointer;
+  }
+  .launch-cmd code { font-family: var(--font-mono, monospace); }
+  .launch-cmd:hover { border-color: var(--stage-glow); }
+  .launch-cmd__hint { color: var(--ink-500); font-size: var(--fs-micro); }
+
+  /* ── Summary strip ─────────────────────────────────────────────────── */
+  .launch-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    padding: var(--s-2) var(--s-4);
+    border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 22%, var(--void-500));
+    border-radius: var(--r-pill);
+    background: var(--void-800);
+  }
+  .launch-summary__gauge { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .launch-summary__count { color: var(--ink-100); font-variant-numeric: tabular-nums; }
+
+  .launch-ring { inline-size: 28px; block-size: 28px; transform: rotate(-90deg); }
+  .launch-ring circle { fill: none; stroke-width: 3.5; }
+  .launch-ring__track { stroke: var(--void-500); }
+  .launch-ring__fill {
+    stroke: var(--stage-glow);
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    transition: stroke-dashoffset var(--d-slow) var(--ease-out);
+  }
+
+  /* ── Pipeline field: sigil ring, rail, grid ────────────────────────── */
+  .launch-field { position: relative; isolation: isolate; }
+
+  .launch-sigil {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: 50%;
+    z-index: -1;
+    inline-size: min(560px, 90%);
+    aspect-ratio: 1;
+    border: 1px dashed color-mix(in srgb, var(--stage-glow) 16%, transparent);
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 18px color-mix(in srgb, var(--stage-glow) 3%, transparent);
+    opacity: 0.6;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    animation: launch-sigil-spin 120s linear infinite;
+  }
+  @keyframes launch-sigil-spin {
+    from { transform: translate(-50%, -50%) rotate(0deg); }
+    to { transform: translate(-50%, -50%) rotate(360deg); }
+  }
+
+  .launch-grid {
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--s-4);
+  }
+
+  .launch-rail {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+  }
+  .launch-rail__svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
+  .launch-rail__svg path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .launch-rail__base { stroke: color-mix(in srgb, var(--stage-glow) 18%, var(--void-500)); stroke-dasharray: 4 6; }
+  .launch-rail__lit {
+    stroke: var(--stage-glow);
+    stroke-dasharray: 1;
+    filter: drop-shadow(0 0 4px var(--stage-glow));
+    transition: stroke-dashoffset var(--d-slow) var(--ease-out);
+  }
+  .launch-rail__wisp {
+    position: absolute;
+    inset-block-start: -7px;
+    inset-inline-start: -7px;
+    z-index: 2;
+    inline-size: 14px;
+    block-size: 14px;
+    border-radius: 50%;
+    background: radial-gradient(circle, var(--ink-100) 0 25%, var(--stage-glow) 45%, transparent 72%);
+    box-shadow: 0 0 16px 2px color-mix(in srgb, var(--stage-glow) 60%, transparent);
+    transition: transform var(--d-slow) var(--ease-out);
+  }
+
+  /* ── Completion ────────────────────────────────────────────────────── */
+  .launch-complete {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-3);
+    padding: var(--s-6) var(--s-5);
+    border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 50%, var(--void-500));
+    border-radius: var(--r-lg);
+    background:
+      radial-gradient(70% 80% at 50% 0%, color-mix(in srgb, var(--stage-glow) 16%, transparent), transparent 70%),
+      var(--void-800);
+    text-align: center;
+  }
+  .launch-complete__lanterns { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
+  .launch-lantern {
+    color: var(--pumpkin-400, var(--stage-glow));
+    opacity: 0.25;
+    animation: launch-lantern-light 600ms var(--ease-out) both;
+    animation-delay: min(calc(var(--i, 0) * 90ms), 1200ms);
+  }
+  @keyframes launch-lantern-light {
+    0% { opacity: 0.25; transform: translate3d(0, 4px, 0) scale(0.9); }
+    60% { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.08); }
+    100% { opacity: 1; transform: none; }
+  }
+  .launch-complete__title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-size: var(--fs-h2);
+    color: var(--ink-100);
+  }
+  .launch-complete__text { margin: 0; color: var(--ink-300); }
+
+  /* ── Responsive ────────────────────────────────────────────────────── */
+  @media (max-width: 720px) {
+    .launch-grid { grid-template-columns: minmax(0, 1fr); }
+    .launch-rail { display: none; }
+    .launch-ritual__circle { display: none; }
+  }
+
+  /* ── Reduced motion ────────────────────────────────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .launch-sigil { animation: none; }
+    :root:not([data-motion='full']) .launch-rail__wisp,
+    :root:not([data-motion='full']) .launch-rail__lit,
+    :root:not([data-motion='full']) .launch-ring__fill { transition: none; }
+    :root:not([data-motion='full']) .launch-lantern { animation: none; opacity: 1; }
+  }
+  :root[data-motion='reduce'] .launch-sigil { animation: none; }
+  :root[data-motion='reduce'] .launch-rail__wisp,
+  :root[data-motion='reduce'] .launch-rail__lit,
+  :root[data-motion='reduce'] .launch-ring__fill { transition: none; }
+  :root[data-motion='reduce'] .launch-lantern { animation: none; opacity: 1; }
+
+  @media (forced-colors: active) {
+    .launch-rail, .launch-sigil { display: none; }
+    .launch-ring__fill { stroke: Highlight; }
+  }
+}

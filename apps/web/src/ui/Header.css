@@ -1,0 +1,375 @@
+/* Header: sticky glass bar with the lantern logotype, menus, agent presence, and progress filament. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  /* Lantern swing on hover: ±6° around the hook, settling like a spring. */
+  @keyframes ui-lantern-swing {
+    0% { transform: rotate(0deg); }
+    22% { transform: rotate(calc(6deg * var(--motion-k))); }
+    48% { transform: rotate(calc(-6deg * var(--motion-k))); }
+    70% { transform: rotate(calc(3deg * var(--motion-k))); }
+    86% { transform: rotate(calc(-1.5deg * var(--motion-k))); }
+    100% { transform: rotate(0deg); }
+  }
+
+  /* Flame flicker: small scale and opacity wobble (amplitude within 8%). */
+  @keyframes ui-lantern-flicker {
+    0%, 100% { transform: scale(1, 1); opacity: 1; }
+    17% { transform: scale(0.97, 1.04); opacity: 0.94; }
+    23% { transform: scale(1.02, 0.97); opacity: 0.97; }
+    41% { transform: scale(0.98, 1.05); opacity: 0.92; }
+    64% { transform: scale(1.03, 0.96); opacity: 0.98; }
+    82% { transform: scale(0.99, 1.02); opacity: 0.95; }
+  }
+
+  @keyframes ui-lantern-glow {
+    0%, 100% { opacity: 0.85; }
+    30% { opacity: 1; }
+    55% { opacity: 0.78; }
+    80% { opacity: 0.95; }
+  }
+
+  .ui-header {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-sticky);
+    isolation: isolate;
+    border-bottom: var(--border-w) solid rgb(255 255 255 / 0.06);
+    background:
+      radial-gradient(60% 140% at 0% 0%, color-mix(in srgb, var(--stage-glow) 10%, transparent), transparent 70%),
+      var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow: 0 10px 30px -18px rgb(0 0 0 / 0.9);
+  }
+
+  /* Grain over the glass. */
+  .ui-header::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+  }
+
+  .ui-header__inner {
+    display: flex;
+    align-items: center;
+    gap: var(--s-4);
+    max-inline-size: 1200px;
+    margin-inline: auto;
+    padding: var(--s-2) var(--s-5);
+    min-block-size: 56px;
+  }
+
+  /* Brand */
+  .ui-header__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin-inline-end: auto;
+    color: var(--pumpkin-300);
+    user-select: none;
+  }
+
+  .ui-header__lantern {
+    flex: none;
+    overflow: visible;
+    filter: drop-shadow(0 0 8px rgb(255 122 26 / 0.45));
+  }
+
+  .ui-header__lantern-body {
+    transform-box: view-box;
+    transform-origin: 16px 1.5px;
+  }
+
+  .ui-header__brand:hover .ui-header__lantern-body {
+    animation: ui-lantern-swing 1.1s var(--ease-out) 1;
+  }
+
+  .ui-header__flame {
+    transform-box: fill-box;
+    transform-origin: 50% 100%;
+    animation: ui-lantern-flicker 3.4s var(--ease-flicker) 4;
+  }
+
+  .ui-header__lantern-glow {
+    animation: ui-lantern-glow 3.4s var(--ease-flicker) 4;
+  }
+
+  /*
+   * The idle flicker runs a few cycles and settles (only agent presence loops
+   * forever). Hovering swaps in a different keyframe name, which
+   * restarts a single flicker cycle.
+   */
+  .ui-header__brand:hover .ui-header__flame {
+    animation: ui-lantern-flicker-hover 1.1s var(--ease-flicker) 1;
+  }
+  .ui-header__brand:hover .ui-header__lantern-glow {
+    animation: ui-lantern-glow-hover 1.1s var(--ease-flicker) 1;
+  }
+
+  @keyframes ui-lantern-flicker-hover {
+    0%, 100% { transform: scale(1, 1); opacity: 1; }
+    20% { transform: scale(0.96, 1.06); opacity: 0.93; }
+    45% { transform: scale(1.03, 0.95); opacity: 0.98; }
+    70% { transform: scale(0.98, 1.04); opacity: 0.94; }
+  }
+  @keyframes ui-lantern-glow-hover {
+    0%, 100% { opacity: 0.9; }
+    40% { opacity: 1; }
+    70% { opacity: 0.8; }
+  }
+
+  .ui-header__word {
+    font-family: var(--font-display);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: var(--ink-100);
+    text-shadow: 0 0 18px rgb(255 122 26 / 0.18);
+  }
+
+  .ui-header__accent {
+    background: linear-gradient(100deg, var(--pumpkin-300), var(--pumpkin-500) 45%, var(--candy-400));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Tools */
+  .ui-header__tools {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+
+  .ui-header__menu-btn {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-block-size: 32px;
+    padding: var(--s-1) var(--s-3);
+    border: var(--border-w) solid transparent;
+    border-radius: var(--r-pill);
+    background: none;
+    color: var(--ink-300);
+    font: inherit;
+    font-size: var(--fs-small);
+    font-weight: 600;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform var(--d-fast) var(--ease-out);
+  }
+
+  /* Hover and open fill: a pre-rendered glow that fades in. */
+  .ui-header__menu-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 35%, transparent);
+    background: radial-gradient(120% 120% at 50% 0%, color-mix(in srgb, var(--stage-glow) 16%, transparent), rgb(255 255 255 / 0.03));
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+
+  .ui-header__menu-btn:hover,
+  .ui-header__menu-btn[aria-expanded='true'] { color: var(--ink-100); }
+  .ui-header__menu-btn:hover::before,
+  .ui-header__menu-btn[aria-expanded='true']::before { opacity: 1; }
+  .ui-header__menu-btn:active { transform: scale(0.96); transition-duration: var(--d-instant); }
+  .ui-header__menu-btn svg { flex: none; }
+
+  /* Popover panels */
+  .ui-header__pop { min-inline-size: 280px; }
+
+  .ui-header__pop-title {
+    margin: 0 0 var(--s-2);
+    font-family: var(--font-heading);
+    font-size: var(--fs-body);
+    font-weight: 700;
+    color: var(--ink-100);
+  }
+
+  .ui-header__hint {
+    margin: var(--s-2) 0 0;
+    color: var(--ink-500);
+    font-size: var(--fs-micro);
+  }
+
+  .ui-header__group {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    min-inline-size: 0;
+  }
+  .ui-header__group + .ui-header__group {
+    margin-block-start: var(--s-3);
+    padding-block-start: var(--s-3);
+    border-block-start: var(--border-w) solid rgb(255 255 255 / 0.06);
+  }
+
+  .ui-header__legend {
+    margin-block-end: var(--s-2);
+    padding: 0;
+    color: var(--ink-300);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* Segmented radio group. */
+  .ui-header__seg {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    gap: 2px;
+    padding: 3px;
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-sm);
+    background: var(--void-950);
+  }
+
+  .ui-header__opt {
+    position: relative;
+    isolation: isolate;
+    display: grid;
+    place-items: center;
+    min-block-size: 32px;
+    padding: var(--s-1) var(--s-2);
+    border-radius: calc(var(--r-sm) - 3px);
+    color: var(--ink-300);
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .ui-header__opt::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(180deg, var(--pumpkin-500), var(--ember-600));
+    box-shadow: 0 0 14px -4px rgb(255 122 26 / 0.7), inset 0 1px 0 rgb(255 255 255 / 0.25);
+    opacity: 0;
+    transform: scale(calc(1 - 0.08 * var(--motion-k)));
+    transition: opacity var(--d-fast) var(--ease-out), transform var(--d-fast) var(--ease-spring);
+  }
+
+  .ui-header__opt:hover { color: var(--ink-100); }
+  .ui-header__opt.is-on { color: #1a0d04; }
+  .ui-header__opt.is-on::before { opacity: 1; transform: none; }
+
+  .ui-header__opt input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .ui-header__opt:has(input:focus-visible) {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .ui-header__actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--s-2);
+    margin-block-start: var(--s-3);
+  }
+
+  /* Progress filament along the bottom edge. */
+  .ui-header__filament {
+    position: absolute;
+    inset-inline: 0;
+    bottom: -1px;
+    block-size: 1px;
+    overflow: hidden;
+    pointer-events: none;
+    background: rgb(255 255 255 / 0.04);
+  }
+
+  .ui-header__filament-fill {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, var(--ember-600), var(--pumpkin-500) 45%, var(--candy-500));
+    box-shadow: 0 0 8px var(--pumpkin-500);
+    transform-origin: 0 50%;
+    transition: transform var(--d-slow) var(--ease-out);
+  }
+
+  .ui-header__filament-track {
+    position: absolute;
+    inset: 0;
+    transition: transform var(--d-slow) var(--ease-out);
+  }
+
+  .ui-header__filament-spark {
+    position: absolute;
+    top: 0;
+    left: 0;
+    inline-size: 48px;
+    block-size: 1px;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, #fff1c9);
+    opacity: 0.9;
+  }
+
+  .ui-header__filament[aria-valuenow='0'] .ui-header__filament-spark { opacity: 0; }
+  .ui-header__filament[data-complete] .ui-header__filament-spark { opacity: 0; }
+
+  @media (max-width: 720px) {
+    .ui-header__inner { padding-inline: var(--s-4); gap: var(--s-2); }
+    .ui-header__word { font-size: 1.05rem; }
+    .ui-header__menu-btn { padding-inline: var(--s-2); }
+    .ui-header__menu-btn span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .ui-header__tools .ui-presence__label { display: none; }
+  }
+
+  /* Reduced motion: no swing, no flicker, the filament jumps. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-header__lantern-body,
+    :root:not([data-motion='full']) .ui-header__flame,
+    :root:not([data-motion='full']) .ui-header__lantern-glow { animation: none !important; }
+    :root:not([data-motion='full']) .ui-header__filament-fill,
+    :root:not([data-motion='full']) .ui-header__filament-track { transition-duration: 0ms; }
+  }
+  :root[data-motion='reduce'] .ui-header__lantern-body,
+  :root[data-motion='reduce'] .ui-header__flame,
+  :root[data-motion='reduce'] .ui-header__lantern-glow { animation: none !important; }
+  :root[data-motion='reduce'] .ui-header__filament-fill,
+  :root[data-motion='reduce'] .ui-header__filament-track { transition-duration: 0ms; }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .ui-header { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .ui-header { background: var(--glass-bg-opaque); }
+  }
+  @media (prefers-contrast: more) {
+    .ui-header { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--void-400); }
+    .ui-header::before { display: none; }
+    .ui-header__filament { block-size: 2px; }
+  }
+  @media (forced-colors: active) {
+    .ui-header { border-color: CanvasText; box-shadow: none; }
+    .ui-header::before { display: none; }
+    .ui-header__menu-btn { border-color: ButtonText; }
+    .ui-header__accent { color: CanvasText; background: none; }
+    .ui-header__opt.is-on { outline: 2px solid Highlight; color: HighlightText; }
+    .ui-header__filament-fill { background: Highlight; box-shadow: none; }
+    .ui-header__filament-spark { display: none; }
+  }
+}

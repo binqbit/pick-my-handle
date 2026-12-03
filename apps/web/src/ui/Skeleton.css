@@ -1,0 +1,52 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-skeleton {
+    position: relative;
+    display: block;
+    inline-size: 100%;
+    block-size: 0.9em;
+    overflow: hidden;
+    border-radius: var(--r-xs);
+    background: var(--void-800);
+    box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.02);
+    contain: strict;
+  }
+  .ui-skeleton--text { block-size: 12px; border-radius: var(--r-pill); }
+  .ui-skeleton--block { block-size: 96px; border-radius: var(--r-md); }
+  .ui-skeleton--circle { inline-size: 32px; block-size: 32px; border-radius: 50%; }
+
+  /* Warm candle highlight travelling across (transform + opacity). */
+  .ui-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      rgb(255 157 69 / 0.1) 42%,
+      rgb(255 176 103 / 0.16) 50%,
+      rgb(255 157 69 / 0.1) 58%,
+      transparent 80%
+    );
+    transform: translateX(-100%);
+    animation: ui-skel-sweep 1.6s var(--ease-inout) infinite;
+  }
+  @keyframes ui-skel-sweep {
+    0% { transform: translateX(-100%); opacity: 0.6; }
+    50% { opacity: 1; }
+    100% { transform: translateX(100%); opacity: 0.6; }
+  }
+
+  /* Reduced motion: a static muted block. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-skeleton::after { animation: none; opacity: 0; }
+  }
+  :root[data-motion='reduce'] .ui-skeleton::after { animation: none; opacity: 0; }
+
+  @media (forced-colors: active) {
+    .ui-skeleton { border: 1px solid CanvasText; }
+    .ui-skeleton::after { display: none; }
+  }
+}

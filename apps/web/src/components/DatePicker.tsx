@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Presence } from '../motion/primitives/Presence';
+import './DatePicker.css';
 
 /**
  * A fully custom date picker styled to the app theme. The native
@@ -49,8 +51,16 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   const maxDate = max ?? today;
 
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<Date>(selected ?? maxDate);
+  const [view, setViewState] = useState<Date>(selected ?? maxDate);
+  // Direction of the last month change, for the grid slide (presentation only).
+  const [slide, setSlide] = useState<'next' | 'prev' | 'none'>('none');
   const rootRef = useRef<HTMLDivElement>(null);
+
+  const setView = (next: Date) => {
+    const delta = (next.getFullYear() - view.getFullYear()) * 12 + (next.getMonth() - view.getMonth());
+    setSlide(delta > 0 ? 'next' : delta < 0 ? 'prev' : 'none');
+    setViewState(next);
+  };
 
   // Close on outside click / Escape.
   useEffect(() => {
@@ -102,10 +112,14 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
         <span className="pmh-dp-cal" aria-hidden="true">📅</span>
       </button>
 
-      {open && (
-        <div className="pmh-dp-pop" role="dialog">
+      <Presence show={open} className="pmh-dp-pop" role="dialog" aria-label="Choose date">
           <div className="pmh-dp-head">
-            <button type="button" className="pmh-dp-nav" onClick={() => setView(new Date(year, month - 1, 1))}>
+            <button
+              type="button"
+              className="pmh-dp-nav"
+              aria-label="Previous month"
+              onClick={() => setView(new Date(year, month - 1, 1))}
+            >
               ‹
             </button>
             <div className="pmh-dp-selects">
@@ -128,7 +142,12 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
                 ))}
               </select>
             </div>
-            <button type="button" className="pmh-dp-nav" onClick={() => setView(new Date(year, month + 1, 1))}>
+            <button
+              type="button"
+              className="pmh-dp-nav"
+              aria-label="Next month"
+              onClick={() => setView(new Date(year, month + 1, 1))}
+            >
               ›
             </button>
           </div>
@@ -138,7 +157,7 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
               <span key={w} className="pmh-dp-wdlabel">{w}</span>
             ))}
           </div>
-          <div className="pmh-dp-grid">
+          <div className="pmh-dp-grid pmh-dp-days" key={`${year}-${month}`} data-slide={slide}>
             {cells.map((d, i) =>
               d ? (
                 <button
@@ -155,8 +174,7 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
               ),
             )}
           </div>
-        </div>
-      )}
+      </Presence>
     </div>
   );
 }

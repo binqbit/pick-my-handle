@@ -1,0 +1,32 @@
+{
+  "measuredAt": "2026-12-02T17:33:01.753Z",
+  "unit": "bytes",
+  "totals": {
+    "js": {
+      "raw": 232153,
+      "gzip": 73180
+    },
+    "css": {
+      "raw": 39027,
+      "gzip": 7605
+    },
+    "fonts": {
+      "raw": 0,
+      "gzip": 0
+    }
+  },
+  "files": [
+    {
+      "file": "assets/index-BQ1PNw4y.js",
+      "category": "js",
+      "raw": 232153,
+      "gzip": 73180
+    },
+    {
+      "file": "assets/index-CsfCRewD.css",
+      "category": "css",
+      "raw": 39027,
+      "gzip": 7605
+    }
+  ]
+}

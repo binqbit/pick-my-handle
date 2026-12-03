@@ -1,0 +1,204 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-seal {
+    display: flex;
+    align-items: center;
+    gap: var(--s-5);
+    flex-wrap: wrap;
+  }
+
+  .ui-seal__stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    flex: none;
+    inline-size: 112px;
+    block-size: 112px;
+  }
+
+  /* Hold ring. Progress is written to stroke-dashoffset inline each frame. */
+  .ui-seal__ring {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    pointer-events: none;
+  }
+  .ui-seal__ring-track {
+    fill: none;
+    stroke: var(--void-500);
+    stroke-width: 3;
+  }
+  .ui-seal__ring-fill {
+    fill: none;
+    stroke: var(--pumpkin-500);
+    stroke-width: 4;
+    stroke-linecap: round;
+    filter: drop-shadow(0 0 4px rgb(255 122 26 / 0.6));
+  }
+
+  /* The wax: a round button (unsealed) or a static disc (sealed). */
+  .ui-seal__wax {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 80px;
+    block-size: 80px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    color: #ffd9b8;
+    background: radial-gradient(circle at 35% 30%, #d1452a, #8e1d14 60%, #5c0f0a);
+    box-shadow:
+      inset 0 -4px 8px rgb(0 0 0 / 0.45),
+      inset 0 3px 6px rgb(255 255 255 / 0.18),
+      0 6px 16px -4px rgb(0 0 0 / 0.7);
+    transform: scale(1);
+    transition: transform var(--d-fast) var(--ease-out);
+  }
+  .ui-seal__button {
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .ui-seal__button:hover:not([aria-disabled='true']) { transform: scale(1.04); }
+  .ui-seal.is-holding .ui-seal__button { transform: scale(0.94); }
+  .ui-seal__button:focus-visible { outline-offset: 6px; }
+  .ui-seal__button[aria-disabled='true'] { cursor: not-allowed; opacity: 0.5; }
+
+  .ui-seal__sigil { opacity: 0.85; }
+  .ui-seal__wax--sealed .ui-seal__sigil { opacity: 1; }
+
+  /* Stamp: seal lands from 1.4 with a thud. */
+  .ui-seal.is-stamping .ui-seal__wax--sealed {
+    animation: seal-stamp var(--d-slow) var(--ease-out) 1 both;
+  }
+
+  /* Ripple ring + ink splatter, both one-shot on stamp. */
+  .ui-seal__ripple {
+    position: absolute;
+    inset: 16px;
+    border-radius: 50%;
+    border: 2px solid rgb(209 69 42 / 0.7);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .ui-seal.is-stamping .ui-seal__ripple {
+    animation: seal-ripple var(--d-ritual) var(--ease-out) 1 both;
+    animation-delay: 120ms;
+  }
+
+  .ui-seal__splatter {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ui-seal__drop {
+    position: absolute;
+    inset-block-start: calc(50% - 4px);
+    inset-inline-start: calc(50% - 4px);
+    inline-size: 8px;
+    block-size: 8px;
+    border-radius: 50%;
+    background: #8e1d14;
+    opacity: 0;
+    --a: calc(var(--i) * 60deg + 15deg);
+    transform: rotate(var(--a)) translateY(0) scale(0.4);
+  }
+  .ui-seal.is-stamping .ui-seal__drop {
+    animation: seal-splat var(--d-base) var(--ease-out) 1 both;
+    animation-delay: 140ms;
+  }
+
+  /* Crack: two halves split and fall away over the fresh, unsealed wax. */
+  .ui-seal__crack {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ui-seal__half {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    background: radial-gradient(circle at 35% 30%, #d1452a, #8e1d14 60%, #5c0f0a);
+  }
+  .ui-seal__half--l { clip-path: polygon(0 0, 52% 0, 44% 35%, 56% 60%, 46% 100%, 0 100%); }
+  .ui-seal__half--r { clip-path: polygon(52% 0, 100% 0, 100% 100%, 46% 100%, 56% 60%, 44% 35%); }
+  .ui-seal.is-cracking .ui-seal__half--l { animation: seal-crack-l var(--d-slow) var(--ease-in) 1 both; }
+  .ui-seal.is-cracking .ui-seal__half--r { animation: seal-crack-r var(--d-slow) var(--ease-in) 1 both; }
+
+  .ui-seal__body {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-2);
+    min-inline-size: 0;
+  }
+  .ui-seal__status {
+    font-family: var(--font-display, inherit);
+    font-size: var(--fs-h3, 1.25rem);
+    font-weight: 700;
+    color: var(--pumpkin-300);
+  }
+  .ui-seal__status:focus { outline: none; }
+  .ui-seal__status:focus-visible { outline: 2px solid var(--ecto-400); outline-offset: 4px; }
+  .ui-seal__hint,
+  .ui-seal__desc { font-size: var(--fs-small); color: var(--ink-300); }
+  .ui-seal__reason { font-size: var(--fs-small); color: var(--pumpkin-300); }
+
+  @keyframes seal-stamp {
+    0% { transform: scale(1.4); opacity: 0; }
+    55% { transform: scale(0.94); opacity: 1; }
+    75% { transform: scale(1.03); }
+    100% { transform: scale(1); opacity: 1; }
+  }
+  @keyframes seal-ripple {
+    0% { transform: scale(0.9); opacity: 0.9; }
+    100% { transform: scale(1.7); opacity: 0; }
+  }
+  @keyframes seal-splat {
+    0% { transform: rotate(var(--a)) translateY(0) scale(0.4); opacity: 0; }
+    30% { opacity: 1; }
+    100% { transform: rotate(var(--a)) translateY(-50px) scale(1); opacity: 0; }
+  }
+  @keyframes seal-crack-l {
+    0% { transform: none; opacity: 1; }
+    100% { transform: translate(-14px, 18px) rotate(-18deg); opacity: 0; }
+  }
+  @keyframes seal-crack-r {
+    0% { transform: none; opacity: 1; }
+    100% { transform: translate(14px, 18px) rotate(18deg); opacity: 0; }
+  }
+  @keyframes seal-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes seal-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  /* Reduced motion: no stamp / crack movement, opacity only. The hold ring stays (it is feedback). */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-seal__wax { transition: none; transform: none; }
+    :root:not([data-motion='full']) .ui-seal.is-stamping .ui-seal__wax--sealed { animation: seal-fade var(--d-base) linear 1 both; }
+    :root:not([data-motion='full']) .ui-seal.is-stamping .ui-seal__ripple,
+    :root:not([data-motion='full']) .ui-seal.is-stamping .ui-seal__drop { animation: none; opacity: 0; }
+    :root:not([data-motion='full']) .ui-seal.is-cracking .ui-seal__half { animation: seal-fade-out var(--d-base) linear 1 both; }
+  }
+  :root[data-motion='reduce'] .ui-seal__wax { transition: none; transform: none; }
+  :root[data-motion='reduce'] .ui-seal.is-stamping .ui-seal__wax--sealed { animation: seal-fade var(--d-base) linear 1 both; }
+  :root[data-motion='reduce'] .ui-seal.is-stamping .ui-seal__ripple,
+  :root[data-motion='reduce'] .ui-seal.is-stamping .ui-seal__drop { animation: none; opacity: 0; }
+  :root[data-motion='reduce'] .ui-seal.is-cracking .ui-seal__half { animation: seal-fade-out var(--d-base) linear 1 both; }
+
+  @media (forced-colors: active) {
+    .ui-seal__ring-fill { stroke: Highlight; filter: none; }
+    .ui-seal__ring-track { stroke: CanvasText; }
+    .ui-seal__wax { border: 2px solid ButtonText; background: ButtonFace; color: ButtonText; }
+  }
+}

@@ -1,0 +1,118 @@
+/*
+ * App shell layout: sticky glass header, the Journey beneath it, the centred
+ * main column, and the footer credits. Imported by App.tsx.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .shell {
+    display: flex;
+    flex-direction: column;
+    min-block-size: 100%;
+  }
+
+  /* Journey band: sits under the header on a faint glass strip. */
+  .shell__journey {
+    position: relative;
+    border-block-end: var(--border-w) solid rgb(255 255 255 / 0.04);
+    background: linear-gradient(180deg, rgb(14 7 23 / 0.55), rgb(14 7 23 / 0));
+  }
+
+  .shell__main {
+    flex: 1;
+    inline-size: 100%;
+    max-inline-size: 1080px;
+    margin-inline: auto;
+    padding: var(--s-6) var(--s-5) var(--s-8);
+    outline: none;
+  }
+
+  /* `main` is only focused programmatically (skip link, route fallback). */
+  .shell__main:focus-visible {
+    outline: none;
+  }
+
+  .shell__skeleton {
+    display: grid;
+    gap: var(--s-3);
+    padding-block-start: var(--s-2);
+  }
+  .shell__skeleton > :nth-child(2) { margin-block-end: var(--s-2); }
+  .shell__skeleton > :last-child { margin-block-start: var(--s-4); }
+
+  /* Page headings receive focus after navigation; show the ring only for keyboard users. */
+  .shell__main h1:focus { outline: none; }
+  .shell__main h1:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* Footer credits */
+  .shell__footer {
+    border-block-start: var(--border-w) solid rgb(255 255 255 / 0.05);
+    background: linear-gradient(0deg, rgb(7 4 13 / 0.7), rgb(7 4 13 / 0));
+    color: var(--ink-500);
+    font-size: var(--fs-micro);
+  }
+
+  .shell__footer-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2) var(--s-3);
+    max-inline-size: 1080px;
+    margin-inline: auto;
+    padding: var(--s-5) var(--s-5) calc(var(--s-5) + env(safe-area-inset-bottom, 0px));
+    text-align: center;
+  }
+
+  .shell__footer-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-display);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    color: var(--ink-300);
+  }
+
+  .shell__footer-icon { color: var(--pumpkin-400); }
+  .shell__footer-accent { color: var(--pumpkin-400); }
+
+  .shell__footer-sep {
+    inline-size: 3px;
+    block-size: 3px;
+    border-radius: 50%;
+    background: var(--void-400);
+  }
+
+  .shell__footer-version {
+    font-family: var(--font-mono);
+    color: var(--ink-500);
+  }
+
+  /* Visually hidden live region. */
+  .shell__sr {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 720px) {
+    .shell__main { padding: var(--s-5) var(--s-4) var(--s-8); }
+    .shell__footer-sep { display: none; }
+    .shell__footer-inner { flex-direction: column; gap: var(--s-1); }
+  }
+
+  @media (forced-colors: active) {
+    .shell__journey,
+    .shell__footer { background: none; border-color: CanvasText; }
+  }
+}

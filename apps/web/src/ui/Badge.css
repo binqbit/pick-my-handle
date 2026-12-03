@@ -1,0 +1,81 @@
+/*
+ * Badges. Text colours meet 4.5:1 on their own fill:
+ * test #0e0717 on candy-400, ai #0e0717 on ecto/candy gradient,
+ * category ink-300 on void-800, live ecto-400 on a dark ecto tint.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-badge[data-kind] {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border: var(--border-w) solid transparent;
+    border-radius: var(--r-xs);
+    font-family: var(--font-body);
+    font-size: var(--fs-micro);
+    font-weight: 800;
+    line-height: 1.3;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+    vertical-align: middle;
+  }
+
+  .ui-badge--test[data-kind] {
+    color: #0e0717;
+    background: linear-gradient(135deg, var(--candy-300), var(--candy-400));
+    box-shadow: 0 0 12px -4px rgb(180 92 255 / 0.7);
+  }
+
+  .ui-badge--ai[data-kind] {
+    color: #0e0717;
+    background: linear-gradient(90deg, var(--ecto-400), var(--candy-300));
+    box-shadow: 0 0 12px -4px rgb(88 224 200 / 0.7);
+  }
+
+  .ui-badge--category[data-kind] {
+    color: var(--ink-300);
+    background: var(--void-800);
+    border-color: var(--void-500);
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: capitalize;
+  }
+
+  .ui-badge--live[data-kind] {
+    color: var(--ecto-400);
+    background: rgb(10 40 36 / 0.85);
+    border-color: rgb(88 224 200 / 0.45);
+  }
+
+  .ui-badge__dot {
+    position: relative;
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  /* Pulse ring: transform + opacity only. */
+  .ui-badge__dot::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    animation: ui-live-pulse 1.8s var(--ease-out) infinite;
+  }
+  @keyframes ui-live-pulse {
+    from { transform: scale(1); opacity: 0.7; }
+    to { transform: scale(2.6); opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-badge__dot::after { animation: none; opacity: 0; }
+  }
+  :root[data-motion='reduce'] .ui-badge__dot::after { animation: none; opacity: 0; }
+
+  @media (forced-colors: active) {
+    .ui-badge[data-kind] { border-color: CanvasText; box-shadow: none; }
+  }
+}

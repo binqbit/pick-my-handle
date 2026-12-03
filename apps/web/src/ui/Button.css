@@ -1,0 +1,188 @@
+/*
+ * Button. Every rule is scoped to `.ui-btn[data-variant].pmh-btn` because the component also
+ * carries the legacy `.pmh-btn` alias classes (same layer); the extra attribute
+ * keeps these rules ahead of the legacy ones whatever the bundle order.
+ */
+/* Restated so the order holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-btn[data-variant].pmh-btn {
+    --btn-h: 40px;
+    --btn-px: var(--s-4);
+    --btn-fs: var(--fs-small);
+    --btn-radius: var(--r-sm);
+    --btn-bg: linear-gradient(135deg, var(--pumpkin-400), var(--pumpkin-500) 55%, var(--ember-600));
+    --btn-fg: #1a0d04;
+    --btn-edge: rgb(255 214 170 / 0.55);
+    --btn-glow: rgb(255 122 26 / 0.55);
+    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
+      0 6px 18px -6px rgb(255 122 26 / 0.55);
+
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-2);
+    min-block-size: var(--btn-h);
+    padding: 0 var(--btn-px);
+    border: var(--border-w) solid transparent;
+    border-radius: var(--btn-radius);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
+    font-family: var(--font-body);
+    font-size: var(--btn-fs);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    line-height: 1;
+    white-space: nowrap;
+    text-decoration: none;
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    box-shadow: var(--btn-shadow);
+    filter: none;
+    transform: translateZ(0);
+    transition:
+      transform var(--d-fast) var(--ease-out),
+      opacity var(--d-fast) var(--ease-out);
+  }
+
+  /* Grain + pointer spotlight (reads --mx / --my when a spotlight hook sets them). */
+  .ui-btn[data-variant].pmh-btn::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background:
+      radial-gradient(120px circle at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.28), transparent 60%),
+      var(--grain);
+    background-size: auto, 160px 160px;
+    mix-blend-mode: overlay;
+    opacity: 0.35;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+
+  /* Pre-rendered halo; hover only animates its opacity. */
+  .ui-btn[data-variant].pmh-btn::after {
+    content: '';
+    position: absolute;
+    inset: -1px;
+    z-index: -2;
+    border-radius: inherit;
+    pointer-events: none;
+    box-shadow:
+      0 0 0 1px var(--btn-edge),
+      0 0 22px 2px var(--btn-glow),
+      0 10px 30px -8px var(--btn-glow);
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+
+  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled) {
+    transform: translate3d(0, calc(-1px * var(--motion-k)), 0);
+    filter: none;
+  }
+  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::after { opacity: 1; }
+  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::before { opacity: 0.7; }
+
+  /* Press feedback stays under reduced motion: it is feedback, not decoration. */
+  .ui-btn[data-variant].pmh-btn:active:not([aria-disabled='true'], :disabled) {
+    transform: scale(0.97);
+    transition-duration: var(--d-instant);
+  }
+
+  .ui-btn[data-variant].pmh-btn:focus-visible::after { opacity: 0.8; }
+
+  /* ── Variants ───────────────────────────────────────────────────────── */
+  .ui-btn.ui-btn--secondary.pmh-btn {
+    --btn-bg: linear-gradient(135deg, var(--candy-400), var(--candy-500) 60%, #7c2fd0);
+    --btn-fg: #14061f;
+    --btn-edge: rgb(236 200 255 / 0.55);
+    --btn-glow: rgb(180 92 255 / 0.55);
+    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
+      0 6px 18px -6px rgb(180 92 255 / 0.55);
+  }
+
+  .ui-btn.ui-btn--ghost.pmh-btn {
+    --btn-bg: linear-gradient(180deg, rgb(255 255 255 / 0.03), rgb(255 255 255 / 0));
+    --btn-fg: var(--ink-100);
+    --btn-edge: var(--pumpkin-300);
+    --btn-glow: rgb(255 122 26 / 0.28);
+    --btn-shadow: none;
+    border-color: var(--void-400);
+  }
+  .ui-btn.ui-btn--ghost.pmh-btn::before { mix-blend-mode: normal; opacity: 0; }
+  .ui-btn.ui-btn--ghost.pmh-btn:hover:not([aria-disabled='true'], :disabled)::before { opacity: 0.25; }
+
+  .ui-btn.ui-btn--danger.pmh-btn {
+    --btn-bg: linear-gradient(135deg, #ff7a86, var(--state-taken) 55%, #b3122a);
+    --btn-fg: #1f0307;
+    --btn-edge: rgb(255 190 196 / 0.6);
+    --btn-glow: rgb(255 77 94 / 0.55);
+    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.22) inset, 0 -2px 0 rgb(0 0 0 / 0.25) inset,
+      0 6px 18px -6px rgb(255 77 94 / 0.5);
+  }
+
+  /* ── Sizes ──────────────────────────────────────────────────────────── */
+  .ui-btn.ui-btn--sm.pmh-btn {
+    --btn-h: 32px;
+    --btn-px: var(--s-3);
+    --btn-fs: var(--fs-micro);
+    --btn-radius: var(--r-xs);
+    gap: var(--s-1);
+  }
+  .ui-btn.ui-btn--lg.pmh-btn {
+    --btn-h: 52px;
+    --btn-px: var(--s-5);
+    --btn-fs: var(--fs-body);
+    --btn-radius: var(--r-md);
+    letter-spacing: 0.02em;
+  }
+
+  /* ── Content ────────────────────────────────────────────────────────── */
+  .ui-btn[data-variant].pmh-btn .ui-btn__label {
+    display: inline-flex;
+    align-items: center;
+    gap: inherit;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+  .ui-btn[data-variant].pmh-btn .ui-btn__icon { flex: none; }
+
+  /* Loading: the label stays (accessible name, width) but is not painted. */
+  .ui-btn.is-loading[data-variant].pmh-btn {
+    cursor: progress;
+    transform: none;
+    filter: none;
+  }
+  .ui-btn.is-loading[data-variant].pmh-btn::after { opacity: 0.6; }
+  .ui-btn.is-loading.pmh-btn .ui-btn__label { opacity: 0; }
+  .ui-btn[data-variant].pmh-btn .ui-btn__spinner {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    animation: m-fade-in var(--d-fast) var(--ease-out) both;
+  }
+
+  /* ── Disabled (native and explained) ────────────────────────────────── */
+  .ui-btn[data-variant].pmh-btn:disabled,
+  .ui-btn[data-variant].pmh-btn[aria-disabled='true']:not(.is-loading) {
+    opacity: 0.48;
+    cursor: not-allowed;
+    filter: saturate(0.4);
+    transform: none;
+  }
+
+  @media (forced-colors: active) {
+    .ui-btn[data-variant].pmh-btn {
+      border-color: ButtonText;
+      background: ButtonFace;
+      color: ButtonText;
+    }
+    .ui-btn[data-variant].pmh-btn::before,
+    .ui-btn[data-variant].pmh-btn::after { display: none; }
+  }
+}

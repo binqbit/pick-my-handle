@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   resolveAvailability,
   MockServiceProvider,
@@ -9,45 +9,33 @@ import {
   type AvailabilityResult,
   type AvailabilityState,
   type InputKind,
-  type ServiceCategory,
 } from '@pmh/core';
-import { useNavigate } from 'react-router-dom';
-import { AvailabilityCard, AvailabilitySkeleton, STATE_EMOJI } from '../components/AvailabilityCard.js';
+import { usePageTransition } from '../motion/usePageTransition.js';
+import { arrivalDelay } from '../motion/delays.js';
+import { Presence } from '../motion/primitives/Presence.js';
+import { Stagger } from '../motion/primitives/Stagger.js';
+import { Badge } from '../ui/Badge.js';
+import { Button } from '../ui/Button.js';
+import { VerdictBar } from '../ui/VerdictBar.js';
 import { StatePill } from '../components/StatePill.js';
 import { useAgent } from '../agent/useAgent.js';
 import { useLaunch } from '../state/LaunchContext.js';
+import { useLiveRegion } from '../a11y/useLiveRegion.js';
+import { createSummaryAnnouncer } from '../a11y/summaryAnnouncer.js';
+import { SearchHero, type Interpretation } from '../stages/search/SearchHero.js';
+import { ResultsGrid } from '../stages/search/ResultsGrid.js';
+import { EXAMPLE_PROMPTS } from '../stages/search/Candle.js';
+import type { VerdictFilter } from '../ui/verdict.js';
+import '../stages/search/search.css';
 
-// Display group order (domains are rendered first, above these).
-// Messaging (Telegram, Discord) is folded into Social.
-const CATEGORY_ORDER: ServiceCategory[] = [
-  'social',
-  'developer',
-  'content',
-  'professional',
-  'commerce',
-  'gaming',
-];
-const CATEGORY_LABEL: Record<ServiceCategory, string> = {
-  social: '👥 Social & messaging',
-  developer: '💻 Developer',
-  content: '🎬 Content',
-  professional: '💼 Professional',
-  commerce: '🛒 Commerce',
-  gaming: '🎮 Gaming',
-  messaging: '👥 Social & messaging',
-};
+type Filter = VerdictFilter;
 
-/** Fold messaging into social for display grouping. */
-function displayCategory(cat: ServiceCategory | undefined): ServiceCategory {
-  if (cat === 'messaging') return 'social';
-  return cat ?? 'social';
-}
-
-type Filter = 'all' | AvailabilityState;
+/** How often the idle hero rotates its example prompt. */
+const PROMPT_ROTATE_MS = 2600;
 
 export function SearchPage() {
   const launch = useLaunch();
-  const navigate = useNavigate();
+  const navigate = usePageTransition();
   const [name, setName] = useState(launch.handle || 'kiroween');
   const [query, setQuery] = useState(launch.handle);
   const [results, setResults] = useState<Record<string, AvailabilityResult>>(launch.results);
@@ -63,14 +51,25 @@ export function SearchPage() {
   const requestIdRef = useRef<string>('');
   const suggestIdRef = useRef<string>('');
 
-  const serviceById = useMemo(() => new Map(SERVICE_CATALOG.map((s) => [s.id, s])), []);
+  // Identifies the current search so the VerdictBar burst plays at most once.
+  const [searchKey, setSearchKey] = useState('initial');
+  // First-arrival time per service for the current search (drives arrival delays).
+  const arrivalRef = useRef<Map<string, number>>(new Map());
+  const [arrivalTick, setArrivalTick] = useState(0);
+
+  // Debounced, polite summary announcer for streaming results (Req 14.14).
+  const { announce, regionProps } = useLiveRegion();
+  const announcer = useMemo(() => createSummaryAnnouncer({ quietMs: 1000, announce }), [announce]);
+  useEffect(() => () => announcer.cancel(), [announcer]);
 
   const onEvent = useCallback(
     (e: AgentToUi) => {
       if (e.type === 'availabilityResult' && e.requestId === requestIdRef.current) {
+        recordArrival(e.result.service);
         setResults((prev) => {
           const next = { ...prev, [e.result.service]: e.result };
           launch.setResults(next);
+          announcer.arrived(Object.keys(next).length, SERVICE_CATALOG.length);
           return next;
         });
       }
@@ -90,10 +89,25 @@ export function SearchPage() {
         }
       }
     },
-    [launch],
+    [launch, announcer],
   );
 
   const { status, send } = useAgent(onEvent);
+
+  /** Record the first time a service's result appears in the current search. */
+  const recordArrival = (service: string) => {
+    if (arrivalRef.current.has(service)) return;
+    arrivalRef.current.set(service, performance.now());
+    setArrivalTick((t) => t + 1);
+  };
+
+  /** Reset per-search streaming state (arrival times, announcer, search key). */
+  const beginSearch = () => {
+    arrivalRef.current = new Map();
+    setArrivalTick((t) => t + 1);
+    announcer.cancel();
+    setSearchKey(`s_${Date.now()}`);
+  };
 
   /** Run the actual availability check for a concrete handle. */
   const checkHandle = async (handle: string) => {
@@ -104,6 +118,7 @@ export function SearchPage() {
     setQuery(trimmed);
     setResults({});
     setFilter('all');
+    beginSearch();
     launch.setHandle(trimmed);
     launch.setResults({});
     launch.setPlan(null); // a new search invalidates any prior plan
@@ -122,8 +137,10 @@ export function SearchPage() {
       SERVICE_CATALOG.map((svc) => resolveAvailability(trimmed, svc, new MockServiceProvider(svc.id))),
     );
     const map = Object.fromEntries(out.map((r) => [r.service, r]));
+    for (const r of out) recordArrival(r.service);
     setResults(map);
     launch.setResults(map);
+    announcer.arrived(out.length, SERVICE_CATALOG.length);
     setRunning(false);
   };
 
@@ -189,206 +206,161 @@ export function SearchPage() {
     askAgentForSuggestions(trimmed);
   };
 
+  // Advance the rotating prompts while the idle hero is shown.
+  const started = query.length > 0;
+  const [promptIndex, setPromptIndex] = useState(0);
+  useEffect(() => {
+    if (started) return;
+    const t = window.setInterval(() => setPromptIndex((i) => i + 1), PROMPT_ROTATE_MS);
+    return () => window.clearInterval(t);
+  }, [started]);
+
   const all = Object.values(results);
-  const counts: Record<AvailabilityState, number> = {
-    available: all.filter((r) => r.state === 'available').length,
-    taken: all.filter((r) => r.state === 'taken').length,
-    invalid: all.filter((r) => r.state === 'invalid').length,
-    unverified: all.filter((r) => r.state === 'unverified').length,
-  };
 
-  // Services still pending a result (show skeletons while running).
-  const pending = running
-    ? SERVICE_CATALOG.filter((s) => !results[s.id])
-    : [];
-
+  // Domains are shown as a compact pill row (sequential pop), not spirit cards.
   const matchesFilter = (r: AvailabilityResult) => filter === 'all' || r.state === filter;
-
-  // Group filtered results by display category (messaging folded into social).
-  const grouped = CATEGORY_ORDER.map((cat) => {
-    const items = SERVICE_CATALOG.filter((s) => displayCategory(s.category) === cat)
-      .map((s) => results[s.id])
-      .filter((r): r is AvailabilityResult => !!r)
-      .filter(matchesFilter);
-    return { cat, items };
-  }).filter((g) => g.items.length > 0);
-
-  // Synthetic group for results not in the service catalog (domains).
-  const allResults = Object.values(results);
-  const domainItems = allResults
+  const domainItems = all
     .filter((r) => r.service.startsWith('domain:'))
     .filter(matchesFilter)
     .sort((a, b) => a.service.localeCompare(b.service));
 
-  const started = query.length > 0;
+  // Services still pending a result (skeleton count = pending services).
+  const pendingCount = running ? SERVICE_CATALOG.filter((s) => !results[s.id]).length : 0;
 
-  // A gentle hint describing how the current input is interpreted.
-  const interpretation = (() => {
+  // Arrival-ordered entrance delays. Recomputed as results stream in.
+  const delays = useMemo(
+    () => arrivalDelay(arrivalRef.current, 600, 45, 420),
+    // arrivalTick bumps on every first arrival; results identity covers offline batch.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [arrivalTick, results],
+  );
+
+  // How the current (unsubmitted) input is interpreted, for the morphing chip.
+  const interpretation: Interpretation = useMemo(() => {
     const t = name.trim();
     if (!t || started) return null;
-    const kind = classifyInput(t).kind;
-    if (kind === 'username') return `Looks like a username — we'll check “${t}” directly.`;
-    if (kind === 'brandName') return `Looks like a brand name — we'll check combined / dashed / underscored variants.`;
-    return `Looks like a brand description — the agent will suggest handles that fit.`;
-  })();
+    return classifyInput(t).kind;
+  }, [name, started]);
+
+  const statusLine =
+    status === 'online' ? (
+      <>
+        Checks across {SERVICE_CATALOG.length}+ services. A blocked check reads as{' '}
+        <strong>unverified</strong> — never available. <Badge kind="live">LIVE</Badge>
+      </>
+    ) : (
+      <>
+        Checks across {SERVICE_CATALOG.length}+ services. A blocked check reads as{' '}
+        <strong>unverified</strong> — never available. <span className="search-offline">Agent offline — demo checks.</span>
+      </>
+    );
+
+  /** Claim / Continue: both navigate to the plan stage. */
+  const goToPlan = (handle?: string) => {
+    if (handle && handle !== query) {
+      setQuery(handle);
+      launch.setHandle(handle);
+    }
+    navigate('/plan');
+  };
+
+  const showSuggestEmpty =
+    suggested && !suggesting && suggestKind && suggestKind !== 'username' && suggestions.length === 0;
 
   return (
-    <div>
-      <h1 className="pmh-page-title">Find your handle 🔮</h1>
-      <p className="pmh-page-sub">
-        Checks the name across {SERVICE_CATALOG.length}+ services, grouped by category. A
-        failed or blocked check shows as <strong>unverified</strong> — never as available.{' '}
-        {status === 'online' ? (
-          <span style={{ color: 'var(--state-available)' }}>● Live checks active.</span>
-        ) : (
-          <span style={{ color: 'var(--state-unverified)' }}>● Agent offline — demo checks.</span>
-        )}
-      </p>
+    <div className="search-stage" data-started={started || undefined}>
+      <div {...regionProps} className="search-sr" />
 
-      <div className="pmh-search">
-        <input
-          className="pmh-input"
-          value={name}
-          placeholder="a username, a brand name, or describe your brand…"
-          onChange={(e) => setName(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && onSearch()}
-        />
-        <button className="pmh-btn" onClick={onSearch} disabled={running || suggesting}>
-          {running ? '🔮 Summoning…' : suggesting ? '✨ Thinking…' : 'Search'}
-        </button>
-      </div>
+      <SearchHero
+        mode={started ? 'compact' : 'hero'}
+        value={name}
+        onValueChange={setName}
+        onSubmit={onSearch}
+        running={running}
+        suggesting={suggesting}
+        interpretation={interpretation}
+        promptIndex={promptIndex}
+        statusLine={statusLine}
+      />
 
-      {interpretation && (
-        <p className="pmh-page-sub" style={{ marginTop: '-0.75rem' }}>
-          {interpretation}
+      <Presence show={!!showSuggestEmpty} as="div" className="search-suggest search-suggest--empty">
+        <div className="search-suggest__head">
+          <span>✨ Couldn't build handle suggestions</span>
+        </div>
+        <p className="search-suggest__note">
+          {status === 'online'
+            ? 'No candidates came back. Try rephrasing, or type a specific handle.'
+            : 'For a non-Latin brand, start the agent so it can romanize your description into handles — or type a specific Latin handle to check directly.'}
         </p>
-      )}
+      </Presence>
 
-      {suggested && !suggesting && suggestKind && suggestKind !== 'username' && suggestions.length === 0 && (
-        <div className="pmh-suggest">
-          <div className="pmh-suggest-head">
-            <span>✨ Couldn't build handle suggestions</span>
-          </div>
-          <p className="pmh-page-sub" style={{ margin: 0 }}>
-            {status === 'online'
-              ? 'No candidates came back. Try rephrasing, or type a specific handle.'
-              : 'For a non-Latin brand, start the agent so it can romanize your description into handles — or type a specific Latin handle to check directly.'}
-          </p>
-        </div>
-      )}
-
-      {suggestions.length > 0 && (
-        <div className="pmh-suggest">
-          <div className="pmh-suggest-head">
-            <span>
-              {suggestKind === 'description'
-                ? '✨ Suggested handles for your brand'
-                : '🔤 Name variants'}
-              {suggestEnriched && <span className="pmh-badge-ai">AI</span>}
-            </span>
-            {suggestKind === 'description' && (
-              <button
-                className="pmh-btn ghost sm"
-                onClick={() => askAgentForSuggestions(name.trim() || lastQuery)}
-                disabled={suggesting}
-              >
-                {suggesting ? '✨ …' : '↻ More'}
-              </button>
-            )}
-          </div>
-          <div className="pmh-suggest-chips">
-            {suggestions.map((h) => (
-              <button
-                key={h}
-                className={`pmh-suggest-chip ${h === query ? 'active' : ''}`}
-                onClick={() => checkHandle(h)}
-              >
-                {h}
-              </button>
-            ))}
-          </div>
-          <p className="pmh-page-sub" style={{ margin: '0.75rem 0 0', fontSize: '0.8rem' }}>
-            {suggestKind === 'description'
-              ? 'Tip: your request is kept in the box above — tweak it and press More for fresh ideas, or click a handle to check it.'
-              : 'Click a variant to check it across all services.'}
-          </p>
-        </div>
-      )}
-
-      {started && !running && all.length > 0 && (
-        <div className="pmh-cta-row">
-          <span className="pmh-page-sub" style={{ margin: 0 }}>
-            Happy with <strong>{query}</strong>? Build your launch plan.
+      <Presence show={suggestions.length > 0} as="div" className="search-suggest">
+        <div className="search-suggest__head">
+          <span className="search-suggest__title">
+            {suggestKind === 'description' ? '✨ Suggested handles for your brand' : '🔤 Name variants'}
+            {suggestEnriched && <Badge kind="ai" />}
           </span>
-          <button className="pmh-btn candy" onClick={() => navigate('/plan')}>
-            Continue to plan →
-          </button>
-        </div>
-      )}
-
-      {started && all.length > 0 && (
-        <div className="pmh-chips">
-          {(['all', 'available', 'taken', 'invalid', 'unverified'] as Filter[]).map((f) => (
-            <button
-              key={f}
-              className={`pmh-chip ${f === 'all' ? '' : `state-${f}`} ${filter === f ? 'active' : ''}`}
-              onClick={() => setFilter(f)}
+          {suggestKind === 'description' && (
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={suggesting}
+              iconEnd="agent"
+              onClick={() => askAgentForSuggestions(name.trim() || lastQuery)}
             >
-              <span className="chip-emoji">{f === 'all' ? '🗂️' : STATE_EMOJI[f]}</span>
-              {f === 'all' ? 'All' : f[0]!.toUpperCase() + f.slice(1)}
-              <span className="count">{f === 'all' ? all.length : counts[f]}</span>
+              More
+            </Button>
+          )}
+        </div>
+        <Stagger className="search-suggest__chips">
+          {suggestions.map((h) => (
+            <button
+              key={h}
+              type="button"
+              className={`search-token ${h === query ? 'is-active' : ''}`}
+              onClick={() => checkHandle(h)}
+            >
+              {h}
             </button>
           ))}
-        </div>
+        </Stagger>
+        <p className="search-suggest__note">
+          {suggestKind === 'description'
+            ? 'Tip: your request is kept in the box above — tweak it and press More, or click a handle to check it.'
+            : 'Click a variant to check it across all services.'}
+        </p>
+      </Presence>
+
+      {started && !running && all.length > 0 && (
+        <VerdictBar
+          results={all}
+          filter={filter}
+          onFilter={setFilter}
+          onContinue={() => goToPlan()}
+          searchKey={searchKey}
+          handle={query}
+        />
       )}
 
-      {domainItems.length > 0 && (
-        <div className="pmh-pill-group">
-          <div className="pg-title">🌐 Domains</div>
-          <div className="pmh-pill-row">
+      {started && domainItems.length > 0 && (
+        <section className="search-domains" aria-label="Domains">
+          <h3 className="search-results__title">🌐 Domains</h3>
+          <Stagger className="search-domains__row">
             {domainItems.map((r) => (
               <StatePill key={r.service} result={r} label={`.${r.service.slice(7)}`} />
             ))}
-          </div>
-        </div>
-      )}
-
-      {grouped.map((g) => (
-        <section key={g.cat}>
-          <h3 className="pmh-group-title">{CATEGORY_LABEL[g.cat]}</h3>
-          <div className="pmh-card-grid">
-            {g.items.map((r) => {
-              const svc = serviceById.get(r.service);
-              return (
-                <AvailabilityCard
-                  key={r.service}
-                  result={r}
-                  displayName={svc?.displayName ?? r.service}
-                  {...(svc?.category ? { category: svc.category } : {})}
-                />
-              );
-            })}
-          </div>
-        </section>
-      ))}
-
-      {pending.length > 0 && (
-        <section>
-          <h3 className="pmh-group-title">⏳ Checking…</h3>
-          <div className="pmh-card-grid">
-            {pending.slice(0, 8).map((s) => (
-              <AvailabilitySkeleton key={s.id} displayName={s.displayName} />
-            ))}
-          </div>
+          </Stagger>
         </section>
       )}
 
-      {!started && (
-        <div className="pmh-soon" style={{ padding: '2.5rem 1rem' }}>
-          <span className="emoji">🕯️</span>
-          <h2>Summon your brand name</h2>
-          <p>Type a handle above and we'll conjure its availability across every supported service.</p>
-        </div>
+      {started && (all.length > 0 || pendingCount > 0) && (
+        <ResultsGrid
+          results={results}
+          delays={delays}
+          filter={filter}
+          pendingCount={pendingCount}
+          onClaim={goToPlan}
+        />
       )}
     </div>
   );

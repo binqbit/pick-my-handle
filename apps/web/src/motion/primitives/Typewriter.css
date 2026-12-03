@@ -1,0 +1,33 @@
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .m-typewriter-sr {
+    position: absolute !important;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .m-typewriter-caret {
+    display: inline-block;
+    inline-size: 0.08em;
+    block-size: 1em;
+    margin-inline-start: 0.06em;
+    vertical-align: -0.12em;
+    background: currentColor;
+    animation: m-typewriter-blink 1s steps(1, end) infinite;
+  }
+
+  @keyframes m-typewriter-blink {
+    50% { opacity: 0; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .m-typewriter-caret { animation: none; }
+  }
+}

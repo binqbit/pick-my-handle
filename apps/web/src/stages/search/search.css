@@ -1,0 +1,382 @@
+/*
+ * Search stage composition: the candle-lit summoning hero, its compression into
+ * a compact bar on submit, the rune ring while running, the suggestions panel,
+ * the domain pill row, and the results grid with FLIP-based filtering.
+ *
+ * Page-level rules live in @layer stage. Only transform / opacity / clip-path /
+ * filter are animated. All loops and entrances stop under reduced motion.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer stage {
+  .search-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Visually-hidden live region host. */
+  .search-sr {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ── Hero ──────────────────────────────────────────────────────────── */
+  .search-hero {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    /* The compression from hero -> compact is a smooth height/transform morph. */
+    transition:
+      min-block-size var(--d-base) var(--ease-inout),
+      padding var(--d-base) var(--ease-inout),
+      gap var(--d-base) var(--ease-inout);
+  }
+
+  .search-hero--hero {
+    align-items: center;
+    gap: var(--s-5);
+    min-block-size: 48vh;
+    padding-block: var(--s-7) var(--s-5);
+    text-align: center;
+  }
+
+  .search-hero--compact {
+    align-items: stretch;
+    gap: var(--s-3);
+    min-block-size: 0;
+    padding-block: var(--s-2) var(--s-3);
+    text-align: start;
+  }
+
+  .search-hero__head {
+    display: flex;
+    flex-direction: column;
+    align-items: inherit;
+    gap: var(--s-3);
+    inline-size: 100%;
+  }
+
+  /* In the hero the StageHeader centres; compact mode lets it shrink inline. */
+  .search-hero--hero .search-hero__header {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .search-hero--hero .ui-stage-header__main { flex: 0 1 auto; align-items: center; text-align: center; }
+  .search-hero--hero .ui-stage-header__main::after { inset-inline: 0; margin-inline: auto; }
+  .search-hero--hero .ui-stage-header__subtitle { margin-inline: auto; }
+
+  /* Compact: title drops to one line, smaller. The FLIP morph scales it down. */
+  .search-hero--compact .ui-stage-header { margin-block-end: var(--s-2); }
+  .search-hero--compact .ui-stage-header__title { font-size: var(--fs-h3); }
+  .search-hero--compact .ui-stage-header__eyebrow,
+  .search-hero--compact .ui-stage-header__subtitle { display: none; }
+
+  .search-offline { color: var(--state-unverified); }
+
+  /* ── Candle ────────────────────────────────────────────────────────── */
+  .search-candle {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    display: grid;
+    place-items: center;
+    pointer-events: none;
+    z-index: 0;
+    transition: transform var(--d-slow) var(--ease-inout), opacity var(--d-slow) var(--ease-inout);
+  }
+  .search-candle__halo {
+    position: absolute;
+    inline-size: 420px;
+    block-size: 420px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgb(255 157 69 / 0.22), rgb(255 122 26 / 0.06) 45%, transparent 70%);
+    filter: blur(2px);
+  }
+  .search-candle__art { position: relative; filter: drop-shadow(0 0 14px rgb(255 157 69 / 0.4)); }
+  .search-candle__wax { fill: color-mix(in srgb, var(--bone-100) 70%, var(--void-600)); stroke: var(--void-500); stroke-width: 1; }
+  .search-candle__wax-top { stroke: var(--void-500); stroke-width: 1; }
+  .search-candle__wick { stroke: var(--void-900); stroke-width: 2; }
+  .search-candle__flame-wrap { position: absolute; inset: 0; display: block; }
+  .search-candle__flame-svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; }
+  .search-candle__flame { fill: var(--pumpkin-400); filter: drop-shadow(0 0 10px var(--pumpkin-500)); transform-origin: 32px 40px; }
+  .search-candle__flame-core { fill: #fff3cf; }
+
+  /* Ember variant: shrink to a small corner glow in the compact bar. */
+  .search-candle[data-variant='ember'] {
+    position: static;
+    inline-size: 2.4rem;
+    block-size: 2.4rem;
+    flex: none;
+    place-self: center;
+  }
+  .search-candle[data-variant='ember'] .search-candle__halo {
+    inline-size: 3.2rem;
+    block-size: 3.2rem;
+    opacity: 0.7;
+  }
+  .search-candle[data-variant='ember'] .search-candle__art { inline-size: 2rem; block-size: 2.8rem; }
+  .search-hero__ember { opacity: 0.85; }
+
+  /* ── Rotating prompts ──────────────────────────────────────────────── */
+  .search-prompts {
+    display: inline-flex;
+    align-items: baseline;
+    gap: var(--s-2);
+    margin: 0;
+    color: var(--ink-300);
+    font-size: var(--fs-small);
+  }
+  .search-prompts__lead { color: var(--ink-500); text-transform: uppercase; letter-spacing: 0.12em; font-size: var(--fs-micro); font-weight: 700; }
+  .search-prompts__stack {
+    position: relative;
+    display: inline-grid;
+    min-inline-size: 18ch;
+    block-size: 1.5em;
+    text-align: start;
+  }
+  .search-prompts__item {
+    grid-area: 1 / 1;
+    font-family: var(--font-mono);
+    color: var(--pumpkin-300);
+    opacity: 0;
+    transform: translate3d(0, calc(6px * var(--motion-k)), 0);
+    transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out);
+  }
+  .search-prompts__item[data-active] { opacity: 1; transform: none; }
+
+  /* ── Input bar + underline + rune ring ─────────────────────────────── */
+  .search-hero__bar {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    inline-size: 100%;
+    max-inline-size: 42rem;
+  }
+  .search-hero--hero .search-hero__bar { margin-inline: auto; }
+  .search-hero--compact .search-hero__bar { max-inline-size: none; }
+
+  .search-hero__field {
+    position: relative;
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    min-inline-size: 0;
+  }
+
+  .search-hero__input {
+    flex: 1 1 auto;
+    min-inline-size: 0;
+    font-family: var(--font-mono);
+    font-size: 1.4rem; /* 56px line-box via padding below */
+    line-height: var(--lh-mono);
+    padding: var(--s-4) var(--s-4);
+    color: var(--ink-100);
+    background: linear-gradient(180deg, rgb(29 16 51 / 0.7), rgb(18 10 33 / 0.8));
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-md);
+    outline: none;
+    transition: border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out);
+  }
+  .search-hero--compact .search-hero__input { font-size: 1.05rem; padding: var(--s-3) var(--s-3); }
+  .search-hero__input::placeholder { color: var(--ink-500); }
+  .search-hero__input:focus-visible {
+    border-color: var(--stage-glow);
+    box-shadow: 0 0 0 1px var(--stage-glow), 0 0 24px -6px var(--stage-glow);
+  }
+
+  /* Centre-growing underline that expands on focus. */
+  .search-hero__underline {
+    position: absolute;
+    inset-block-end: 2px;
+    inset-inline: 10%;
+    block-size: 2px;
+    background: linear-gradient(90deg, transparent, var(--stage-glow), transparent);
+    transform: scaleX(0);
+    transform-origin: center;
+    opacity: 0;
+    transition: transform var(--d-base) var(--ease-out), opacity var(--d-base) var(--ease-out);
+    pointer-events: none;
+  }
+  .search-hero__field:focus-within .search-hero__underline { transform: scaleX(1); opacity: 1; }
+
+  /* Rune ring: a sigil spinning around the input while running. */
+  .search-hero__runes {
+    position: absolute;
+    inset-inline-start: calc(-1 * var(--s-6));
+    inset-block-start: 50%;
+    inline-size: 2.2rem;
+    block-size: 2.2rem;
+    transform: translateY(-50%);
+    color: var(--stage-glow);
+    pointer-events: none;
+  }
+  .search-hero__rune-ring { animation: search-rune-spin 3.2s linear infinite; opacity: 0.8; }
+  @keyframes search-rune-spin { to { transform: rotate(360deg); } }
+
+  .search-hero__go { flex: none; white-space: nowrap; }
+
+  /* ── Interpretation chip (morphs between kinds) ────────────────────── */
+  .search-hero__interp {
+    display: flex;
+    justify-content: center;
+    min-block-size: 2rem;
+    opacity: 0;
+    transform: translate3d(0, calc(-4px * var(--motion-k)), 0);
+    transition: opacity var(--d-base) var(--ease-out), transform var(--d-base) var(--ease-out);
+  }
+  .search-hero__interp[data-visible] { opacity: 1; transform: none; }
+  .search-hero__chip {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding: 6px 14px;
+    border-radius: var(--r-pill);
+    border: var(--border-w) solid var(--void-500);
+    background: var(--void-700);
+    color: var(--ink-300);
+    font-size: var(--fs-small);
+    transition: border-color var(--d-base) var(--ease-inout), color var(--d-base) var(--ease-inout);
+  }
+  .search-hero__chip[data-kind='username'] { border-color: color-mix(in srgb, var(--state-available) 50%, var(--void-500)); }
+  .search-hero__chip[data-kind='brandName'] { border-color: color-mix(in srgb, var(--pumpkin-400) 50%, var(--void-500)); }
+  .search-hero__chip[data-kind='description'] { border-color: color-mix(in srgb, var(--candy-400) 50%, var(--void-500)); }
+  .search-hero__chip-icon { flex: none; color: var(--stage-glow); }
+  .search-hero__chip-label { font-weight: 600; }
+  .search-hero__chip-kind { margin-inline-start: var(--s-1); text-transform: capitalize; }
+
+  /* ── Suggestions panel ─────────────────────────────────────────────── */
+  .search-suggest {
+    margin-block: var(--s-4);
+    padding: var(--s-4) var(--s-5);
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-lg);
+    background: linear-gradient(180deg, rgb(29 16 51 / 0.72), rgb(18 10 33 / 0.8));
+  }
+  .search-suggest[data-presence='enter'] { animation: m-rise-in var(--d-base) var(--ease-out) both; }
+  .search-suggest[data-presence='exit'] { animation: m-fade-out var(--d-fast) var(--ease-in) both; }
+  .search-suggest__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-3);
+    margin-block-end: var(--s-3);
+    font-weight: 700;
+    color: var(--ink-100);
+  }
+  .search-suggest__title { display: inline-flex; align-items: center; gap: var(--s-2); }
+  .search-suggest__note { margin: var(--s-3) 0 0; color: var(--ink-300); font-size: var(--fs-small); }
+  .search-suggest__chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+
+  /* Planchette tokens emerge with a small stagger (via Stagger --i). */
+  .search-token {
+    font-family: var(--font-mono);
+    padding: 8px 16px;
+    border-radius: var(--r-pill);
+    border: var(--border-w) solid var(--void-400);
+    background: var(--void-700);
+    color: var(--ink-100);
+    cursor: pointer;
+    transition: transform var(--d-fast) var(--ease-out), border-color var(--d-fast) var(--ease-out), box-shadow var(--d-fast) var(--ease-out);
+    animation: m-rise-in var(--d-base) var(--ease-out) var(--stagger-delay, 0ms) both;
+  }
+  .search-token:hover {
+    transform: translate3d(0, calc(-2px * var(--motion-k)), 0);
+    border-color: var(--pumpkin-400);
+    box-shadow: 0 8px 20px -10px rgb(255 122 26 / 0.5);
+  }
+  .search-token.is-active {
+    border-color: transparent;
+    background: linear-gradient(120deg, var(--pumpkin-500), var(--pumpkin-400));
+    color: #1a0d04;
+    font-weight: 700;
+  }
+
+  /* ── Domain pill row ───────────────────────────────────────────────── */
+  .search-domains { margin-block: var(--s-4); }
+  .search-domains__row { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+  .search-domains__row > * { animation: m-scale-in var(--d-base) var(--ease-spring) var(--stagger-delay, 0ms) both; }
+
+  /* ── Results grid ──────────────────────────────────────────────────── */
+  .search-results { display: flex; flex-direction: column; gap: var(--s-5); }
+  .search-results__group { margin: 0; }
+  .search-results__title {
+    display: flex;
+    align-items: center;
+    gap: var(--s-3);
+    margin: 0 0 var(--s-3);
+    font-size: var(--fs-small);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--ink-300);
+    font-weight: 800;
+  }
+  .search-results__title::after { content: ''; flex: 1; block-size: 1px; background: var(--void-500); }
+
+  .search-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: var(--s-3);
+    /* Keep the grid cheap to paint as cards stream and filter. */
+    content-visibility: auto;
+    contain-intrinsic-size: auto 140px;
+  }
+
+  /* FLIP cell: filtering toggles data-hidden with a ≤200ms transform/opacity. */
+  .search-grid__cell {
+    contain: layout paint;
+    transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+  .search-grid__cell[data-hidden] {
+    opacity: 0;
+    transform: scale(0.96);
+    pointer-events: none;
+    /* Collapse hidden cells out of the flow without re-running entrances. */
+    display: none;
+  }
+  /* A card that has already entered never replays its SpiritCard entrance. */
+  .search-grid__cell[data-entered] .ui-spirit[data-surface] { animation: none; }
+
+  /* Skeleton cards: fixed size so swapping to a card causes no layout shift. */
+  .search-skeleton {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    min-block-size: 112px;
+    padding: var(--s-4);
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-md);
+    background: var(--void-700);
+    animation: m-fade-in var(--d-base) var(--ease-out) calc(var(--i, 0) * 45ms) both;
+  }
+
+  /* ── Reduced motion ────────────────────────────────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .search-candle__flame { filter: none; }
+    :root:not([data-motion='full']) .search-hero__rune-ring { animation: none; }
+    :root:not([data-motion='full']) .search-token,
+    :root:not([data-motion='full']) .search-domains__row > *,
+    :root:not([data-motion='full']) .search-skeleton { animation-name: m-fade-in; animation-delay: 0ms; }
+    :root:not([data-motion='full']) .search-prompts__item { transition: opacity var(--d-base) linear; }
+  }
+  :root[data-motion='reduce'] .search-hero__rune-ring { animation: none; }
+  :root[data-motion='reduce'] .search-token,
+  :root[data-motion='reduce'] .search-domains__row > *,
+  :root[data-motion='reduce'] .search-skeleton { animation-name: m-fade-in; animation-delay: 0ms; }
+
+  @media (max-width: 640px) {
+    .search-hero__bar { flex-wrap: wrap; }
+    .search-hero--hero { min-block-size: 40vh; }
+  }
+}

@@ -1,0 +1,118 @@
+/*
+ * Stage empty states. The sigil sits in a stage-tinted halo and draws on; the
+ * `locked` padlock shakes once after it appears. Reduced motion: opacity only.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-stage-empty {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-3);
+    max-inline-size: 36rem;
+    margin: var(--s-7) auto;
+    padding: var(--s-7) var(--s-6);
+    text-align: center;
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-lg);
+    background:
+      radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / 0.04), transparent 60%),
+      linear-gradient(180deg, var(--void-800), var(--void-850));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.04),
+      0 24px 48px -28px rgb(0 0 0 / 0.8),
+      0 0 40px -24px var(--stage-glow);
+    animation: m-rise-in var(--d-slow) var(--ease-out) both;
+  }
+
+  .ui-stage-empty__sigil {
+    position: relative;
+    display: grid;
+    place-items: center;
+    inline-size: 88px;
+    block-size: 88px;
+    margin-block-end: var(--s-2);
+    color: var(--stage-glow);
+  }
+
+  .ui-stage-empty__halo {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: var(--border-w) solid rgb(255 255 255 / 0.08);
+    background: radial-gradient(circle, rgb(255 255 255 / 0.07) 0%, transparent 68%);
+    box-shadow: 0 0 36px -8px var(--stage-glow), inset 0 0 20px -10px var(--stage-glow);
+    animation: m-breathe 4.8s var(--ease-inout) var(--d-slow) infinite;
+  }
+
+  .ui-stage-empty__icon {
+    position: relative;
+    filter: drop-shadow(0 0 8px var(--stage-glow));
+  }
+  .ui-stage-empty__icon path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+    animation: m-draw var(--d-ritual) var(--ease-inout) 120ms both;
+  }
+
+  /* Locked: muted ember glow, and the padlock shakes once after drawing on. */
+  .ui-stage-empty--locked .ui-stage-empty__sigil { color: var(--pumpkin-300); }
+  .ui-stage-empty--locked .ui-stage-empty__icon {
+    animation: m-shake var(--d-base) var(--ease-out) calc(var(--d-ritual) + 120ms) 1 both;
+  }
+
+  .ui-stage-empty__tag {
+    padding: 2px 10px;
+    border: var(--border-w) solid rgb(255 255 255 / 0.12);
+    border-radius: 999px;
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--ink-300);
+    background: rgb(255 255 255 / 0.03);
+  }
+
+  .ui-stage-empty__title {
+    margin: 0;
+    font-family: var(--font-heading);
+    font-weight: var(--fw-heading);
+    font-size: var(--fs-h2);
+    letter-spacing: var(--tracking-heading);
+    line-height: var(--lh-heading);
+    background: linear-gradient(100deg, var(--ink-100) 30%, var(--pumpkin-300) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .ui-stage-empty__text {
+    max-inline-size: 52ch;
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--ink-300);
+  }
+  .ui-stage-empty__text > p { margin: 0; }
+
+  .ui-stage-empty__action { margin-block-start: var(--s-3); }
+
+  /* Reduced motion: fade only; no rise, draw-on, shake, or breathing. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-stage-empty { animation-name: m-fade-in; }
+    :root:not([data-motion='full']) .ui-stage-empty__halo,
+    :root:not([data-motion='full']) .ui-stage-empty__icon,
+    :root:not([data-motion='full']) .ui-stage-empty__icon path { animation: none; }
+  }
+  :root[data-motion='reduce'] .ui-stage-empty { animation-name: m-fade-in; }
+  :root[data-motion='reduce'] .ui-stage-empty__halo,
+  :root[data-motion='reduce'] .ui-stage-empty__icon,
+  :root[data-motion='reduce'] .ui-stage-empty__icon path { animation: none; }
+
+  @media (forced-colors: active) {
+    .ui-stage-empty { border-color: CanvasText; box-shadow: none; }
+    .ui-stage-empty__title { color: CanvasText; background: none; }
+    .ui-stage-empty__icon { filter: none; }
+  }
+}

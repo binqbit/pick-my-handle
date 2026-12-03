@@ -1,0 +1,6 @@
+/*
+ * Cascade layer order. Later layers win over earlier ones regardless of
+ * selector specificity, so component styles never fight the reset or base.
+ * This file must be imported before any other stylesheet.
+ */
+@layer reset, tokens, base, components, stage, utilities;

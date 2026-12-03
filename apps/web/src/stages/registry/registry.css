@@ -1,0 +1,157 @@
+/*
+ * Registry stage composition ("The grimoire"): a parchment-on-leather ledger
+ * of VaultItem rows. Rows holding a generated credential carry a ribbon
+ * bookmark. A successful export plays a one-shot "vault clicks shut" lock
+ * (1200 ms, under the 2000 ms cap). Tinted with the stage glow (gold, hue 38).
+ *
+ * Only transform / opacity animate. Under reduced motion the lock only fades.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer stage {
+  .registry-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+  }
+
+  /* ── Leather binding with a parchment page ─────────────────────────── */
+  .registry-book {
+    position: relative;
+    padding: var(--s-4);
+    border-radius: var(--r-lg);
+    border: var(--border-w, 1px) solid color-mix(in srgb, var(--stage-glow) 30%, #3b2414);
+    background:
+      radial-gradient(120% 80% at 50% 0%, rgb(255 255 255 / 0.05), transparent 60%),
+      linear-gradient(160deg, #3a2316, #24140c 70%);
+    box-shadow:
+      inset 0 0 0 6px rgb(0 0 0 / 0.25),
+      inset 0 0 0 7px color-mix(in srgb, var(--stage-glow) 25%, transparent),
+      0 18px 40px rgb(0 0 0 / 0.45);
+  }
+
+  .registry-actions {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+    margin-block-end: var(--s-4);
+  }
+  .registry-actions__secret {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-1);
+  }
+
+  .registry-shield {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 36px;
+    block-size: 36px;
+    border: var(--border-w, 1px) solid color-mix(in srgb, var(--stage-glow) 45%, transparent);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--stage-glow) 10%, transparent);
+    color: var(--stage-glow);
+    cursor: pointer;
+    transition: transform var(--d-fast) var(--ease-out);
+  }
+  .registry-shield:hover { transform: translateY(-1px); }
+
+  .registry-warning { max-inline-size: 320px; }
+  .registry-warning__head {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-2);
+    font-weight: 700;
+    color: var(--pumpkin-300);
+  }
+  .registry-warning__text {
+    margin: 0;
+    color: var(--ink-300);
+  }
+
+  /* ── Ledger page ───────────────────────────────────────────────────── */
+  .registry-ledger {
+    list-style: none;
+    margin: 0;
+    padding: var(--s-4) var(--s-4) var(--s-4) var(--s-6);
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    border-radius: var(--r-md);
+    color: #2a1a0e;
+    background:
+      linear-gradient(90deg, rgb(120 60 20 / 0.18) 0 2px, transparent 2px) var(--s-5) 0 / 100% 100% no-repeat,
+      linear-gradient(175deg, var(--bone-100), var(--bone-300));
+    box-shadow: inset 0 0 30px rgb(90 50 20 / 0.35);
+  }
+
+  .registry-row {
+    position: relative;
+    content-visibility: auto;
+    contain-intrinsic-size: auto 96px;
+  }
+
+  /* VaultItems read as ink on the page. */
+  .registry-vault.ui-vault {
+    background: rgb(255 250 240 / 0.55);
+    border-color: rgb(110 70 30 / 0.35);
+    color: #2a1a0e;
+  }
+  .registry-vault .ui-vault__lock,
+  .registry-vault .ui-vault__key { color: #6b4a2a; }
+  .registry-vault.is-open .ui-vault__lock { color: var(--ember-600); }
+
+  /* Ribbon bookmark hanging over the top edge of rows with credentials. */
+  .registry-row[data-credential] .registry-vault { padding-inline-end: var(--s-7); }
+  .registry-ribbon {
+    position: absolute;
+    inset-block-start: -6px;
+    inset-inline-end: var(--s-4);
+    z-index: 1;
+    display: grid;
+    justify-items: center;
+    padding-block: 6px 14px;
+    inline-size: 22px;
+    color: var(--bone-100);
+    background: linear-gradient(180deg, #9b1c2c, #6e1020);
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+    box-shadow: 0 2px 4px rgb(0 0 0 / 0.3);
+  }
+
+  /* ── One-shot "vault clicks shut" ──────────────────────────────────── */
+  .registry-shut {
+    display: inline-grid;
+    place-items: center;
+    color: var(--stage-glow);
+    pointer-events: none;
+    animation: registry-shut 1200ms var(--ease-spring) 1 both;
+  }
+  @keyframes registry-shut {
+    0% { opacity: 0; transform: scale(1.4) rotate(-12deg); }
+    35% { opacity: 1; transform: scale(0.9) rotate(4deg); }
+    55% { transform: scale(1.05) rotate(0deg); }
+    80% { opacity: 1; transform: scale(1); }
+    100% { opacity: 0; transform: scale(1); }
+  }
+
+  .registry-empty { margin-block-start: var(--s-4); }
+
+  /* ── Reduced motion: opacity only ──────────────────────────────────── */
+  @keyframes registry-shut-fade {
+    0% { opacity: 0; }
+    30%, 80% { opacity: 1; }
+    100% { opacity: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .registry-shut { animation-name: registry-shut-fade; }
+    :root:not([data-motion='full']) .registry-shield { transition: none; }
+    :root:not([data-motion='full']) .registry-shield:hover { transform: none; }
+  }
+  :root[data-motion='reduce'] .registry-shut { animation-name: registry-shut-fade; }
+  :root[data-motion='reduce'] .registry-shield { transition: none; }
+  :root[data-motion='reduce'] .registry-shield:hover { transform: none; }
+}

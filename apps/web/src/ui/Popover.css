@@ -1,0 +1,108 @@
+/* Popover: non-modal glass dialog that scales out of its trigger. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  @keyframes ui-pop-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, calc(var(--pop-dy) * var(--motion-k)), 0) scale(calc(1 - 0.06 * var(--motion-k)));
+    }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes ui-pop-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: scale(calc(1 - 0.04 * var(--motion-k))); }
+  }
+
+  .ui-pop-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .ui-pop {
+    --pop-dy: -6px;
+    --pop-gap: 8px;
+
+    position: absolute;
+    z-index: var(--z-popover);
+    top: calc(100% + var(--pop-gap));
+    left: 0;
+    min-inline-size: 200px;
+    max-inline-size: min(360px, calc(100vw - 2 * var(--s-4)));
+    padding: var(--s-3) var(--s-4);
+    border: var(--border-w) solid rgb(255 255 255 / 0.08);
+    border-radius: var(--r-sm);
+    background:
+      radial-gradient(120% 70% at 50% -10%, color-mix(in srgb, var(--stage-glow) 14%, transparent), transparent 60%),
+      var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.06),
+      var(--e-3);
+    color: var(--ink-100);
+    font-size: var(--fs-small);
+    line-height: 1.5;
+    text-align: start;
+    transform-origin: 0 0;
+    isolation: isolate;
+  }
+
+  /* Grain, matching cards. */
+  .ui-pop::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    pointer-events: none;
+    background-image: var(--grain);
+    background-size: 160px 160px;
+    opacity: var(--grain-opacity);
+    mix-blend-mode: overlay;
+  }
+
+  /* Candle-glow hairline on the top edge. */
+  .ui-pop::after {
+    content: '';
+    position: absolute;
+    inset-inline: 12%;
+    top: -1px;
+    block-size: 1px;
+    background: linear-gradient(90deg, transparent, var(--stage-glow), transparent);
+    opacity: 0.8;
+    pointer-events: none;
+  }
+
+  .ui-pop:focus { outline: none; }
+  .ui-pop:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .ui-pop[data-placement='bottom-end'] { left: auto; right: 0; transform-origin: 100% 0; }
+  .ui-pop[data-placement='bottom'] { left: 50%; translate: -50% 0; transform-origin: 50% 0; }
+  .ui-pop[data-placement^='top'] { --pop-dy: 6px; top: auto; bottom: calc(100% + var(--pop-gap)); transform-origin: 0 100%; }
+  .ui-pop[data-placement='top-end'] { left: auto; right: 0; transform-origin: 100% 100%; }
+  .ui-pop[data-placement='top'] { left: 50%; translate: -50% 0; transform-origin: 50% 100%; }
+
+  .ui-pop[data-presence='enter'] { animation: ui-pop-in var(--d-base) var(--ease-out); }
+  .ui-pop[data-presence='exit'] { animation: ui-pop-out var(--d-fast) var(--ease-in) forwards; pointer-events: none; }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .ui-pop { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .ui-pop { background: var(--glass-bg-opaque); }
+  }
+  @media (prefers-contrast: more) {
+    .ui-pop { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--void-400); }
+    .ui-pop::before { display: none; }
+  }
+  @media (forced-colors: active) {
+    .ui-pop { border-color: CanvasText; box-shadow: none; }
+    .ui-pop::before,
+    .ui-pop::after { display: none; }
+  }
+}

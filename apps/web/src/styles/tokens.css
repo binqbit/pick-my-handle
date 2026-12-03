@@ -1,0 +1,233 @@
+/*
+ * Design tokens: palette, type scale, spacing, radius, elevation, z-index,
+ * motion, and per-stage theming.
+ *
+ * Colour fallback: custom properties are not validated when parsed, so writing
+ * `--x: #hex; --x: oklch(...)` in one rule would always keep the OKLCH value,
+ * even in browsers that cannot render it. Instead every colour is declared as
+ * hex first, and the OKLCH value is applied afterwards inside
+ * `@supports (color: oklch(0 0 0))`. Browsers without OKLCH keep the hex.
+ */
+
+@layer tokens {
+  :root {
+    /* ── Palette (hex fallback) ─────────────────────────────────────────── */
+    --void-950: #07040d; /* page floor, deepest shadow */
+    --void-900: #0e0717; /* page background */
+    --void-850: #160c26; /* page background, lower */
+    --void-800: #1d1033; /* elevated surface */
+    --void-700: #241642; /* card */
+    --void-600: #2d1a52; /* card, raised */
+    --void-500: #3a2a60; /* border */
+    --void-400: #553c86; /* border, strong */
+
+    --pumpkin-500: #ff7a1a; /* primary action, energy */
+    --pumpkin-400: #ff9d45; /* primary gradient end */
+    --pumpkin-300: #ffb067; /* highlights, text on dark */
+    --ember-600: #c2410c; /* pressed state, deep glow */
+
+    --candy-500: #b45cff; /* secondary, agent / AI */
+    --candy-400: #d08bff; /* secondary gradient end */
+    --candy-300: #d9a8ff; /* agent text on dark */
+
+    --ecto-400: #58e0c8; /* info, live, focus ring */
+
+    --bone-100: #f3ead9; /* parchment text */
+    --bone-300: #cdbf9f; /* parchment secondary */
+
+    --ink-100: #efe9fb; /* primary text: 13.97:1 on --void-700 */
+    --ink-300: #b9acd9; /* secondary text: 7.86:1 on --void-700 */
+    --ink-500: #9485bd; /* tertiary text: 5.01:1 on --void-700 */
+
+    --state-available: #68e36a;
+    --state-taken: #ff5d6c;
+    --state-invalid: #ffb02e;
+    --state-unverified: #a595cc; /* 6.13:1 on --void-700 */
+
+    /* ── Semantic roles ─────────────────────────────────────────────────── */
+    --focus-ring: var(--ecto-400);
+    --focus-ring-width: 2px;
+    --focus-ring-offset: 3px;
+    --border-w: 1px;
+
+    /* ── Type scale ─────────────────────────────────────────────────────── */
+    /* max() keeps display text at 20px or more even with a small root size. */
+    --fs-display: max(20px, clamp(2.25rem, 1.4rem + 3.6vw, 4rem));
+    --fs-h1: clamp(1.75rem, 1.3rem + 1.8vw, 2.5rem);
+    --fs-h2: 1.375rem;
+    --fs-h3: 1.125rem;
+    --fs-body: 1rem;
+    --fs-small: 0.875rem;
+    --fs-micro: 0.75rem; /* minimum for any text */
+
+    --lh-body: 1.55;
+    --lh-heading: 1.15;
+    --lh-mono: 1.4;
+    --measure: 68ch;
+
+    /* ── Spacing (4px base) ─────────────────────────────────────────────── */
+    --s-1: 4px;
+    --s-2: 8px;
+    --s-3: 12px;
+    --s-4: 16px;
+    --s-5: 24px;
+    --s-6: 32px;
+    --s-7: 48px;
+    --s-8: 72px;
+
+    /* ── Radius ─────────────────────────────────────────────────────────── */
+    --r-xs: 6px;
+    --r-sm: 10px;
+    --r-md: 14px;
+    --r-lg: 22px;
+    --r-pill: 999px;
+
+    /* ── Elevation (tight + ambient + coloured) ─────────────────────────── */
+    --e-0: none;
+    --e-1:
+      inset 0 1px 0 rgb(255 255 255 / 0.04),
+      0 1px 2px rgb(0 0 0 / 0.4),
+      0 6px 18px -6px rgb(0 0 0 / 0.5);
+    --e-2:
+      inset 0 1px 0 rgb(255 255 255 / 0.05),
+      0 2px 4px rgb(0 0 0 / 0.4),
+      0 14px 32px -8px rgb(0 0 0 / 0.55),
+      0 0 24px -10px var(--stage-glow);
+    --e-3:
+      inset 0 1px 0 rgb(255 255 255 / 0.06),
+      0 4px 8px rgb(0 0 0 / 0.45),
+      0 24px 60px -12px rgb(0 0 0 / 0.65),
+      0 0 0 1px rgb(255 255 255 / 0.04);
+    /* Coloured halo. Set --glow-color on the element to tint it. */
+    --e-glow: 0 0 28px -6px var(--glow-color, var(--stage-glow));
+
+    /* ── Z-index map ────────────────────────────────────────────────────── */
+    --z-bg: -2;
+    --z-fx: -1;
+    --z-base: 0;
+    --z-sticky: 20;
+    --z-popover: 40;
+    --z-drawer: 60;
+    --z-modal: 80;
+    --z-toast: 100;
+
+    /* ── Motion ─────────────────────────────────────────────────────────── */
+    --d-instant: 80ms; /* press feedback */
+    --d-fast: 150ms; /* hover, toggle */
+    --d-base: 280ms; /* content in */
+    --d-slow: 480ms; /* page, panels */
+    --d-ritual: 1100ms; /* ceremonies: seal, verdict, launch */
+
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1); /* enter, decisive */
+    --ease-in: cubic-bezier(0.7, 0, 0.84, 0); /* exit */
+    --ease-inout: cubic-bezier(0.65, 0, 0.35, 1); /* morph */
+    --ease-spring: linear(0, 0.62 12%, 1.08 28%, 0.97 44%, 1.01 62%, 1); /* settle */
+    --ease-flicker: steps(1, end); /* candle flicker keyframes */
+
+    --stagger: 45ms; /* per item */
+    --stagger-max: 420ms; /* cap so long lists don't crawl */
+
+    /* ── Stage theming (default: search) ────────────────────────────────── */
+    --stage-hue: 28;
+    --stage-glow: #fd7466;
+
+    /* ── Legacy aliases (kept until each page is migrated) ──────────────── */
+    --pmh-bg: var(--void-900);
+    --pmh-bg-2: var(--void-850);
+    --pmh-bg-elev: var(--void-800);
+    --pmh-bg-card: var(--void-700);
+    --pmh-bg-card-hi: var(--void-600);
+    --pmh-border: var(--void-500);
+    --pmh-border-hi: var(--void-400);
+
+    --pmh-ghost: var(--ink-100);
+    --pmh-muted: var(--ink-300);
+    --pmh-faint: var(--ink-500);
+
+    --pmh-pumpkin: var(--pumpkin-500);
+    --pmh-pumpkin-2: var(--pumpkin-400);
+    --pmh-candy: var(--candy-500);
+    --pmh-candy-2: var(--candy-400);
+    --pmh-poison: #7cff6b;
+    --pmh-blood: #ff4d5e;
+    --pmh-ecto: var(--ecto-400);
+
+    --radius: var(--r-md);
+    --radius-sm: 9px;
+    --radius-lg: 20px;
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.5);
+    --shadow-glow: 0 0 0 1px var(--pmh-border), 0 12px 40px rgba(123, 60, 160, 0.25);
+    --font: var(--font-body); /* defined in fonts.css */
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* Stage hues. These follow `STAGES` in src/stages/stages.ts. */
+  [data-stage='search'] { --stage-hue: 28; --stage-glow: #fd7466; }
+  [data-stage='plan'] { --stage-hue: 42; --stage-glow: #fa7a45; }
+  [data-stage='prepare'] { --stage-hue: 160; --stage-glow: #00c47f; }
+  [data-stage='launch'] { --stage-hue: 275; --stage-glow: #8798ff; }
+  [data-stage='brand'] { --stage-hue: 320; --stage-glow: #d27de6; }
+  [data-stage='security'] { --stage-hue: 205; --stage-glow: #00c1d7; }
+  [data-stage='registry'] { --stage-hue: 38; --stage-glow: #fb784f; }
+
+  /* ── Palette (OKLCH, applied over the hex fallback) ───────────────────── */
+  @supports (color: oklch(0 0 0)) {
+    :root {
+      --void-950: oklch(0.12 0.024 301.5);
+      --void-900: oklch(0.149 0.035 303.1);
+      --void-850: oklch(0.184 0.052 299);
+      --void-800: oklch(0.213 0.067 297.6);
+      --void-700: oklch(0.246 0.08 294.5);
+      --void-600: oklch(0.277 0.097 294.9);
+      --void-500: oklch(0.333 0.092 294.5);
+      --void-400: oklch(0.422 0.119 296.5);
+
+      --pumpkin-500: oklch(0.724 0.187 48.9);
+      --pumpkin-400: oklch(0.782 0.154 59.1);
+      --pumpkin-300: oklch(0.819 0.129 62.2);
+      --ember-600: oklch(0.553 0.174 38.4);
+
+      --candy-500: oklch(0.654 0.235 305.7);
+      --candy-400: oklch(0.75 0.174 310.2);
+      --candy-300: oklch(0.807 0.13 309.5);
+
+      --ecto-400: oklch(0.826 0.123 179.4);
+
+      --bone-100: oklch(0.94 0.025 83.4);
+      --bone-300: oklch(0.808 0.046 87.2);
+
+      --ink-100: oklch(0.944 0.025 301.1);
+      --ink-300: oklch(0.77 0.065 298.1);
+      --ink-500: oklch(0.651 0.084 296.3);
+
+      --state-available: oklch(0.819 0.196 143.8);
+      --state-taken: oklch(0.695 0.196 18.5);
+      --state-invalid: oklch(0.814 0.16 73.8);
+      --state-unverified: oklch(0.704 0.081 297.6);
+    }
+
+    :root,
+    [data-stage] {
+      --stage-glow: oklch(0.72 0.17 var(--stage-hue));
+    }
+  }
+
+  /* `linear()` easing is unsupported in older browsers; restore a springy curve. */
+  @supports not (transition-timing-function: linear(0, 1)) {
+    :root {
+      --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+  }
+
+  /* High contrast: every --ink-* token reaches at least 7:1 on --void-700. */
+  @media (prefers-contrast: more) {
+    :root {
+      --ink-100: #ffffff; /* 16.56:1 */
+      --ink-300: #e4dcf5; /* 12.50:1 */
+      --ink-500: #cfc4ea; /* 10.04:1 */
+      --void-500: #7a64b0;
+      --void-400: #9a86cc;
+      --border-w: 2px;
+    }
+  }
+}

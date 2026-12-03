@@ -1,0 +1,110 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-check {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: var(--s-3);
+    min-block-size: 32px;
+    padding-block: 4px;
+    color: var(--ink-100);
+    font-size: var(--fs-small);
+    cursor: pointer;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Visually hidden but focusable and clickable through the label. */
+  .ui-check__input {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 4px;
+    inline-size: 22px;
+    block-size: 22px;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .ui-check__box {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    display: grid;
+    place-items: center;
+    inline-size: 22px;
+    block-size: 22px;
+    border-radius: var(--r-xs);
+    border: 2px solid var(--void-400);
+    background: var(--void-850);
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / 0.45);
+    color: #0e0717;
+    transition: transform var(--d-fast) var(--ease-spring);
+  }
+
+  /* Checked fill: a green glow pre-rendered and faded in. */
+  .ui-check__box::before {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    z-index: -1;
+    border-radius: inherit;
+    background: linear-gradient(135deg, #8ff58f, var(--state-available));
+    box-shadow: 0 0 14px -2px rgb(104 227 106 / 0.6);
+    opacity: 0;
+    transform: scale(calc(1 - 0.3 * var(--motion-k)));
+    transition:
+      opacity var(--d-fast) var(--ease-out),
+      transform var(--d-fast) var(--ease-spring);
+  }
+
+  .ui-check__box svg {
+    inline-size: 16px;
+    block-size: 16px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .ui-check__mark {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+
+  .ui-check:hover .ui-check__box { border-color: var(--pumpkin-300); }
+  .ui-check:active:not(.is-disabled) .ui-check__box { transform: scale(0.92); transition-duration: var(--d-instant); }
+
+  .ui-check__input:checked + .ui-check__box { border-color: transparent; }
+  .ui-check__input:checked + .ui-check__box::before { opacity: 1; transform: none; }
+  .ui-check__input:checked + .ui-check__box .ui-check__mark {
+    stroke-dashoffset: 0;
+    animation: m-draw var(--d-base) var(--ease-out) both;
+  }
+
+  .ui-check__input:focus-visible + .ui-check__box {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  .ui-check__text { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+  .ui-check__label { font-weight: 600; line-height: 1.3; }
+  .ui-check__desc { color: var(--ink-300); font-size: var(--fs-micro); line-height: 1.45; }
+
+  .ui-check.is-disabled { opacity: 0.5; cursor: not-allowed; }
+
+  /* Reduced motion: the mark appears with a fade instead of drawing on. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-check__input:checked + .ui-check__box .ui-check__mark { animation-name: m-fade-in; }
+  }
+  :root[data-motion='reduce'] .ui-check__input:checked + .ui-check__box .ui-check__mark { animation-name: m-fade-in; }
+
+  @media (forced-colors: active) {
+    .ui-check__box { border-color: CanvasText; }
+    .ui-check__box::before { display: none; }
+    .ui-check__input:checked + .ui-check__box { background: Highlight; color: HighlightText; }
+  }
+}

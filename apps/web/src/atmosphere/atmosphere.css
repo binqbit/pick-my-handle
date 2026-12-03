@@ -1,0 +1,271 @@
+/*
+ * Atmosphere layers (Atmosphere.tsx). Everything here sits behind content at
+ * --z-bg and ignores the pointer. Only opacity and transform animate or
+ * transition. Grain and vignette are body::before / body::after (surfaces.css).
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .atmo {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-bg);
+    overflow: hidden;
+    pointer-events: none;
+    isolation: isolate;
+    contain: strict;
+    --atmo-fog: 0.45;
+    --atmo-mute: 0;
+  }
+  .atmo * {
+    pointer-events: none;
+  }
+
+  .atmo > *,
+  .atmo__mist > * {
+    position: absolute;
+  }
+
+  /* ── L0 sky ───────────────────────────────────────────────────────────── */
+  .atmo__sky {
+    inset: 0;
+    background:
+      radial-gradient(120% 60% at 50% 115%, rgb(58 30 92 / 0.55), transparent 70%),
+      linear-gradient(180deg, var(--void-950) 0%, var(--void-900) 45%, var(--void-850) 100%);
+  }
+
+  /*
+   * One tint per stage, cross-faded with opacity so the hue shift is pure CSS.
+   * A low horizon glow plus a faint wash under the moon.
+   */
+  .atmo__tint {
+    inset: 0;
+    opacity: 0;
+    transition: opacity var(--d-ritual) var(--ease-inout);
+    background:
+      radial-gradient(90% 55% at 50% 108%, hsl(var(--tint-hue) 90% 52% / 0.2), transparent 72%),
+      radial-gradient(60% 45% at 84% 4%, hsl(var(--tint-hue) 80% 60% / 0.09), transparent 70%),
+      radial-gradient(55% 50% at 6% 30%, hsl(var(--tint-hue) 70% 45% / 0.05), transparent 70%);
+  }
+  .atmo__tint[data-active] {
+    opacity: 1;
+  }
+  .atmo[data-agent='offline'] .atmo__tint[data-active] {
+    opacity: 0.5;
+  }
+
+  /* Moon: a soft bone disc with a cool shadowed limb and a wide halo. */
+  .atmo__moon {
+    inset-block-start: clamp(56px, 11vh, 120px);
+    inset-inline-end: clamp(24px, 9vw, 180px);
+    inline-size: 360px;
+    block-size: 360px;
+    margin: -148px -148px 0 0;
+    opacity: 0.8;
+    transition: opacity var(--d-ritual) var(--ease-inout);
+    background:
+      radial-gradient(circle at 50% 50%, rgb(255 250 236 / 0.95) 0 12px, rgb(243 234 217 / 0.9) 28px, rgb(214 198 170 / 0.85) 31px, transparent 32.5px),
+      radial-gradient(circle at 50% 50%, rgb(243 234 217 / 0.16) 0 38px, rgb(205 191 159 / 0.07) 70px, rgb(180 150 220 / 0.03) 120px, transparent 175px);
+  }
+  /* Craters: two darker smudges on the disc. */
+  .atmo__moon::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(circle at 46% 46%, rgb(150 130 110 / 0.22) 0 5px, transparent 7px),
+      radial-gradient(circle at 54% 54%, rgb(150 130 110 / 0.16) 0 4px, transparent 6px),
+      radial-gradient(circle at 53% 44%, rgb(150 130 110 / 0.12) 0 3px, transparent 4.5px);
+  }
+  /* Keep text over the moon readable where the content column reaches it. */
+  @media (max-width: 1240px) {
+    .atmo__moon { opacity: 0.45; }
+  }
+  .atmo[data-agent='offline'] .atmo__moon {
+    opacity: 0.35;
+  }
+
+  /* ── L1 fog ───────────────────────────────────────────────────────────── */
+  .atmo__mist {
+    inset: 0;
+    opacity: var(--atmo-fog);
+    transition: opacity var(--d-ritual) var(--ease-inout);
+  }
+  .atmo__fog {
+    inset-inline-start: -40vw;
+    inline-size: 180vw;
+    will-change: transform;
+  }
+  .atmo__fog--a {
+    inset-block-end: -8vh;
+    block-size: 62vh;
+    background:
+      radial-gradient(38% 46% at 26% 62%, rgb(150 128 190 / 0.34), transparent 72%),
+      radial-gradient(30% 40% at 62% 70%, rgb(120 100 160 / 0.28), transparent 72%),
+      radial-gradient(26% 36% at 88% 58%, rgb(140 120 180 / 0.22), transparent 70%);
+    animation: atmo-fog-a 48s ease-in-out infinite alternate;
+  }
+  .atmo__fog--b {
+    inset-block-start: 18vh;
+    block-size: 70vh;
+    background:
+      radial-gradient(34% 42% at 70% 40%, rgb(110 90 150 / 0.2), transparent 72%),
+      radial-gradient(28% 36% at 20% 52%, rgb(130 110 170 / 0.16), transparent 72%);
+    animation: atmo-fog-b 58s ease-in-out infinite alternate;
+  }
+  .atmo[data-pulse] .atmo__mist {
+    animation: atmo-fog-pulse 6s ease-in-out infinite;
+  }
+
+  @keyframes atmo-fog-a {
+    from { transform: translate3d(-6vw, 0, 0) scale(1); }
+    to { transform: translate3d(8vw, -2vh, 0) scale(1.08); }
+  }
+  @keyframes atmo-fog-b {
+    from { transform: translate3d(7vw, 1vh, 0) scale(1.05); }
+    to { transform: translate3d(-9vw, -1vh, 0) scale(1); }
+  }
+  @keyframes atmo-fog-pulse {
+    0%, 100% { opacity: var(--atmo-fog); }
+    50% { opacity: calc(var(--atmo-fog) * 0.55); }
+  }
+
+  /* ── L2 canvas ────────────────────────────────────────────────────────── */
+  .atmo__canvas {
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+  .atmo__canvas[hidden] {
+    display: none;
+  }
+
+  /* ── L3 silhouettes ───────────────────────────────────────────────────── */
+  /*
+   * Each depth bleeds past the viewport by more than the parallax cap (12px)
+   * so the scene never shows an edge while it shifts.
+   */
+  .atmo__depth {
+    inset-inline: -16px;
+    inset-block-end: -16px;
+    block-size: clamp(170px, 34vh, 340px);
+    --k: 1;
+    transform: translate3d(calc(var(--atmo-px, 0px) * var(--k)), calc(var(--atmo-py, 0px) * var(--k)), 0);
+    transition: transform 700ms var(--ease-out);
+  }
+  .atmo__depth--far { --k: 0.35; }
+  .atmo__depth--mid { --k: 0.65; }
+
+  .atmo__sil {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+  }
+  .atmo__sil--far { fill: #1b1030; stroke: #1b1030; }
+  .atmo__sil--mid { fill: #120a20; stroke: #120a20; }
+  .atmo__sil--near { fill: #0a0613; stroke: #0a0613; }
+  .atmo__sil path,
+  .atmo__sil rect { stroke: none; }
+  .atmo__sil .atmo__tree path { fill: none; stroke: #120a20; }
+  .atmo__sil-cut { fill: #160c27; }
+
+  /* Lit windows and lantern eyes: dim warm points with a slow candle flicker. */
+  .atmo__window,
+  .atmo__lantern path {
+    fill: #ff9d45;
+    opacity: 0.5;
+    animation: m-flicker 5.5s var(--ease-flicker) infinite;
+  }
+  .atmo__window--dim {
+    opacity: 0.28;
+    animation-duration: 7.3s;
+  }
+  .atmo__lantern path {
+    opacity: 0.42;
+    animation-duration: 4.1s;
+  }
+  .atmo[data-agent='offline'] .atmo__window,
+  .atmo[data-agent='offline'] .atmo__lantern path {
+    opacity: 0.12;
+  }
+
+  /* ── Accents: a bat crossing the sky ──────────────────────────────────── */
+  .atmo__bat {
+    inset-block-start: var(--bat-top, 18%);
+    inset-inline-start: 0;
+    animation: atmo-bat-ltr 9s linear both;
+  }
+  .atmo__bat[data-dir='rtl'] {
+    animation-name: atmo-bat-rtl;
+  }
+  .atmo__bat-bob {
+    animation: atmo-bat-bob 1.4s ease-in-out infinite alternate;
+  }
+  .atmo__bat-body {
+    display: block;
+    fill: #07040d;
+    opacity: 0.85;
+    transform-origin: 50% 40%;
+    animation: atmo-bat-flap 360ms ease-in-out infinite alternate;
+  }
+  @keyframes atmo-bat-ltr {
+    from { transform: translate3d(-80px, 0, 0) scale(var(--bat-scale, 1)); }
+    to { transform: translate3d(calc(100vw + 80px), -6vh, 0) scale(var(--bat-scale, 1)); }
+  }
+  @keyframes atmo-bat-rtl {
+    from { transform: translate3d(calc(100vw + 80px), 0, 0) scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1)); }
+    to { transform: translate3d(-80px, -6vh, 0) scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1)); }
+  }
+  @keyframes atmo-bat-bob {
+    from { transform: translate3d(0, -6px, 0); }
+    to { transform: translate3d(0, 6px, 0); }
+  }
+  /* About 1.4 wingbeats per second: a shape change, never a luminance flash. */
+  @keyframes atmo-bat-flap {
+    from { transform: scaleY(1); }
+    to { transform: scaleY(0.45); }
+  }
+
+  /* Offline desaturates the whole scene ("the house is quiet"). */
+  .atmo__mute {
+    inset: 0;
+    background: rgb(128 128 128);
+    mix-blend-mode: saturation;
+    opacity: var(--atmo-mute);
+    transition: opacity var(--d-ritual) var(--ease-inout);
+  }
+}
+
+@layer utilities {
+  /* Reduced motion: a static scene. No drift, pulse, flicker, parallax, or bats. */
+  :root[data-motion='reduce'] .atmo *,
+  :root[data-motion='reduce'] .atmo {
+    animation: none !important;
+  }
+  :root[data-motion='reduce'] .atmo__depth {
+    transform: none;
+    transition: none;
+  }
+  :root[data-motion='reduce'] .atmo__bat {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .atmo *,
+    :root:not([data-motion='full']) .atmo {
+      animation: none !important;
+    }
+    :root:not([data-motion='full']) .atmo__depth {
+      transform: none;
+      transition: none;
+    }
+    :root:not([data-motion='full']) .atmo__bat {
+      display: none;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .atmo {
+      display: none;
+    }
+  }
+}

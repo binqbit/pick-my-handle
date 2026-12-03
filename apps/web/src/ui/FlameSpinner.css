@@ -1,0 +1,52 @@
+/* Layer order restated so it holds even if this file is bundled before theme.css. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-flame-spinner {
+    display: inline-block;
+    inline-size: 1.15em;
+    block-size: 1.15em;
+    flex: none;
+    overflow: visible;
+  }
+
+  .ui-flame-spinner__track {
+    stroke: currentColor;
+    stroke-width: 2;
+    opacity: 0.18;
+  }
+
+  /* A third of the ring, rotating. */
+  .ui-flame-spinner__ring {
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-dasharray: 0.32 0.68;
+    transform-origin: 12px 12px;
+    animation: m-spin 900ms linear infinite;
+  }
+
+  .ui-flame-spinner__flame {
+    fill: currentColor;
+    transform-origin: 12px 15px;
+    animation: ui-flame-dance 1.6s var(--ease-inout) infinite;
+  }
+
+  @keyframes ui-flame-dance {
+    0%, 100% { transform: scale(1, 1) rotate(0deg); opacity: 1; }
+    30% { transform: scale(0.94, 1.06) rotate(-4deg); opacity: 0.92; }
+    60% { transform: scale(1.04, 0.95) rotate(3deg); opacity: 0.97; }
+  }
+
+  /* Reduced motion: a still flame inside a static arc. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-flame-spinner__ring,
+    :root:not([data-motion='full']) .ui-flame-spinner__flame {
+      animation: none;
+    }
+  }
+  :root[data-motion='reduce'] .ui-flame-spinner__ring,
+  :root[data-motion='reduce'] .ui-flame-spinner__flame {
+    animation: none;
+  }
+}

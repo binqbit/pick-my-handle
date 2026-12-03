@@ -1,0 +1,345 @@
+/*
+ * PipelineNode: one Register job (evolves .pmh-pipe-card). Each status has its
+ * own frame, sigil, and motion (see pipelineStates.ts). Transitions touch only
+ * transform and opacity. Infinite loops exist only for working, waitingForAgent
+ * and needsHuman, and stop under reduced motion.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-pipe[data-surface] {
+    --pipe-color: var(--stage-glow);
+    --card-edge: color-mix(in srgb, var(--pipe-color) 40%, var(--void-500));
+
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-2);
+    padding: var(--s-3) var(--s-4);
+    overflow: hidden;
+    transition:
+      transform var(--d-base) var(--ease-out),
+      opacity var(--d-fast) var(--ease-out);
+  }
+  .ui-pipe.is-viewing { grid-column: 1 / -1; }
+
+  /* Per-status edge colour. Register is arcane violet (--stage-glow). */
+  .ui-pipe--queued[data-surface] { --pipe-color: var(--ink-500); }
+  .ui-pipe--opening[data-surface] { --pipe-color: var(--stage-glow); }
+  .ui-pipe--working[data-surface] { --pipe-color: var(--stage-glow); }
+  .ui-pipe--waitingForAgent[data-surface] { --pipe-color: var(--ecto-400); }
+  .ui-pipe--needsHuman[data-surface] { --pipe-color: var(--pumpkin-400); }
+  .ui-pipe--needsConfig[data-surface] { --pipe-color: var(--state-invalid); }
+  .ui-pipe--done[data-surface] { --pipe-color: var(--state-available); }
+  .ui-pipe--unverified[data-surface] { --pipe-color: var(--state-unverified); }
+  .ui-pipe--failed[data-surface] { --pipe-color: var(--state-taken); }
+
+  /* ── Frames ─────────────────────────────────────────────────────────── */
+  .ui-pipe[data-frame='dim'] { opacity: 0.78; }
+  .ui-pipe[data-frame='dim']:hover,
+  .ui-pipe[data-frame='dim']:focus-within { opacity: 1; }
+
+  .ui-pipe[data-surface][data-frame='filament'],
+  .ui-pipe[data-surface][data-frame='portal'] {
+    box-shadow: var(--e-1), 0 0 22px -10px var(--stage-glow);
+  }
+
+  .ui-pipe[data-surface][data-frame='wisp'] {
+    box-shadow: var(--e-1), inset 0 0 0 1px color-mix(in srgb, var(--ecto-400) 40%, transparent);
+  }
+
+  .ui-pipe[data-surface][data-frame='beacon'] {
+    --card-edge: var(--pumpkin-400);
+    background:
+      radial-gradient(160px 110px at 100% 0, color-mix(in srgb, var(--pumpkin-500) 18%, transparent), transparent 70%),
+      radial-gradient(160px 110px at 0 100%, color-mix(in srgb, var(--candy-500) 16%, transparent), transparent 70%),
+      linear-gradient(180deg, var(--void-700), var(--void-600));
+    box-shadow: var(--e-2), 0 0 26px -8px color-mix(in srgb, var(--pumpkin-500) 60%, transparent);
+    transform: translate3d(0, calc(-3px * var(--motion-k)), 0);
+  }
+
+  .ui-pipe[data-surface][data-frame='warning'] {
+    --card-edge: var(--state-invalid);
+    border-width: 2px;
+    background:
+      repeating-linear-gradient(135deg, color-mix(in srgb, var(--state-invalid) 10%, transparent) 0 6px, transparent 6px 14px) top / 100% 4px no-repeat,
+      linear-gradient(180deg, var(--void-700), var(--void-600));
+  }
+
+  .ui-pipe[data-surface][data-frame='lit'] {
+    --card-edge: color-mix(in srgb, var(--state-available) 50%, var(--pumpkin-300));
+    background:
+      radial-gradient(160px 110px at 100% 0, rgb(255 176 103 / 0.16), transparent 70%),
+      linear-gradient(180deg, var(--void-700), var(--void-600));
+  }
+
+  .ui-pipe[data-surface][data-frame='dashed'] {
+    --card-edge: color-mix(in srgb, var(--state-unverified) 70%, var(--void-500));
+    border-style: dashed;
+    border-width: 2px;
+    background: linear-gradient(180deg, var(--void-700), var(--void-800));
+  }
+
+  .ui-pipe[data-surface][data-frame='cracked'] {
+    --card-edge: color-mix(in srgb, var(--state-taken) 55%, var(--void-500));
+    background:
+      radial-gradient(140px 90px at 100% 0, rgb(255 93 108 / 0.1), transparent 70%),
+      linear-gradient(180deg, var(--void-700), var(--void-800));
+  }
+
+  /* ── Content ────────────────────────────────────────────────────────── */
+  .ui-pipe__top { display: flex; align-items: center; gap: var(--s-2); min-inline-size: 0; }
+  .ui-pipe__kind { flex: none; line-height: 1; }
+  .ui-pipe__name { flex: 1; min-inline-size: 0; font-weight: 700; overflow-wrap: anywhere; }
+
+  .ui-pipe__status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex: none;
+    padding: 2px 8px 2px 4px;
+    border: var(--border-w) solid color-mix(in srgb, var(--pipe-color) 45%, transparent);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--pipe-color) 12%, transparent);
+    color: var(--pipe-color);
+    font-size: var(--fs-micro);
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .ui-pipe--queued .ui-pipe__status { color: var(--ink-300); }
+  .ui-pipe__sigil { position: relative; display: inline-grid; place-items: center; inline-size: 18px; block-size: 18px; }
+
+  .ui-pipe__detail { color: var(--ink-300); font-size: var(--fs-small); line-height: 1.4; overflow-wrap: anywhere; }
+
+  .ui-pipe__tags { display: flex; flex-wrap: wrap; gap: var(--s-1); }
+  .ui-pipe__tag {
+    padding: 1px 8px;
+    border-radius: var(--r-pill);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    border: var(--border-w) solid currentColor;
+  }
+  .ui-pipe__tag--auth { color: var(--ecto-400); }
+  .ui-pipe__tag--exists { color: var(--state-available); }
+
+  .ui-pipe__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+  .ui-pipe__view { margin-block-start: var(--s-2); }
+
+  .ui-pipe__sr {
+    position: absolute !important;
+    inline-size: 1px;
+    block-size: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* ── Grip & reorder ─────────────────────────────────────────────────── */
+  .ui-pipe.is-movable { cursor: grab; }
+  .ui-pipe.is-movable:active { cursor: grabbing; }
+
+  .ui-pipe__grip {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: 28px;
+    block-size: 28px;
+    padding: 0;
+    border: var(--border-w) solid transparent;
+    border-radius: var(--r-xs);
+    background: transparent;
+    color: var(--ink-500);
+    font-size: 1rem;
+    cursor: grab;
+    user-select: none;
+  }
+  .ui-pipe__grip:hover,
+  .ui-pipe__grip[aria-pressed='true'] { border-color: var(--void-400); color: var(--ink-100); }
+
+  /* Queued: the handle appears on hover and focus. */
+  .ui-pipe--queued .ui-pipe__grip {
+    opacity: 0;
+    transition: opacity var(--d-fast) var(--ease-out);
+  }
+  .ui-pipe--queued:hover .ui-pipe__grip,
+  .ui-pipe--queued:focus-within .ui-pipe__grip { opacity: 1; }
+  @media (hover: none) {
+    .ui-pipe--queued .ui-pipe__grip { opacity: 1; }
+  }
+
+  /* Lifted ghost: picked up by keyboard or being dragged. */
+  .ui-pipe.is-grabbed[data-surface],
+  .ui-pipe.is-dragging[data-surface] {
+    --card-edge: var(--stage-glow);
+    z-index: 1;
+    box-shadow: var(--e-2), 0 0 0 2px color-mix(in srgb, var(--stage-glow) 60%, transparent);
+    transform: translate3d(0, calc(-4px * var(--motion-k)), 0) scale(calc(1 + 0.02 * var(--motion-k)));
+  }
+  .ui-pipe.is-dragging { opacity: 0.6; }
+
+  /* Drop indicator: a glowing line above the target card. */
+  .ui-pipe__drop {
+    position: absolute;
+    inset-inline: var(--s-3);
+    inset-block-start: 2px;
+    block-size: 3px;
+    border-radius: var(--r-pill);
+    background: var(--stage-glow);
+    box-shadow: 0 0 10px var(--stage-glow);
+    opacity: 0;
+    transform: scaleX(0.4);
+    transition:
+      opacity var(--d-fast) var(--ease-out),
+      transform var(--d-fast) var(--ease-out);
+    pointer-events: none;
+  }
+  .ui-pipe.is-drop-target .ui-pipe__drop { opacity: 1; transform: none; }
+
+  /* ── Status decorations ─────────────────────────────────────────────── */
+  /* working: progress filament sweeping across the top edge. */
+  .ui-pipe__filament {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline: 0;
+    block-size: 2px;
+    background: linear-gradient(90deg, transparent, var(--stage-glow), transparent);
+    transform: translate3d(-100%, 0, 0);
+    pointer-events: none;
+  }
+
+  /* opening: portal ring expands once. */
+  .ui-pipe__portal {
+    position: absolute;
+    inset-block-start: var(--s-3);
+    inset-inline-end: var(--s-4);
+    inline-size: 28px;
+    block-size: 28px;
+    border: 2px solid var(--stage-glow);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  /* waitingForAgent: wisp orbiting the sigil. */
+  .ui-pipe__wisp {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .ui-pipe__wisp::before {
+    content: '';
+    position: absolute;
+    inset-block-start: -3px;
+    inset-inline-start: calc(50% - 2px);
+    inline-size: 4px;
+    block-size: 4px;
+    border-radius: 50%;
+    background: var(--ecto-400);
+    box-shadow: 0 0 6px var(--ecto-400);
+  }
+
+  /* needsHuman: amber-violet beacon. */
+  .ui-pipe__beacon {
+    position: absolute;
+    inset: -3px;
+    border-radius: 50%;
+    border: 2px solid var(--candy-400);
+    box-shadow: 0 0 8px var(--pumpkin-400);
+    pointer-events: none;
+  }
+
+  /* done: check draws on. */
+  .ui-pipe__check path { stroke-dasharray: 1; stroke-dashoffset: 0; }
+
+  /* failed: crack drawn across the corner. */
+  .ui-pipe__crack {
+    position: absolute;
+    inset-block-start: 0;
+    inset-inline-end: 0;
+    inline-size: 44px;
+    block-size: 44px;
+    fill: none;
+    stroke: var(--state-taken);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+    pointer-events: none;
+  }
+
+  /* ── Motion ─────────────────────────────────────────────────────────── */
+  /* Loops (live indicators only). */
+  .ui-pipe[data-status='working'] .ui-pipe__sigil > .pmh-icon { animation: ui-pipe-spin 6s linear infinite; }
+  .ui-pipe[data-status='working'] .ui-pipe__filament { animation: ui-pipe-sweep 2.4s var(--ease-inout) infinite; }
+  .ui-pipe[data-status='waitingForAgent'] .ui-pipe__wisp { animation: ui-pipe-spin 3.6s linear infinite; }
+  .ui-pipe[data-status='needsHuman'] .ui-pipe__beacon { animation: ui-pipe-beacon 1.8s var(--ease-inout) infinite; }
+
+  /* One-shots. */
+  .ui-pipe[data-status='opening'] .ui-pipe__portal { animation: ui-pipe-portal var(--d-slow) var(--ease-out) 1 both; }
+  .ui-pipe[data-status='needsHuman'][data-surface] { animation: ui-pipe-nudge var(--d-slow) var(--ease-spring) 1; }
+  .ui-pipe[data-status='done'] .ui-pipe__sigil { animation: ui-pipe-glow var(--d-slow) var(--ease-out) 1 both; }
+  .ui-pipe[data-status='done'] .ui-pipe__check path { animation: m-draw var(--d-base) var(--ease-out) 1 both; animation-delay: 120ms; }
+  .ui-pipe[data-status='failed'][data-surface] { animation: ui-pipe-shake 420ms var(--ease-out) 1; }
+  .ui-pipe[data-status='failed'] .ui-pipe__crack { animation: m-draw var(--d-slow) var(--ease-out) 1 both; }
+
+  @keyframes ui-pipe-spin { to { transform: rotate(360deg); } }
+  @keyframes ui-pipe-sweep {
+    from { transform: translate3d(-100%, 0, 0); }
+    to { transform: translate3d(100%, 0, 0); }
+  }
+  @keyframes ui-pipe-beacon {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
+  }
+  @keyframes ui-pipe-portal {
+    0% { opacity: 0.9; transform: scale(0.2); }
+    100% { opacity: 0; transform: scale(2.2); }
+  }
+  @keyframes ui-pipe-nudge {
+    0% { transform: translate3d(0, 0, 0); }
+    40% { transform: translate3d(0, calc(-6px * var(--motion-k)), 0); }
+    100% { transform: translate3d(0, calc(-3px * var(--motion-k)), 0); }
+  }
+  @keyframes ui-pipe-glow {
+    0% { opacity: 0.4; transform: scale(0.8); }
+    50% { opacity: 1; transform: scale(1.25); }
+    100% { opacity: 1; transform: none; }
+  }
+  @keyframes ui-pipe-shake {
+    0%, 100% { transform: translate3d(0, 0, 0); }
+    20% { transform: translate3d(calc(-4px * var(--motion-k)), 0, 0); }
+    40% { transform: translate3d(calc(4px * var(--motion-k)), 0, 0); }
+    60% { transform: translate3d(calc(-3px * var(--motion-k)), 0, 0); }
+    80% { transform: translate3d(calc(2px * var(--motion-k)), 0, 0); }
+  }
+
+  /* ── Reduced motion: every pipe animation stops. ────────────────────── */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-pipe[data-surface],
+    :root:not([data-motion='full']) .ui-pipe *,
+    :root:not([data-motion='full']) .ui-pipe *::before { animation: none !important; }
+    :root:not([data-motion='full']) .ui-pipe__filament,
+    :root:not([data-motion='full']) .ui-pipe__portal { display: none; }
+  }
+  :root[data-motion='reduce'] .ui-pipe[data-surface],
+  :root[data-motion='reduce'] .ui-pipe *,
+  :root[data-motion='reduce'] .ui-pipe *::before { animation: none !important; }
+  :root[data-motion='reduce'] .ui-pipe__filament,
+  :root[data-motion='reduce'] .ui-pipe__portal { display: none; }
+
+  @media (forced-colors: active) {
+    .ui-pipe[data-surface] { border-color: CanvasText; box-shadow: none; }
+    .ui-pipe__status { color: CanvasText; border-color: CanvasText; }
+    .ui-pipe__drop { background: Highlight; box-shadow: none; }
+    .ui-pipe__filament,
+    .ui-pipe__portal,
+    .ui-pipe__beacon,
+    .ui-pipe__wisp { display: none; }
+    .ui-pipe__crack { stroke: CanvasText; }
+  }
+}

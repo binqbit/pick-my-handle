@@ -1,0 +1,114 @@
+/* Tooltip: small glass label with an ember hairline, anchored above or below its trigger. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  @keyframes ui-tip-in {
+    from {
+      opacity: 0;
+      transform: translate3d(0, calc(var(--tip-dy) * var(--motion-k)), 0) scale(calc(1 - 0.04 * var(--motion-k)));
+    }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes ui-tip-out {
+    from { opacity: 1; transform: none; }
+    to { opacity: 0; transform: translate3d(0, calc(var(--tip-dy) * 0.5 * var(--motion-k)), 0); }
+  }
+
+  .ui-tip-anchor {
+    position: relative;
+    display: inline-flex;
+  }
+
+  .ui-tip {
+    --tip-dy: 4px;
+    --tip-gap: 8px;
+
+    position: absolute;
+    z-index: var(--z-popover);
+    left: 50%;
+    bottom: calc(100% + var(--tip-gap));
+    translate: -50% 0;
+    inline-size: max-content;
+    max-inline-size: min(280px, 80vw);
+    padding: 6px 10px;
+    border: var(--border-w) solid rgb(255 255 255 / 0.08);
+    border-radius: var(--r-xs);
+    background: var(--glass-bg);
+    -webkit-backdrop-filter: var(--glass-filter);
+    backdrop-filter: var(--glass-filter);
+    box-shadow:
+      inset 0 1px 0 rgb(255 157 69 / 0.18),
+      var(--e-3);
+    color: var(--ink-100);
+    font-family: var(--font-body);
+    font-size: var(--fs-small);
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
+    white-space: normal;
+    pointer-events: auto;
+    transform-origin: 50% 100%;
+  }
+
+  /* Ember hairline along the top edge. */
+  .ui-tip::before {
+    content: '';
+    position: absolute;
+    inset-inline: 18%;
+    top: -1px;
+    block-size: 1px;
+    background: linear-gradient(90deg, transparent, var(--pumpkin-400), transparent);
+    opacity: 0.7;
+    pointer-events: none;
+  }
+
+  /* Arrow. */
+  .ui-tip::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    top: 100%;
+    inline-size: 8px;
+    block-size: 8px;
+    margin-left: -4px;
+    margin-top: -4px;
+    background: var(--void-800);
+    border-right: var(--border-w) solid rgb(255 255 255 / 0.08);
+    border-bottom: var(--border-w) solid rgb(255 255 255 / 0.08);
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
+
+  .ui-tip[data-placement='bottom'] {
+    --tip-dy: -4px;
+    bottom: auto;
+    top: calc(100% + var(--tip-gap));
+    transform-origin: 50% 0;
+  }
+  .ui-tip[data-placement='bottom']::after {
+    top: auto;
+    bottom: 100%;
+    margin-top: 0;
+    margin-bottom: -4px;
+    transform: rotate(225deg);
+  }
+
+  .ui-tip[data-presence='enter'] { animation: ui-tip-in var(--d-fast) var(--ease-out); }
+  .ui-tip[data-presence='exit'] { animation: ui-tip-out var(--d-fast) var(--ease-in) forwards; pointer-events: none; }
+
+  @media (prefers-reduced-transparency: reduce) {
+    .ui-tip { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .ui-tip { background: var(--glass-bg-opaque); }
+  }
+  @media (prefers-contrast: more) {
+    .ui-tip { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--void-400); }
+  }
+  @media (forced-colors: active) {
+    .ui-tip { border-color: CanvasText; box-shadow: none; }
+    .ui-tip::before { display: none; }
+    .ui-tip::after { background: Canvas; border-color: CanvasText; }
+  }
+}

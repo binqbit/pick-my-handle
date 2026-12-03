@@ -1,0 +1,171 @@
+/*
+ * Reset and base element styles.
+ *
+ * The reset is deliberately small: legacy `pmh-*` rules (layer `components`)
+ * were written against browser defaults, so this file only adds what does not
+ * change their rendering.
+ */
+
+@layer reset {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: inherit;
+  }
+}
+
+@layer base {
+  html {
+    /* No background here: the body background must propagate to the canvas,
+       otherwise it paints over the negative-z atmosphere layers. */
+    color-scheme: dark;
+  }
+
+  body {
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--ink-100);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    line-height: var(--lh-heading);
+  }
+
+  code,
+  kbd,
+  pre,
+  samp {
+    line-height: var(--lh-mono);
+  }
+
+  /* Prose measure. */
+  p,
+  .prose {
+    max-inline-size: var(--measure);
+  }
+
+  ::selection {
+    background: rgb(180 92 255 / 0.45);
+    color: var(--ink-100);
+  }
+
+  /* Skip link: hidden until focused, then pinned top-left above everything. */
+  .skip-link {
+    position: fixed;
+    top: var(--s-2);
+    left: var(--s-2);
+    z-index: var(--z-toast);
+    padding: var(--s-2) var(--s-4);
+    border-radius: var(--r-sm);
+    background: var(--void-800);
+    color: var(--ink-100);
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: var(--e-3);
+    transform: translateY(calc(-100% - var(--s-4)));
+  }
+  .skip-link:focus,
+  .skip-link:focus-visible {
+    transform: none;
+  }
+}
+
+/*
+ * Focus and target sizes live in `utilities` so they apply over legacy
+ * component rules (several of which set `outline: none`).
+ */
+@layer utilities {
+  :focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+  }
+
+  /* Text fields keep the pumpkin field glow, ring drawn tighter. */
+  :is(input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='reset']), textarea, select):focus-visible {
+    outline-color: var(--pumpkin-500);
+    outline-offset: 2px;
+  }
+
+  /* Minimum target size: 32px for fine pointers, 44px for coarse. */
+  :is(
+      button,
+      select,
+      summary,
+      input[type='button'],
+      input[type='submit'],
+      input[type='reset'],
+      [role='button'],
+      [role='tab'],
+      [role='switch'],
+      [role='radio'],
+      [role='checkbox'],
+      [role='menuitem'],
+      [role='option']
+    ):not(.pmh-toggle) {
+    min-block-size: 32px;
+    min-inline-size: 32px;
+  }
+
+  /* The legacy toggle has a fixed 42×24 track; extend its hit area instead. */
+  .pmh-toggle::before {
+    content: '';
+    position: absolute;
+    inset: -5px -1px;
+  }
+
+  @media (pointer: coarse) {
+    :is(
+        button,
+        select,
+        summary,
+        input[type='button'],
+        input[type='submit'],
+        input[type='reset'],
+        [role='button'],
+        [role='tab'],
+        [role='switch'],
+        [role='radio'],
+        [role='checkbox'],
+        [role='menuitem'],
+        [role='option']
+      ):not(.pmh-toggle) {
+      min-block-size: 44px;
+      min-inline-size: 44px;
+    }
+
+    .pmh-toggle::before {
+      inset: -11px -1px;
+    }
+
+    /* Seven 44px day cells need a wider date picker popover. */
+    .pmh-dp-pop {
+      width: min(344px, 96vw);
+    }
+  }
+}

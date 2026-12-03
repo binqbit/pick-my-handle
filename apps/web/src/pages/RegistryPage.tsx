@@ -1,5 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLaunch } from '../state/LaunchContext.js';
+import { Reveal, Stagger } from '../motion/primitives';
+import { Button, Icon, Popover, StageEmpty, StageHeader, VaultItem, useToast } from '../ui';
+import '../stages/registry/registry.css';
+
+/** Upper bound for the "vault clicks shut" animation; the CSS runs shorter. */
+export const VAULT_SHUT_MS = 1400;
+
+const SUBTITLE = (
+  <>
+    Accounts prepared this session. The <strong>safe registry</strong> never contains a password — only a
+    reference. The agent-generated passwords are shown once below; save them to your password manager, then
+    export. They are held in memory only and disappear on reload.
+  </>
+);
 
 /**
  * Accounts registry — review and export the accounts created this session.
@@ -13,7 +27,10 @@ import { useLaunch } from '../state/LaunchContext.js';
  */
 export function RegistryPage() {
   const launch = useLaunch();
-  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const toast = useToast();
+  // Bumped on each successful export; keys a one-shot "vault clicks shut" element.
+  const [shut, setShut] = useState(0);
+  const shutTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handle = launch.plan?.name ?? launch.handle;
   const creds = launch.credentials;
@@ -37,83 +54,131 @@ export function RegistryPage() {
       });
   }, [launch.plan, creds]);
 
-  const exportSafe = () => {
-    const payload = {
-      brand: handle,
-      exportedAt: new Date().toISOString(),
-      accounts: rows.map((r) => ({
-        service: r.service,
-        name: r.label,
-        login: r.login,
-        // Reference only — the real secret lives in the password manager.
-        passwordRef: r.hasPassword ? `pm://pick-my-handle/${r.service}` : null,
-      })),
-    };
-    download(`${handle || 'registry'}.registry.json`, JSON.stringify(payload, null, 2));
+  useEffect(
+    () => () => {
+      if (shutTimer.current) clearTimeout(shutTimer.current);
+    },
+    [],
+  );
+
+  /** Runs one export; plays the vault-shut animation only if it succeeded. */
+  const runExport = (what: string, fn: () => void) => {
+    try {
+      fn();
+    } catch {
+      toast.show({ kind: 'error', title: 'Export failed', message: `The ${what} could not be downloaded. Try again.` });
+      return;
+    }
+    setShut((n) => n + 1);
+    if (shutTimer.current) clearTimeout(shutTimer.current);
+    shutTimer.current = setTimeout(() => setShut(0), VAULT_SHUT_MS);
+    toast.show({ kind: 'success', title: 'Exported', message: `The ${what} was downloaded.` });
   };
 
-  const exportCredentials = () => {
-    const lines = ['service,login,password'];
-    for (const c of creds) {
-      lines.push([c.viewKey, c.login, c.password].map(csv).join(','));
-    }
-    download(`${handle || 'accounts'}.credentials.csv`, lines.join('\n'));
-  };
+  const exportSafe = () =>
+    runExport('registry', () => {
+      const payload = {
+        brand: handle,
+        exportedAt: new Date().toISOString(),
+        accounts: rows.map((r) => ({
+          service: r.service,
+          name: r.label,
+          login: r.login,
+          // Reference only — the real secret lives in the password manager.
+          passwordRef: r.hasPassword ? `pm://pick-my-handle/${r.service}` : null,
+        })),
+      };
+      download(`${handle || 'registry'}.registry.json`, JSON.stringify(payload, null, 2));
+    });
+
+  const exportCredentials = () =>
+    runExport('credentials file', () => {
+      const lines = ['service,login,password'];
+      for (const c of creds) {
+        lines.push([c.viewKey, c.login, c.password].map(csv).join(','));
+      }
+      download(`${handle || 'accounts'}.credentials.csv`, lines.join('\n'));
+    });
 
   return (
-    <div>
-      <h1 className="pmh-page-title">Accounts registry 🗂️</h1>
-      <p className="pmh-page-sub">
-        Accounts prepared this session. The <strong>safe registry</strong> never contains a
-        password — only a reference. The agent-generated passwords are shown once below; save them
-        to your password manager, then export. They are held in memory only and disappear on reload.
-      </p>
+    <div className="registry-stage">
+      <StageHeader stage="registry" title="Accounts registry" subtitle={SUBTITLE} />
 
       {rows.length === 0 ? (
-        <div className="pmh-soon">
-          <span className="emoji">🕸️</span>
-          <h2>Nothing to export yet</h2>
-          <p>Confirm a plan and run the Register step; accounts appear here as the agent creates them.</p>
-        </div>
+        <StageEmpty
+          variant="empty"
+          stage="registry"
+          sigil="registry"
+          className="registry-empty"
+          title="Nothing to export yet"
+          text="Confirm a plan and run the Register step; accounts appear here as the agent creates them."
+        />
       ) : (
-        <>
-          <div className="pmh-search" style={{ marginBottom: '1rem' }}>
-            <button className="pmh-btn" onClick={exportSafe}>⬇️ Export registry (safe)</button>
+        <Reveal as="section" className="registry-book" aria-label="Accounts ledger">
+          <div className="registry-actions">
+            <Button variant="primary" icon="registry" onClick={exportSafe}>
+              Export registry (safe)
+            </Button>
             {creds.length > 0 && (
-              <button className="pmh-btn candy" onClick={exportCredentials}>
-                🔑 Export credentials ({creds.length})
-              </button>
+              <span className="registry-actions__secret">
+                <Button variant="secondary" icon="key" onClick={exportCredentials}>
+                  Export credentials ({creds.length})
+                </Button>
+                <Popover
+                  label="About the credentials export"
+                  placement="bottom-end"
+                  panelClassName="registry-warning"
+                  trigger={
+                    <button type="button" className="registry-shield" aria-label="Credentials export contains secrets">
+                      <Icon name="security" size={20} />
+                    </button>
+                  }
+                >
+                  <p className="registry-warning__head">
+                    <Icon name="warn" size={18} /> Contains plaintext passwords
+                  </p>
+                  <p className="registry-warning__text">
+                    The agent-generated login+password pairs, held in memory only this session. Save them to
+                    your password manager, then they vanish on reload.
+                  </p>
+                </Popover>
+              </span>
+            )}
+            {shut > 0 && (
+              <span key={shut} className="registry-shut" data-testid="vault-shut" aria-hidden="true">
+                <Icon name="lock" size={28} />
+              </span>
             )}
           </div>
 
-          <div className="pmh-pipe-grid">
+          <Stagger as="ol" className="registry-ledger">
             {rows.map((r) => {
               const cred = creds.find((c) => c.viewKey === r.service);
-              const show = revealed[r.service];
               return (
-                <div key={r.service} className="pmh-pipe-card">
-                  <div className="pmh-pipe-top">
-                    <span className="pmh-pipe-name">{r.label}</span>
-                    {r.hasPassword && <span className="pmh-pipe-badge done">🔑 credential</span>}
-                  </div>
-                  <div className="pmh-pipe-detail">login: {r.login}</div>
-                  {cred?.password && (
-                    <div className="pmh-pipe-detail" style={{ fontFamily: 'monospace' }}>
-                      password:{' '}
-                      {show ? cred.password : '•'.repeat(Math.min(cred.password.length, 20))}{' '}
-                      <button
-                        className="pmh-btn ghost sm"
-                        onClick={() => setRevealed((s) => ({ ...s, [r.service]: !s[r.service] }))}
-                      >
-                        {show ? 'hide' : 'reveal'}
-                      </button>
-                    </div>
+                <Reveal
+                  as="li"
+                  from="fade"
+                  key={r.service}
+                  className="registry-row"
+                  data-credential={r.hasPassword || undefined}
+                >
+                  {r.hasPassword && (
+                    <span className="registry-ribbon" aria-hidden="true">
+                      <Icon name="key" size={14} />
+                    </span>
                   )}
-                </div>
+                  <VaultItem
+                    className="registry-vault"
+                    service={r.service}
+                    displayName={r.label}
+                    login={r.login}
+                    password={cred?.password}
+                  />
+                </Reveal>
               );
             })}
-          </div>
-        </>
+          </Stagger>
+        </Reveal>
       )}
     </div>
   );

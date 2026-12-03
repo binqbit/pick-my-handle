@@ -1,0 +1,169 @@
+/* AgentPresence: wisp orb + text label. Layer order restated so it holds in any bundle order. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  @keyframes ui-presence-breathe {
+    0%, 100% { transform: scale(0.82); opacity: 0.55; }
+    50% { transform: scale(1.18); opacity: 1; }
+  }
+
+  @keyframes ui-presence-core {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.08); }
+  }
+
+  .ui-presence {
+    --orb: 14px;
+    --orb-a: var(--ecto-400);
+    --orb-b: var(--candy-500);
+
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    min-block-size: 32px;
+    padding: var(--s-1) var(--s-3) var(--s-1) var(--s-2);
+    border: var(--border-w) solid rgb(255 255 255 / 0.07);
+    border-radius: var(--r-pill);
+    background: rgb(7 4 13 / 0.45);
+    color: var(--ink-300);
+    font: inherit;
+    font-size: var(--fs-micro);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .ui-presence--button {
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+    transition: transform var(--d-fast) var(--ease-out), opacity var(--d-fast) var(--ease-out);
+  }
+  .ui-presence--button:hover { transform: translateY(calc(-1px * var(--motion-k))); }
+  .ui-presence--button:active { transform: scale(0.97); transition-duration: var(--d-instant); }
+  .ui-presence--button:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  .ui-presence__orb {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: var(--orb);
+    block-size: var(--orb);
+  }
+
+  .ui-presence__orb > span {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+  }
+
+  .ui-presence__core {
+    inset: 3px !important;
+    background: radial-gradient(circle at 35% 30%, #fff 0 12%, var(--orb-a) 45%, var(--orb-b) 100%);
+    box-shadow: 0 0 6px var(--orb-a);
+  }
+
+  .ui-presence__halo {
+    inset: -4px !important;
+    background: radial-gradient(circle, color-mix(in srgb, var(--orb-a) 55%, transparent), transparent 70%);
+    opacity: 0;
+  }
+
+  .ui-presence__ring {
+    border: 1.5px dashed var(--orb-a);
+    opacity: 0;
+  }
+
+  .ui-presence__label { color: var(--ink-100); }
+
+  /* Online: steady teal-violet wisp that breathes slowly. */
+  .ui-presence[data-status='online'] .ui-presence__halo {
+    opacity: 1;
+    animation: ui-presence-breathe 3.6s var(--ease-inout) infinite;
+  }
+  .ui-presence[data-status='online'] .ui-presence__core {
+    animation: ui-presence-core 3.6s var(--ease-inout) infinite;
+  }
+
+  /* Connecting: a dashed ring rotates around a dimmed core. */
+  .ui-presence[data-status='connecting'] {
+    --orb-a: var(--candy-400);
+    --orb-b: var(--candy-500);
+  }
+  .ui-presence[data-status='connecting'] .ui-presence__ring {
+    opacity: 1;
+    animation: m-spin 1.6s linear infinite;
+  }
+  .ui-presence[data-status='connecting'] .ui-presence__core {
+    inset: 4.5px !important;
+    opacity: 0.7;
+    box-shadow: none;
+  }
+
+  /* Offline: a dim ember, no loop. A solid ring outline distinguishes it from "connecting". */
+  .ui-presence[data-status='offline'] {
+    --orb-a: var(--ember-600);
+    --orb-b: #4a1a08;
+    border-color: color-mix(in srgb, var(--ember-600) 40%, transparent);
+  }
+  .ui-presence[data-status='offline'] .ui-presence__core {
+    opacity: 0.75;
+    box-shadow: 0 0 4px color-mix(in srgb, var(--ember-600) 70%, transparent);
+  }
+  .ui-presence[data-status='offline'] .ui-presence__ring {
+    border-style: solid;
+    border-color: color-mix(in srgb, var(--ember-600) 55%, transparent);
+    opacity: 1;
+  }
+  .ui-presence[data-status='offline'] .ui-presence__label { color: var(--ink-300); }
+
+  .ui-presence__wake {
+    margin-inline-start: var(--s-1);
+    padding: 3px var(--s-2);
+    border-radius: var(--r-pill);
+    background: color-mix(in srgb, var(--pumpkin-500) 16%, transparent);
+    color: var(--pumpkin-300);
+    font-size: var(--fs-micro);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+
+  .ui-presence__pop { min-inline-size: 260px; }
+  .ui-presence__pop-title {
+    margin: 0 0 var(--s-1);
+    font-family: var(--font-heading);
+    font-size: var(--fs-body);
+    color: var(--ink-100);
+  }
+  .ui-presence__pop-text { margin: 0 0 var(--s-2); color: var(--ink-300); }
+  .ui-presence__pop-note { margin: var(--s-2) 0 0; color: var(--ink-500); font-size: var(--fs-micro); }
+  .ui-presence__cmd {
+    display: block;
+    padding: var(--s-2) var(--s-3);
+    border: var(--border-w) solid var(--void-500);
+    border-radius: var(--r-xs);
+    background: var(--void-950);
+    color: var(--pumpkin-300);
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: var(--fs-small);
+    line-height: 1.4;
+    user-select: all;
+  }
+
+  /* Reduced motion: every loop stops; the static orb and the label remain. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-presence__orb > span { animation: none !important; }
+  }
+  :root[data-motion='reduce'] .ui-presence__orb > span { animation: none !important; }
+
+  @media (forced-colors: active) {
+    .ui-presence { border-color: CanvasText; }
+    .ui-presence__core { background: CanvasText; box-shadow: none; }
+    .ui-presence__halo { display: none; }
+    .ui-presence__ring { border-color: CanvasText; }
+  }
+}

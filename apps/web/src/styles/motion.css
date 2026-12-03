@@ -1,0 +1,251 @@
+/*
+ * Shared keyframes and the reduced-motion baseline.
+ *
+ * Entrance keyframes animate only transform, opacity, filter, and clip-path.
+ * Names are prefixed `m-` so they never collide with legacy keyframes.
+ */
+
+@layer base {
+  @keyframes m-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  @keyframes m-fade-out {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
+
+  @keyframes m-rise-in {
+    from { opacity: 0; transform: translate3d(0, 12px, 0); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes m-scale-in {
+    from { opacity: 0; transform: scale(0.94); }
+    to { opacity: 1; transform: none; }
+  }
+
+  @keyframes m-blur-in {
+    from { opacity: 0; filter: blur(6px); }
+    to { opacity: 1; filter: none; }
+  }
+
+  @keyframes m-wipe-in {
+    from { clip-path: inset(0 100% 0 0); }
+    to { clip-path: inset(0 0 0 0); }
+  }
+
+  /* Error shake: 2 cycles, 4px. Use with --d-base. */
+  @keyframes m-shake {
+    0%, 100% { transform: none; }
+    12.5%, 62.5% { transform: translateX(-4px); }
+    37.5%, 87.5% { transform: translateX(4px); }
+  }
+
+  /* Candle flicker: amplitude stays within 8%. Use with a cycle of at least 3s. */
+  @keyframes m-flicker {
+    0%, 100% { opacity: 1; }
+    18% { opacity: 0.95; }
+    22% { opacity: 0.92; }
+    40% { opacity: 0.98; }
+    63% { opacity: 0.93; }
+    80% { opacity: 0.97; }
+  }
+
+  @keyframes m-breathe {
+    0%, 100% { transform: scale(1); opacity: 0.9; }
+    50% { transform: scale(1.06); opacity: 1; }
+  }
+
+  @keyframes m-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  @keyframes m-shimmer {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
+  }
+
+  /* Stroke draw-on for SVG sigils (paths with pathLength="1"). */
+  @keyframes m-draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+}
+
+/*
+ * Reduced motion baseline. `html[data-motion]` is set by the in-app override
+ * (MotionProvider); without it the OS preference applies.
+ */
+@layer tokens {
+  /*
+   * --motion-k scales spatial hover/entrance motion: 1 normally, 0 under reduced
+   * motion. Components write `translateY(calc(-3px * var(--motion-k)))` so the
+   * movement disappears while the opacity part of the effect stays.
+   */
+  :root {
+    --motion-k: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) {
+      --stagger: 0ms;
+      --stagger-max: 0ms;
+      --motion-k: 0;
+    }
+  }
+
+  :root[data-motion='reduce'] {
+    --stagger: 0ms;
+    --stagger-max: 0ms;
+    --motion-k: 0;
+  }
+}
+
+@layer utilities {
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) {
+      scroll-behavior: auto;
+    }
+  }
+
+  :root[data-motion='reduce'] {
+    scroll-behavior: auto;
+  }
+
+  /* Under reduced motion every loop stops and entrances are opacity-only. */
+  :root[data-motion='reduce'] *,
+  :root[data-motion='reduce'] *::before,
+  :root[data-motion='reduce'] *::after {
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/*
+ * Page transitions (View Transitions API, driven by src/motion/pageTransition.ts).
+ *
+ * `html[data-dir="fwd|back|fade"]` is set only while a transition runs, so the
+ * snapshot names below exist only then. Outside a transition the page wrapper
+ * creates no extra stacking context (the expanded live view keeps its z-index).
+ *
+ * Layers: `page` slides/blurs in the travel direction, `page-title` cross-morphs,
+ * `chrome` (the header) stays still, `journey-thumb` glides between candles.
+ * Without the API the `key={pathname}` remount plays the legacy `pageIn`.
+ */
+@layer base {
+  @keyframes m-vt-page-out {
+    to {
+      opacity: 0;
+      transform: translate3d(calc(-24px * var(--vt-dir)), 0, 0) scale(var(--vt-scale-out));
+      filter: blur(6px);
+    }
+  }
+
+  @keyframes m-vt-page-in {
+    from {
+      opacity: 0;
+      transform: translate3d(calc(24px * var(--vt-dir)), 0, 0) scale(var(--vt-scale-in));
+      filter: blur(6px);
+    }
+  }
+
+  @keyframes m-vt-title-out {
+    to { opacity: 0; filter: blur(4px); }
+  }
+
+  @keyframes m-vt-title-in {
+    from { opacity: 0; filter: blur(4px); }
+  }
+}
+
+@layer utilities {
+  :root[data-dir] {
+    --vt-dir: 0;
+    --vt-scale-out: 1;
+    --vt-scale-in: 1;
+  }
+  :root[data-dir='fwd'] { --vt-dir: 1; }
+  :root[data-dir='back'] { --vt-dir: -1; }
+  /* Non-linear jumps (unknown route): fade and a slight scale, no slide. */
+  :root[data-dir='fade'] {
+    --vt-scale-out: 0.985;
+    --vt-scale-in: 1.015;
+  }
+
+  :root[data-dir] .shell__page { view-transition-name: page; }
+  :root[data-dir] .ui-header { view-transition-name: chrome; }
+  /* Legacy page headings; StageHeader titles carry `page-title` themselves. */
+  :root[data-dir] .shell__page:not(:has(.ui-stage-header__title)) .pmh-page-title {
+    view-transition-name: page-title;
+  }
+
+  /*
+   * A page mounted by a view transition skips the remount entrance (the
+   * transition animates it). `data-vt` is fixed at mount, so removing
+   * `data-dir` later doesn't replay `pageIn`.
+   */
+  .shell__page[data-vt] { animation: none; }
+  /* The marker's own slide would fight the shared-element morph. */
+  :root[data-dir] .journey__marker { transition: none; }
+
+  /* Root holds only the backdrop and footer: swap it without a cross-fade. */
+  ::view-transition-old(root) { animation: none; opacity: 0; }
+  ::view-transition-new(root) { animation: none; }
+
+  ::view-transition-group(page) {
+    animation-duration: var(--d-slow);
+    animation-timing-function: var(--ease-inout);
+  }
+  ::view-transition-old(page) {
+    animation: m-vt-page-out var(--d-base) var(--ease-in) both;
+  }
+  ::view-transition-new(page) {
+    animation: m-vt-page-in var(--d-slow) var(--ease-out) both;
+  }
+
+  /* The header is persistent: show the live one, no morph. */
+  ::view-transition-group(chrome),
+  ::view-transition-new(chrome) { animation: none; }
+  ::view-transition-old(chrome) { display: none; }
+
+  ::view-transition-group(journey-thumb) {
+    animation-duration: var(--d-slow);
+    animation-timing-function: var(--ease-spring);
+  }
+
+  ::view-transition-group(page-title) {
+    animation-duration: var(--d-slow);
+    animation-timing-function: var(--ease-inout);
+  }
+  ::view-transition-old(page-title) {
+    animation: m-vt-title-out var(--d-base) var(--ease-in) both;
+  }
+  ::view-transition-new(page-title) {
+    animation: m-vt-title-in var(--d-slow) var(--ease-out) both;
+  }
+  /* Titles differ in width; keep each image at its own aspect ratio. */
+  ::view-transition-old(page-title),
+  ::view-transition-new(page-title) {
+    block-size: 100%;
+    inline-size: auto;
+    inset-inline-start: 0;
+  }
+
+  /*
+   * Reduced motion: no view transition is started, but if one ever runs every
+   * layer is a plain 120ms opacity cross-fade. The remount fallback fades the
+   * same way.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full'])::view-transition-group(*) { animation-duration: 0s; }
+    :root:not([data-motion='full'])::view-transition-old(*) { animation: m-fade-out 120ms linear both; }
+    :root:not([data-motion='full'])::view-transition-new(*) { animation: m-fade-in 120ms linear both; }
+    :root:not([data-motion='full']) .shell__page:not([data-vt]) { animation: m-fade-in 120ms linear both; }
+  }
+  :root[data-motion='reduce']::view-transition-group(*) { animation-duration: 0s; }
+  :root[data-motion='reduce']::view-transition-old(*) { animation: m-fade-out 120ms linear both; }
+  :root[data-motion='reduce']::view-transition-new(*) { animation: m-fade-in 120ms linear both; }
+  :root[data-motion='reduce'] .shell__page:not([data-vt]) { animation: m-fade-in 120ms linear both; }
+}

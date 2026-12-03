@@ -1,0 +1,166 @@
+/*
+ * Stage header: eyebrow, Display title with a drawn-on sigil, subtitle.
+ * Entrance is keyframe-driven and staggered 60 ms: eyebrow rises, title wipes
+ * in (clip-path) while the sigil draws on, subtitle rises. Reduced motion keeps
+ * only the opacity fades.
+ */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer components {
+  .ui-stage-header {
+    --sh-step: 60ms;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: var(--s-4) var(--s-6);
+    margin-block-end: var(--s-6);
+  }
+
+  .ui-stage-header__main {
+    position: relative;
+    min-inline-size: 0;
+    flex: 1 1 28rem;
+    padding-block-end: var(--s-4);
+  }
+
+  /* Ember underline: a hairline that fades out to both sides, lit from the left. */
+  .ui-stage-header__main::after {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: 0;
+    block-size: 1px;
+    max-inline-size: 22rem;
+    background: linear-gradient(
+      90deg,
+      var(--stage-glow) 0%,
+      rgb(255 157 69 / 0.55) 35%,
+      transparent 100%
+    );
+    box-shadow: 0 0 10px 0 rgb(255 122 26 / 0.35);
+    transform-origin: left center;
+    animation: ui-sh-underline var(--d-slow) var(--ease-out) calc(var(--sh-step) * 3) both;
+  }
+
+  .ui-stage-header__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-2);
+    font-family: var(--font-body);
+    font-size: var(--fs-micro);
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: var(--ink-300);
+    animation: m-rise-in var(--d-base) var(--ease-out) 0ms both;
+  }
+  .ui-stage-header__step { color: var(--stage-glow); }
+  .ui-stage-header__dot { color: var(--ink-500); }
+
+  .ui-stage-header__title {
+    view-transition-name: page-title;
+    display: flex;
+    align-items: center;
+    gap: 0.35em;
+    margin: 0;
+    font-family: var(--font-display);
+    font-weight: var(--fw-display);
+    font-size: var(--fs-h1);
+    letter-spacing: var(--tracking-display);
+    line-height: var(--lh-heading);
+    color: var(--ink-100);
+    outline: none;
+  }
+  .ui-stage-header__title:focus-visible {
+    outline: var(--focus-ring-width) solid var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+    border-radius: var(--r-xs);
+  }
+
+  .ui-stage-header__text {
+    /* Gradient display text: bright ink into the stage glow. */
+    background: linear-gradient(100deg, var(--ink-100) 20%, var(--pumpkin-300) 70%, var(--stage-glow) 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    padding-block: 0.06em; /* keep descenders inside the clip */
+    text-shadow: none;
+    animation: m-wipe-in var(--d-slow) var(--ease-out) var(--sh-step) both;
+  }
+
+  .ui-stage-header__sigil {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    inline-size: 1.25em;
+    block-size: 1.25em;
+    font-size: 0.85em;
+    border-radius: 50%;
+    color: var(--stage-glow);
+    background: radial-gradient(circle, rgb(255 255 255 / 0.06) 0%, transparent 70%);
+    filter: drop-shadow(0 0 6px var(--stage-glow));
+    animation: m-fade-in var(--d-base) var(--ease-out) var(--sh-step) both;
+  }
+  .ui-stage-header__sigil .pmh-icon {
+    inline-size: 0.9em;
+    block-size: 0.9em;
+    overflow: visible;
+  }
+  .ui-stage-header__sigil path {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+    animation: m-draw var(--d-ritual) var(--ease-inout) calc(var(--sh-step) * 2) both;
+  }
+
+  .ui-stage-header__subtitle {
+    max-inline-size: var(--measure);
+    margin-block-start: var(--s-3);
+    font-size: var(--fs-body);
+    line-height: var(--lh-body);
+    color: var(--ink-300);
+    animation: m-rise-in var(--d-base) var(--ease-out) calc(var(--sh-step) * 2) both;
+  }
+  .ui-stage-header__subtitle > p { margin: 0; }
+
+  .ui-stage-header__aside {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    padding-block-end: var(--s-4);
+    animation: m-fade-in var(--d-base) var(--ease-out) calc(var(--sh-step) * 3) both;
+  }
+
+  @keyframes ui-sh-underline {
+    from { transform: scaleX(0); opacity: 0; }
+    to { transform: none; opacity: 1; }
+  }
+
+  /* Reduced motion: opacity only. No wipe, rise, draw-on, or scale. */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) .ui-stage-header__eyebrow,
+    :root:not([data-motion='full']) .ui-stage-header__text,
+    :root:not([data-motion='full']) .ui-stage-header__subtitle,
+    :root:not([data-motion='full']) .ui-stage-header__main::after {
+      animation-name: m-fade-in;
+      animation-duration: var(--d-base);
+    }
+    :root:not([data-motion='full']) .ui-stage-header__sigil path { animation: none; }
+  }
+  :root[data-motion='reduce'] .ui-stage-header__eyebrow,
+  :root[data-motion='reduce'] .ui-stage-header__text,
+  :root[data-motion='reduce'] .ui-stage-header__subtitle,
+  :root[data-motion='reduce'] .ui-stage-header__main::after {
+    animation-name: m-fade-in;
+    animation-duration: var(--d-base);
+  }
+  :root[data-motion='reduce'] .ui-stage-header__sigil path { animation: none; }
+
+  @media (forced-colors: active) {
+    .ui-stage-header__text { color: CanvasText; background: none; }
+    .ui-stage-header__sigil { filter: none; }
+    .ui-stage-header__main::after { background: CanvasText; box-shadow: none; }
+  }
+}
