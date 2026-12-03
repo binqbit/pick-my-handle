@@ -216,7 +216,7 @@ All property-based tests are required (not optional), because the design does no
     - Grep `apps` and `packages` (excluding `node_modules`, `dist` and `.kiro`) for `detectBlocker`, `heuristicPlan`, `pendingVerification`, `verifyAccountReady`, `needsHuman` (as a plan field), `decisive`, `mapReason`, `BUILTIN_DETECTORS`, `detectHandoff`, `formAgent`, `confirmAccount` and `appRequired`. Expect no matches. Fix any that remain, with no shims or aliases.
     - _Requirements: 9.1, 9.2, 9.3, 9.4, 9.5, 9.6, 9.7, 9.9, 9.10_
 
-- [ ] 10. Full verification, commit and agent restart
+- [x] 10. Full verification, commit and agent restart
   - [x] 10.1 Run the full typecheck and test suites
     - Run `pnpm -r typecheck`, then the agent and core tests (`pnpm --filter @pmh/core test --run`, `pnpm --filter agent test --run`). Fix any failures. Ensure all tests pass, ask the user if questions arise.
     - _Requirements: 9.10, 10.1, 10.2, 10.3, 10.4, 10.5, 10.6_
@@ -225,7 +225,7 @@ All property-based tests are required (not optional), because the design does no
     - Only if an OpenAI key is present in `.env`. Serve the Reddit-like fixture locally, run the agent with the real model, and check the Decision_Log JSONL in `apps/agent/.pmh/debug`: no `handoff` of type `captcha`, and the email field is filled. If no key is present, record that the smoke test was skipped.
     - _Requirements: 2.1, 2.3, 8.6_
 
-  - [-] 10.3 Commit and restart the agent
+  - [x] 10.3 Commit and restart the agent
     - Commit the changes. Kill any orphan on port 6767 first: `pid=$(ss -ltnp | grep 6767 | grep -o 'pid=[0-9]*' | cut -d= -f2); kill -9 $pid`. Then start the agent again.
     - _Requirements: 9.10_
 

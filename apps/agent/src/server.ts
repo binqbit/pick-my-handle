@@ -102,6 +102,7 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
           try {
             await screencasts.open(service, sandbox, (f) =>
               send({ type: 'screencastFrame', service, data: f.data, width: f.width, height: f.height }),
+              (s) => send({ type: 'navigationState', state: s }),
             );
             send({ type: 'sandboxViewOpened', service, ok: true });
           } catch (err) {
@@ -116,6 +117,46 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
       }
       if (msg.type === 'sandboxInput') {
         void screencasts.input(msg.service, msg.input);
+        return;
+      }
+
+      // Navigation_Bar commands: drive the Sandbox's history/URL directly.
+      if (msg.type === 'navigate') {
+        const service = msg.service;
+        const sandbox = driver.getSandboxManager?.()?.get(service);
+        if (!sandbox) {
+          send({ type: 'navigationError', service, reason: `No active sandbox for ${service}` });
+          return;
+        }
+        void (async () => {
+          try {
+            const res = await sandbox.navigate(service, msg.command);
+            send({ type: 'navigationState', state: res.state });
+            if (!res.ok) send({ type: 'navigationError', service, reason: res.error ?? 'Navigation failed' });
+          } catch (err) {
+            send({ type: 'navigationError', service, reason: err instanceof Error ? err.message : String(err) });
+          }
+        })();
+        return;
+      }
+
+      // Manual_Control takeover / hand-back, delegated to the Orchestrator.
+      if (msg.type === 'takeoverNode' || msg.type === 'handBackNode') {
+        const nodeId = msg.nodeId;
+        const key = nodeId.startsWith('service:') ? nodeId.slice('service:'.length) : nodeId;
+        const fail = (reason: string) => send({ type: 'navigationError', service: key as never, reason });
+        void (async () => {
+          try {
+            const supported = msg.type === 'takeoverNode' ? driver.takeoverNode : driver.handBackNode;
+            if (!supported) return fail('Sandbox unavailable');
+            const res = await (msg.type === 'takeoverNode'
+              ? driver.takeoverNode!(nodeId)
+              : driver.handBackNode!(nodeId));
+            if (!res.ok) fail(res.error);
+          } catch (err) {
+            fail(err instanceof Error ? err.message : String(err));
+          }
+        })();
         return;
       }
 

@@ -24,5 +24,9 @@ export interface AgentDriver {
    * fall back to a conversational answer.
    */
   handleChatCommand?(text: string): Promise<string | null>;
+  /** Put a pipeline node under Manual_Control (delegates to the Orchestrator). */
+  takeoverNode?(nodeId: string): { ok: true } | { ok: false; error: string };
+  /** Hand a node back to the agent (delegates to the Orchestrator). */
+  handBackNode?(nodeId: string): Promise<{ ok: true } | { ok: false; error: string }>;
   dispose(): Promise<void>;
 }

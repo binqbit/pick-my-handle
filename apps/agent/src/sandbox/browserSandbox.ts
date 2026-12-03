@@ -1,6 +1,6 @@
 import type { BrowserContext, Page, Response } from 'playwright';
-import type { ServiceId, SessionId } from '@pmh/core';
-import { isConsentLabel } from '../pipeline/decision/consent.js';
+import type { NavigationCommand, NavigationState, ServiceId, SessionId } from '@pmh/core';
+import { isClickAllowedForGoal, isConsentLabel } from '../pipeline/decision/consent.js';
 import type {
   NavInfo,
   PendingHandoff,
@@ -13,6 +13,27 @@ let sessionCounter = 0;
 function newSessionId(service: ServiceId): SessionId {
   sessionCounter += 1;
   return `sess_${service}_${Date.now()}_${sessionCounter}`;
+}
+
+/** Result of a user navigation command. */
+export interface NavResult {
+  ok: boolean;
+  error?: string;
+  state: NavigationState;
+}
+
+const NAVIGATE_TIMEOUT_MS = 30_000;
+
+/** http/https (case-insensitive), 1 to 2048 chars, parseable by `URL`. */
+export function isValidGotoUrl(url: string): boolean {
+  if (url.length < 1 || url.length > 2048) return false;
+  if (!/^https?:\/\//i.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return u.protocol === 'http:' || u.protocol === 'https:';
+  } catch {
+    return false;
+  }
 }
 
 /** One interactable element the LLM planner can reason about and target. */
@@ -65,6 +86,13 @@ export class BrowserSandbox {
   private page: Page | null = null;
   /** Last main-frame navigation response (passively observed). */
   private nav: NavInfo = { status: null };
+  /** Main-frame URLs visited via tracked navigation (Playwright exposes no canGoBack). */
+  private historyStack: string[] = [];
+  /** Index of the current entry in `historyStack` (-1 when empty). */
+  private historyCursor = -1;
+  /** Set by back/forward handling so the next framenavigated moves the cursor instead of pushing. */
+  private pendingTraversal: 'back' | 'forward' | null = null;
+  private loading = false;
 
   constructor(
     /** Launches this node's persistent Chrome profile (owned by SandboxManager). */
@@ -122,6 +150,21 @@ export class BrowserSandbox {
    * response. Read-only: requests and responses are not modified.
    */
   private observeNavigations(page: Page): void {
+    page.on('framenavigated', (frame) => {
+      try {
+        if (frame !== page.mainFrame()) return;
+        this.loading = true;
+        this.recordHistory(frame.url());
+      } catch {
+        /* detached frame; ignore */
+      }
+    });
+    page.on('domcontentloaded', () => {
+      this.loading = false;
+    });
+    page.on('load', () => {
+      this.loading = false;
+    });
     page.on('response', (r: Response) => {
       try {
         if (!r.request().isNavigationRequest() || r.frame() !== page.mainFrame()) return;
@@ -131,6 +174,95 @@ export class BrowserSandbox {
         /* a detached frame cannot be inspected; keep the previous record */
       }
     });
+  }
+
+  /** Update the history stack/cursor for a main-frame navigation to `url`. */
+  private recordHistory(url: string): void {
+    if (!url || url === 'about:blank') return;
+    const traversal = this.pendingTraversal;
+    this.pendingTraversal = null;
+    if (traversal === 'back' && this.historyCursor > 0) {
+      this.historyCursor -= 1;
+      this.historyStack[this.historyCursor] = url;
+      return;
+    }
+    if (traversal === 'forward' && this.historyCursor < this.historyStack.length - 1) {
+      this.historyCursor += 1;
+      this.historyStack[this.historyCursor] = url;
+      return;
+    }
+    // Reload / redirect to the same URL keeps the position.
+    if (this.historyStack[this.historyCursor] === url) return;
+    // A new navigation truncates any forward entries.
+    this.historyStack = this.historyStack.slice(0, this.historyCursor + 1);
+    this.historyStack.push(url);
+    this.historyCursor = this.historyStack.length - 1;
+  }
+
+  /** Current navigation state for the Sandbox_View (Requirement 5.2). */
+  navigationState(service: ServiceId = this.service): NavigationState {
+    const live = this.page?.url();
+    const url = (live && live !== 'about:blank' ? live : this.historyStack[this.historyCursor]) ?? live ?? '';
+    return {
+      service,
+      url: url.slice(0, 2048),
+      canGoBack: this.historyCursor > 0,
+      canGoForward: this.historyCursor < this.historyStack.length - 1,
+      loading: this.loading,
+    };
+  }
+
+  /**
+   * Apply a user navigation command (back/forward/reload/goto) to the page.
+   * Invalid goto URLs and unavailable history moves never reach Playwright.
+   * History is only updated by a successful navigation; cookies/storage are
+   * never touched.
+   */
+  async navigate(service: ServiceId, cmd: NavigationCommand): Promise<NavResult> {
+    const fail = (error: string): NavResult => ({ ok: false, error, state: this.navigationState(service) });
+    const page = this.page;
+    if (!page) return fail(`Sandbox unavailable for ${service}`);
+    const opts = { waitUntil: 'domcontentloaded' as const, timeout: NAVIGATE_TIMEOUT_MS };
+    try {
+      switch (cmd.kind) {
+        case 'goto': {
+          const url = typeof cmd.url === 'string' ? cmd.url : '';
+          if (!isValidGotoUrl(url)) return fail('Invalid URL: enter an http or https address (up to 2048 characters).');
+          await page.goto(url, opts);
+          break;
+        }
+        case 'back':
+          if (!(this.historyCursor > 0)) return fail('Cannot go back: no earlier page in history.');
+          this.pendingTraversal = 'back';
+          try {
+            const r = await page.goBack(opts);
+            if (r === null && this.pendingTraversal === 'back') this.pendingTraversal = null;
+          } finally {
+            this.pendingTraversal = null;
+          }
+          break;
+        case 'forward':
+          if (!(this.historyCursor < this.historyStack.length - 1)) {
+            return fail('Cannot go forward: no later page in history.');
+          }
+          this.pendingTraversal = 'forward';
+          try {
+            const r = await page.goForward(opts);
+            if (r === null && this.pendingTraversal === 'forward') this.pendingTraversal = null;
+          } finally {
+            this.pendingTraversal = null;
+          }
+          break;
+        case 'reload':
+          await page.reload(opts);
+          break;
+        default:
+          return fail('Unknown navigation command.');
+      }
+      return { ok: true, state: this.navigationState(service) };
+    } catch (e) {
+      return fail(e instanceof Error ? e.message : String(e));
+    }
   }
 
   /** The last observed main-frame navigation ({ status: null } before any). */
@@ -223,7 +355,7 @@ export class BrowserSandbox {
    * consent control (Create account / Sign up / Agree …): that is the user's
    * decision.
    */
-  async clickNext(): Promise<boolean> {
+  async clickNext(goal: 'login' | 'signup' = 'signup'): Promise<boolean> {
     const page = this.requirePage();
     const candidates = [
       "button[type='submit']:visible",
@@ -241,6 +373,7 @@ export class BrowserSandbox {
         const text =
           (await loc.innerText().catch(() => '')) || (await loc.getAttribute('value').catch(() => '')) || '';
         if (isConsentLabel(text)) continue;
+        if (!isClickAllowedForGoal(text, goal)) continue;
         const label = text.toLowerCase();
         if (/cancel|back|log ?in|sign ?in|google|apple|facebook|github|forgot/.test(label)) continue;
         await loc.click({ timeout: 4000 });
@@ -771,6 +904,19 @@ export class BrowserSandbox {
 
   currentUrl(): string {
     return this.page?.url() ?? 'about:blank';
+  }
+
+  /** Leading visible text of the current page (lowercase not applied), '' on failure. */
+  async visibleText(limit = 1500): Promise<string> {
+    if (!this.page) return '';
+    try {
+      const text = await this.page.evaluate(
+        () => ((globalThis as { document?: { body?: { innerText?: string } } }).document?.body?.innerText || ''),
+      );
+      return text.slice(0, limit);
+    } catch {
+      return '';
+    }
   }
 
   /** A short human description of the current page (title + first heading). */

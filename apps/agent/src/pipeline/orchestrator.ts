@@ -27,6 +27,92 @@ import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
 import { EmailCodeReader } from './emailCode.js';
 
+/**
+ * Pure: pick the Email_Node goal. `emailLogin` > `existingEmail` > signup.
+ */
+export function resolveEmailGoal(prep: PreparationConfig): {
+  goal: 'login' | 'signup';
+  identifier?: string;
+} {
+  const identifier = prep.emailLogin || prep.existingEmail;
+  return identifier ? { goal: 'login', identifier } : { goal: 'signup' };
+}
+
+/** Max time to open a sign-in page before the node is marked failed (Req 1.8). */
+const SIGNIN_OPEN_TIMEOUT_MS = 30_000;
+
+/** Max sign-in corrections per node before it is paused for the user (Req 2.3). */
+export const MAX_CORRECTION_ATTEMPTS = 2;
+
+const ACCOUNT_CREATION_PATH =
+  /sign[-_ ]?up|register|registration|create[-_ ]?account|createaccount|emailsignup|\/join(\/|$)|\/r\.php/i;
+
+/**
+ * Pure: is `url` the provider's account-creation page? Looks only at host/path/hash,
+ * so a sign-in URL that merely carries "signup" in its query is not misclassified.
+ */
+export function isAccountCreationPage(url: string, provider: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+  const target = `${u.pathname}${u.hash}`;
+  if (ACCOUNT_CREATION_PATH.test(target)) return true;
+  // Google/Gmail: the signup flow lives under accounts.google.com/(lifecycle/steps/)signup.
+  if ((provider === 'gmail' || provider === 'youtube') && u.hostname === 'accounts.google.com') {
+    return /signup/i.test(target);
+  }
+  return false;
+}
+
+/**
+ * Pure: what the correction step does for a drive turn. `correct` means navigate to the
+ * sign-in URL and count one attempt; `pause` means attempts are exhausted.
+ */
+export function planCorrection(
+  goal: 'login' | 'signup' | undefined,
+  url: string,
+  provider: string,
+  attempts: number,
+): 'none' | 'correct' | 'pause' {
+  if (goal !== 'login' || !isAccountCreationPage(url, provider)) return 'none';
+  return attempts >= MAX_CORRECTION_ATTEMPTS ? 'pause' : 'correct';
+}
+
+/** How long the "create a new account?" question stays open (Req 2.5). */
+export const ACCOUNT_QUESTION_TIMEOUT_MS = 10 * 60_000;
+
+const ACCOUNT_MISSING_PATTERNS: RegExp[] = [
+  /couldn.?t find (your|an?|that|this) [\w\s]{0,30}account/,
+  /could not find (your|an?|that|this) [\w\s]{0,30}account/,
+  /no account (found|exists|with|matches|associated)/,
+  /(account|user|email|username)[^.\n]{0,40}(does ?n.?t|does not|do not|don.?t) exist/,
+  /(isn.?t|is not) (registered|associated with an account)/,
+  /we (can.?t|cannot|couldn.?t) find an account/,
+];
+
+/** Pure: does the page text say the account being signed in to does not exist? */
+export function isAccountMissingText(text: string): boolean {
+  const head = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").slice(0, 1500);
+  return ACCOUNT_MISSING_PATTERNS.some((re) => re.test(head));
+}
+
+/**
+ * Pure: the user's answer to "create a new account?". An account is created only
+ * on an exact "yes" (trimmed, case-insensitive) given within the timeout;
+ * everything else, including no answer, keeps the node paused.
+ */
+export function decideAccountCreation(
+  answer: string | null | undefined,
+  elapsedMs = 0,
+): 'create' | 'keepPaused' {
+  if (answer == null || elapsedMs > ACCOUNT_QUESTION_TIMEOUT_MS) return 'keepPaused';
+  return answer.trim().toLowerCase() === 'yes' ? 'create' : 'keepPaused';
+}
+
 /** Sign-in (NOT signup) URLs per email provider, used when goal=login. */
 const EMAIL_SIGNIN_URL: Record<string, string> = {
   gmail: 'https://accounts.google.com/signin/v2/identifier?service=mail',
@@ -271,6 +357,12 @@ export class PipelineOrchestrator {
   private override = new Map<string, { goal: 'login'; login?: string; password?: string; note?: string }>();
   /** A free-text hint from the chat to inject into the next agent turn. */
   private hint = new Map<string, string>();
+  /** nodeId -> sign-in corrections made after landing on an account-creation page. */
+  private correctionAttempts = new Map<string, number>();
+  /** nodeId -> open "account doesn't exist, create one?" question. */
+  private pendingCreate = new Map<string, { askedAt: number; timer: ReturnType<typeof setTimeout> }>();
+  /** Nodes where the user explicitly said "yes" to creating a new account. */
+  private createApproved = new Set<string>();
   /**
    * One DecisionPipelineAgent per node, so the agent remembers its last
    * hand-off across drives (resume re-verification, Req 5.9) without passing
@@ -282,6 +374,16 @@ export class PipelineOrchestrator {
    * an agent restart the user confirms again.
    */
   private pendingConsent = new Map<string, ConsentStep>();
+
+  /** nodeIds currently under Manual_Control: the agent issues no actions to them. */
+  private manualControl = new Set<string>();
+  /** Goal recorded at takeover, restored on hand-back. */
+  private manualGoalAtTakeover = new Map<string, 'login' | 'signup'>();
+  /** Override entry (identifier/password) recorded at takeover, restored on hand-back. */
+  private manualOverrideAtTakeover = new Map<
+    string,
+    { goal: 'login'; login?: string; password?: string; note?: string } | undefined
+  >();
 
   private readonly registry: SessionRegistry;
 
@@ -390,14 +492,15 @@ export class PipelineOrchestrator {
     // If the user provided existing mailbox credentials, set the email node's
     // goal to LOGIN UP FRONT — before any navigation — so urlForNode opens the
     // sign-in page instead of the signup page.
-    if (prep.emailLogin) {
+    const emailGoal = resolveEmailGoal(prep);
+    if (emailGoal.goal === 'login') {
       const emailNode = this.nodes.find((n) => n.kind === 'email');
       if (emailNode) {
         this.override.set(emailNode.id, {
           goal: 'login',
-          login: prep.emailLogin,
-          ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
-          note: 'existing mailbox credentials from Preparation',
+          ...(emailGoal.identifier ? { login: emailGoal.identifier } : {}),
+          ...(prep.emailLogin && prep.emailPassword ? { password: prep.emailPassword } : {}),
+          note: 'existing mailbox from Preparation',
         });
       }
     }
@@ -483,6 +586,19 @@ export class PipelineOrchestrator {
         return;
       }
 
+      // Manual_Control: the user drives this node; open/navigate nothing.
+      if (this.manualControl.has(node.id)) {
+        this.waiting = node.id;
+        return;
+      }
+
+      // Goal is login but there is no account identifier: do not navigate, report,
+      // and leave the node in its prior state (Req 1.9).
+      if (this.blockedForNoIdentifier(node, prep)) {
+        this.waiting = node.id;
+        return;
+      }
+
       this.setStatus(node, 'opening', 'opening isolated session…');
       const label =
         node.kind === 'email'
@@ -506,8 +622,15 @@ export class PipelineOrchestrator {
       this.nodeUrl.set(node.id, url);
       if (url.startsWith('http')) {
         this.setStatus(node, 'working', `opening ${url}`);
-        await sandbox.run({ kind: 'navigate', url });
-        await sandbox.waitReady();
+        if (this.override.get(node.id)?.goal === 'login') {
+          if (!(await this.openSignInPage(node, url, sandbox))) {
+            this.waiting = node.id;
+            return;
+          }
+        } else {
+          await sandbox.run({ kind: 'navigate', url });
+          await sandbox.waitReady();
+        }
       }
 
       // Reconcile the TRUE state before acting: does the account already exist
@@ -523,6 +646,50 @@ export class PipelineOrchestrator {
     }
 
     this.running = false;
+  }
+
+  /**
+   * True (after reporting an error) when the node's goal is `login` on the email
+   * node but no account identifier is available. Does not touch node state.
+   */
+  private blockedForNoIdentifier(node: PipelineNode, prep: PreparationConfig): boolean {
+    const ov = this.override.get(node.id);
+    if (ov?.goal !== 'login' || node.kind !== 'email') return false;
+    if (ov.login || resolveEmailGoal(prep).identifier) return false;
+    this.sayToChat(
+      `⚠️ No account identifier is available for ${node.displayName}, so I can't open its sign-in page. Give me the email address to sign in with.`,
+      this.viewKey(node),
+    );
+    return true;
+  }
+
+  /**
+   * Open a sign-in URL with a 30 s limit. On failure the node is marked failed
+   * with a provider-named error; the `login` goal and override values are kept.
+   */
+  private async openSignInPage(
+    node: PipelineNode,
+    url: string,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        (async () => {
+          await sandbox.run({ kind: 'navigate', url });
+          await sandbox.waitReady();
+        })(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('timeout')), SIGNIN_OPEN_TIMEOUT_MS);
+        }),
+      ]);
+      return true;
+    } catch {
+      this.setStatus(node, 'failed', `sign-in page unreachable: could not open the ${node.displayName} sign-in page`);
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
   }
 
   /**
@@ -636,23 +803,36 @@ export class PipelineOrchestrator {
       return true;
     }
 
+    // The user took over this node: the agent stays silent until hand-back.
+    if (this.manualControl.has(node.id)) {
+      this.waiting = node.id;
+      return true;
+    }
+
     await sandbox.waitReady();
 
     // If the user provided EXISTING mailbox credentials in Preparation, the
     // email node's goal is to SIGN IN (not create). Seed the override once.
-    if (node.kind === 'email' && prep.emailLogin && !this.override.has(node.id)) {
+    const emailGoal = node.kind === 'email' ? resolveEmailGoal(prep) : undefined;
+    if (
+      emailGoal?.goal === 'login' &&
+      emailGoal.identifier &&
+      !this.override.has(node.id) &&
+      !this.createApproved.has(node.id)
+    ) {
+      const pw = prep.emailLogin && prep.emailPassword ? { password: prep.emailPassword } : {};
       this.override.set(node.id, {
         goal: 'login',
-        login: prep.emailLogin,
-        ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
-        note: 'user provided existing mailbox credentials in Preparation',
+        login: emailGoal.identifier,
+        ...pw,
+        note: 'user provided existing mailbox in Preparation',
       });
       await this.registry.upsert(handle, node.id, {
         viewKey,
         kind: node.kind,
         displayName: node.displayName,
-        login: prep.emailLogin,
-        ...(prep.emailPassword ? { password: prep.emailPassword } : {}),
+        login: emailGoal.identifier,
+        ...pw,
       });
     }
 
@@ -660,6 +840,38 @@ export class PipelineOrchestrator {
     // of registering. Fill the login form with their creds and let the agent
     // drive it; this takes priority over the default "create account" goal.
     const ov = this.override.get(node.id);
+
+    // Goal is login but we're on the provider's account-creation page: go back to
+    // the sign-in page (counted), or pause for the user after too many tries.
+    if (ov?.goal === 'login') {
+      const provider = node.kind === 'email' ? prep.email : node.service;
+      const signInUrl =
+        node.kind === 'email' ? EMAIL_SIGNIN_URL[prep.email] : node.service ? SERVICE_URLS[node.service]?.signin : undefined;
+      if (provider && signInUrl) {
+        for (;;) {
+          const attempts = this.correctionAttempts.get(node.id) ?? 0;
+          const plan = planCorrection(ov.goal, sandbox.currentUrl(), provider, attempts);
+          if (plan === 'none') {
+            this.correctionAttempts.delete(node.id);
+            break;
+          }
+          if (plan === 'pause') {
+            this.setStatus(
+              node,
+              'needsHuman',
+              `I couldn't reach the ${node.displayName} sign-in page — manual action is needed. Navigate to it, then continue.`,
+            );
+            this.waiting = node.id;
+            return true;
+          }
+          this.correctionAttempts.set(node.id, attempts + 1);
+          if (!(await this.openSignInPage(node, signInUrl, sandbox))) {
+            this.waiting = node.id;
+            return true;
+          }
+        }
+      }
+    }
 
     // The agent uses its STABLE per-account password (restored from disk if this
     // is a retry/restart, generated once otherwise) and surfaces it for export.
@@ -697,12 +909,40 @@ export class PipelineOrchestrator {
       },
     );
 
+    // Sign-in failed because the provider says the account doesn't exist: pause
+    // and ask the user; never create an account without an explicit "yes".
+    if (ov?.goal === 'login' && outcome.status !== 'stopped' && outcome.status !== 'noKey') {
+      if (isAccountMissingText(await sandbox.visibleText())) {
+        this.askCreateAccount(node, viewKey);
+        return true;
+      }
+    }
+
     // A drive that reached the page without a rate limit ends any old backoff.
     if (outcome.status !== 'rateLimited' && outcome.status !== 'noKey' && outcome.status !== 'stopped') {
       await this.clearBackoff(node, handle);
     }
 
     return await this.applyOutcome(node, viewKey, handle, prep, sandbox, outcome);
+  }
+
+  /** Pause the node and ask whether to create a new account (10 min to answer). */
+  private askCreateAccount(node: PipelineNode, viewKey: string): void {
+    const old = this.pendingCreate.get(node.id);
+    if (old) clearTimeout(old.timer);
+    const timer = setTimeout(() => {
+      if (this.pendingCreate.get(node.id)?.timer !== timer) return;
+      this.pendingCreate.delete(node.id);
+      this.sayToChat(`No answer — I'll keep ${node.displayName} paused and won't create an account.`, viewKey);
+    }, ACCOUNT_QUESTION_TIMEOUT_MS);
+    timer.unref?.();
+    this.pendingCreate.set(node.id, { askedAt: Date.now(), timer });
+    this.setStatus(node, 'needsHuman', 'no such account — waiting for your answer: create a new one?');
+    this.waiting = node.id;
+    this.sayToChat(
+      `${node.displayName} says this account doesn't exist. Do you want me to create a new account? Reply "yes" to create one; anything else keeps me paused.`,
+      viewKey,
+    );
   }
 
   /**
@@ -748,7 +988,7 @@ export class PipelineOrchestrator {
       // Technical detail → card only. Human sentences → chat.
       onProgress: (line) => this.setStatus(node, 'working', line),
       onSay: (message) => this.sayToChat(message, this.viewKey(node)),
-      shouldStop: () => this.paused,
+      shouldStop: () => this.paused || this.manualControl.has(node.id),
       ...(this.trace ? { decisionLogger: createDecisionLogger(this.trace) } : {}),
     });
   }
@@ -1331,6 +1571,35 @@ export class PipelineOrchestrator {
     const node = nodeId ? this.nodes.find((n) => n.id === nodeId) : undefined;
     const where = node ? ` on ${node.displayName}` : '';
 
+    // ANSWER to "account doesn't exist — create a new one?"
+    const pending = node ? this.pendingCreate.get(node.id) : undefined;
+    if (node && pending) {
+      clearTimeout(pending.timer);
+      this.pendingCreate.delete(node.id);
+      if (decideAccountCreation(t, Date.now() - pending.askedAt) === 'create') {
+        this.createApproved.add(node.id);
+        this.override.delete(node.id);
+        this.correctionAttempts.delete(node.id);
+        this.paused = false;
+        this.sayToChat(`Okay — creating a new account${where}.`, this.viewKey(node));
+        try {
+          const sandbox = this.manager.get(this.viewKey(node)) ?? (await this.manager.getOrCreate(this.viewKey(node)));
+          const url = this.urlForNode(node, prep, handle);
+          if (url.startsWith('http')) {
+            await sandbox.run({ kind: 'navigate', url });
+            await sandbox.waitReady();
+          }
+        } catch {
+          /* resumeNode drives whatever page is open */
+        }
+        void this.resumeNode(node, handle, prep);
+        return { reply: `Creating a new account${where}.`, handled: true };
+      }
+      this.setStatus(node, 'needsHuman', 'no such account — paused; no account will be created');
+      this.waiting = node.id;
+      return { reply: `Okay, I won't create an account${where}. I'll stay paused.`, handled: true };
+    }
+
     // STOP / PAUSE
     if (/^(stop|pause|wait|hold on|зупин|стоп|пауза|почекай)/.test(lower)) {
       this.paused = true;
@@ -1348,10 +1617,25 @@ export class PipelineOrchestrator {
     }
 
     // OVERRIDE: log in with credentials instead of registering.
-    const creds = parseLoginCreds(t);
-    if (creds && (/log ?in|sign ?in|авториз|увійди|залог/.test(lower) || creds.login)) {
+    // Scoped to the affected node only: other nodes' overrides/goals are untouched.
+    const parsedCreds = parseLoginCreds(t);
+    const wantsSignIn = /log ?in|sign ?in|авториз|увійди|залог/.test(lower);
+    const creds = parsedCreds ?? (wantsSignIn ? {} : null);
+    if (creds && (wantsSignIn || creds.login)) {
       if (node) {
-        this.override.set(node.id, { goal: 'login', ...creds, note: 'user asked to sign in with provided credentials' });
+        const prior = this.override.get(node.id);
+        this.override.set(node.id, {
+          ...prior,
+          goal: 'login',
+          ...creds,
+          note: 'user asked to sign in with provided credentials',
+        });
+        // No identifier anywhere: don't navigate or resume; report and keep state.
+        if (this.blockedForNoIdentifier(node, prep)) {
+          if (prior) this.override.set(node.id, prior);
+          else this.override.delete(node.id);
+          return { reply: `I have no account identifier for${where || ' this step'} — tell me the email/login to sign in with.`, handled: true };
+        }
         // Persist the user-provided login so it flows to export/reuse.
         await this.registry.upsert(handle, node.id, {
           viewKey: this.viewKey(node),
@@ -1379,6 +1663,82 @@ export class PipelineOrchestrator {
     }
 
     return { reply: '', handled: false };
+  }
+
+  /** Is this node currently under Manual_Control? */
+  isManual(nodeId: string): boolean {
+    return this.manualControl.has(nodeId);
+  }
+
+  private emitControlState(nodeId: string, mode: 'agent' | 'manual'): void {
+    this.send({ type: 'controlState', nodeId, mode });
+  }
+
+  /**
+   * The user takes over a node. The agent stops acting on it (the in-flight drive
+   * polls `shouldStop`, and `advanceNode`/`runFrom` return early). If the node's
+   * Sandbox is unavailable, no control state changes and an error is returned.
+   */
+  takeoverNode(nodeId: string): { ok: true } | { ok: false; error: string } {
+    const node = this.nodes.find((n) => n.id === nodeId);
+    if (!node) return { ok: false, error: `Unknown node ${nodeId}` };
+    if (!this.manager.get(this.viewKey(node))) {
+      return { ok: false, error: `Sandbox unavailable for ${node.displayName}` };
+    }
+    if (this.manualControl.has(nodeId)) {
+      this.emitControlState(nodeId, 'manual');
+      return { ok: true };
+    }
+    const ov = this.override.get(nodeId);
+    this.manualGoalAtTakeover.set(nodeId, ov?.goal === 'login' ? 'login' : 'signup');
+    this.manualOverrideAtTakeover.set(nodeId, ov ? { ...ov } : undefined);
+    this.manualControl.add(nodeId);
+    this.setStatus(node, 'needsHuman', 'you have manual control — hand back to let the agent continue');
+    this.waiting = nodeId;
+    this.emitControlState(nodeId, 'manual');
+    return { ok: true };
+  }
+
+  /**
+   * Hand a node back to the agent. Restores the goal recorded at takeover, then
+   * re-evaluates the current page (`reconcileNode`) before the agent drives again
+   * (`advanceNode` analyses the page before any action). If the Sandbox is
+   * unavailable, no control state changes and an error is returned.
+   */
+  async handBackNode(
+    nodeId: string,
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<{ ok: true } | { ok: false; error: string }> {
+    const node = this.nodes.find((n) => n.id === nodeId);
+    if (!node) return { ok: false, error: `Unknown node ${nodeId}` };
+    const sandbox = this.manager.get(this.viewKey(node));
+    if (!sandbox) return { ok: false, error: `Sandbox unavailable for ${node.displayName}` };
+    if (!this.manualControl.has(nodeId)) {
+      this.emitControlState(nodeId, 'agent');
+      return { ok: true };
+    }
+
+    // Restore the goal (and identifier/password) exactly as at takeover.
+    const priorOverride = this.manualOverrideAtTakeover.get(nodeId);
+    if (priorOverride) this.override.set(nodeId, priorOverride);
+    else if (this.manualGoalAtTakeover.get(nodeId) === 'signup') this.override.delete(nodeId);
+    this.manualGoalAtTakeover.delete(nodeId);
+    this.manualOverrideAtTakeover.delete(nodeId);
+    this.correctionAttempts.delete(nodeId);
+    this.manualControl.delete(nodeId);
+    this.emitControlState(nodeId, 'agent');
+
+    // Evaluate the page the user left before the agent acts.
+    this.setStatus(node, 'working', 'you handed control back — checking the current page…');
+    try {
+      await sandbox.waitReady();
+      await this.reconcileNode(node, handle, sandbox);
+    } catch {
+      /* best effort; advanceNode re-analyses the page anyway */
+    }
+    void this.resumeNode(node, handle, prep);
+    return { ok: true };
   }
 
   /** Resume driving a specific node after a chat command (pause/override/hint). */

@@ -29,6 +29,23 @@ export function isConsentLabel(label: string | null | undefined): boolean {
   return CONSENT_LABEL.test(label ?? '');
 }
 
+/**
+ * Labels of controls that start account creation. Anchored like CONSENT_LABEL,
+ * so "Sign up with email" or "Continue with Google" do not match.
+ */
+export const CREATE_ACCOUNT_LABEL =
+  /^\s*(create (an |my |your )?account|sign ?up|register|join( now)?)\s*[.!]?\s*$/i;
+
+/** True for a control that must never be activated while the node goal is `login`. */
+export function isCreateAccountControl(label: string | null | undefined): boolean {
+  return CREATE_ACCOUNT_LABEL.test(label ?? '');
+}
+
+/** True when a control may be activated for the given goal (create-account controls are blocked on `login`). */
+export function isClickAllowedForGoal(label: string | null | undefined, goal: 'login' | 'signup'): boolean {
+  return !(goal === 'login' && isCreateAccountControl(label));
+}
+
 /** origin + pathname of a URL (the raw string when it does not parse). */
 export function pageKeyOf(url: string): string {
   try {

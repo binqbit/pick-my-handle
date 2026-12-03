@@ -1,5 +1,5 @@
 import type { CDPSession } from 'playwright';
-import type { SandboxInput, ServiceId } from '@pmh/core';
+import type { NavigationState, SandboxInput, ServiceId } from '@pmh/core';
 import type { BrowserSandbox } from './browserSandbox.js';
 
 export interface ScreencastFrame {
@@ -23,11 +23,36 @@ export class Screencast {
   private lastWidth = 1280;
   private lastHeight = 800;
   private keepAlive: ReturnType<typeof setInterval> | null = null;
+  private navTimer: ReturnType<typeof setInterval> | null = null;
+  private lastNavKey: string | null = null;
+  private stopped = false;
 
   constructor(
     private readonly sandbox: BrowserSandbox,
     private readonly onFrame: (f: ScreencastFrame) => void,
+    private readonly nav?: {
+      service: ServiceId;
+      onState: (s: NavigationState) => void;
+      /** Return false once the view is closed so no further state is sent. */
+      shouldSend: () => boolean;
+    },
   ) {}
+
+  /** Emit the sandbox navigation state when it changed since the last emit. */
+  private publishNavigation(): void {
+    const nav = this.nav;
+    if (!nav || this.stopped || !nav.shouldSend()) return;
+    let state: NavigationState;
+    try {
+      state = this.sandbox.navigationState(nav.service);
+    } catch {
+      return;
+    }
+    const key = JSON.stringify([state.url, state.canGoBack, state.canGoForward, state.loading]);
+    if (key === this.lastNavKey) return;
+    this.lastNavKey = key;
+    nav.onState(state);
+  }
 
   async start(): Promise<void> {
     const page = this.sandbox.getPage();
@@ -74,6 +99,12 @@ export class Screencast {
     this.keepAlive = setInterval(() => {
       void begin();
     }, 2000);
+
+    // Publish navigation state on start and on any change, polled well under 1s.
+    if (this.nav) {
+      this.publishNavigation();
+      this.navTimer = setInterval(() => this.publishNavigation(), 250);
+    }
   }
 
   /** Forward one user input event into the page via CDP. */
@@ -156,6 +187,11 @@ export class Screencast {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.navTimer) {
+      clearInterval(this.navTimer);
+      this.navTimer = null;
+    }
     if (this.keepAlive) {
       clearInterval(this.keepAlive);
       this.keepAlive = null;
@@ -210,11 +246,28 @@ export class ScreencastManager {
     service: ServiceId,
     sandbox: BrowserSandbox,
     onFrame: (f: ScreencastFrame) => void,
+    onNavigationState?: (s: NavigationState) => void,
   ): Promise<void> {
     await this.close(service);
-    const sc = new Screencast(sandbox, onFrame);
-    await sc.start();
+    const sc: Screencast = new Screencast(
+      sandbox,
+      onFrame,
+      onNavigationState
+        ? { service, onState: onNavigationState, shouldSend: (): boolean => this.active.get(service) === sc }
+        : undefined,
+    );
     this.active.set(service, sc);
+    try {
+      await sc.start();
+    } catch (e) {
+      if (this.active.get(service) === sc) this.active.delete(service);
+      throw e;
+    }
+  }
+
+  /** True while the service's Sandbox_View is open; false after it closes. */
+  shouldSendNavigationState(serviceKey: ServiceId): boolean {
+    return this.active.has(serviceKey);
   }
 
   async input(service: ServiceId, ev: SandboxInput): Promise<void> {

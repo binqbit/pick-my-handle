@@ -248,6 +248,24 @@ export type SandboxInput =
   /** Printable text (inserted as-is). */
   | { kind: "text"; text: string };
 
+/** A browser-navigation command the UI sends for a Sandbox. */
+export type NavigationCommand =
+  | { kind: "back" }
+  | { kind: "forward" }
+  | { kind: "reload" }
+  /** `url` must be 1..2048 chars; validated by the agent. */
+  | { kind: "goto"; url: string };
+
+/** Live navigation state the agent reports for a Sandbox. */
+export interface NavigationState {
+  service: ServiceId;
+  /** 1..2048 chars. */
+  url: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  loading: boolean;
+}
+
 /** UI -> Agent (commands). */
 export type UiToAgent =
   | { type: "start"; taskId: TaskId; service: ServiceId; plan: LaunchPlan }
@@ -311,7 +329,13 @@ export type UiToAgent =
    */
   | { type: "pipelineReorder"; order: string[] }
   /** Jump the given node to the FRONT of the pending queue and run it next. */
-  | { type: "pipelineStartNode"; nodeId: string };
+  | { type: "pipelineStartNode"; nodeId: string }
+  /** Drive a sandbox's browser history/URL directly from the Navigation_Bar. */
+  | { type: "navigate"; service: ServiceId; command: NavigationCommand }
+  /** Put a node under Manual_Control: the agent stops acting on it. */
+  | { type: "takeoverNode"; nodeId: string }
+  /** Return a node from Manual_Control to the agent. */
+  | { type: "handBackNode"; nodeId: string };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
@@ -366,6 +390,12 @@ export type AgentToUi =
   | { type: "pipeline"; nodes: PipelineNodeView[] }
   /** A single node's status changed. */
   | { type: "pipelineNode"; node: PipelineNodeView }
+  /** Live navigation state (url/history/loading) of a sandbox. */
+  | { type: "navigationState"; state: NavigationState }
+  /** A navigation command failed or was rejected. */
+  | { type: "navigationError"; service: ServiceId; reason: string }
+  /** Whether a node is driven by the agent or by the user. */
+  | { type: "controlState"; nodeId: string; mode: "agent" | "manual" }
   /**
    * A chat message FROM the agent (debug chat sidebar). `role` distinguishes a
    * direct reply to the user from an unprompted status note the agent emits as

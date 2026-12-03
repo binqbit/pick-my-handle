@@ -355,6 +355,16 @@ export class DebugAgentDriver implements AgentDriver {
    * resume / sign-in override / hint). Returns a reply when handled, or null so
    * the caller falls back to a plain conversational answer.
    */
+  takeoverNode(nodeId: string): { ok: true } | { ok: false; error: string } {
+    if (!this.pipeline) return { ok: false, error: 'No active pipeline' };
+    return this.pipeline.takeoverNode(nodeId);
+  }
+
+  async handBackNode(nodeId: string): Promise<{ ok: true } | { ok: false; error: string }> {
+    if (!this.pipeline || !this.pipelineCtx) return { ok: false, error: 'No active pipeline' };
+    return this.pipeline.handBackNode(nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+  }
+
   async handleChatCommand(text: string): Promise<string | null> {
     if (!this.pipeline || !this.pipelineCtx) return null;
     const res = await this.pipeline.applyChatCommand(text, this.pipelineCtx.handle, this.pipelineCtx.prep);
