@@ -28,6 +28,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .m-typewriter-caret { animation: none; }
+    :root:not([data-motion='full']) .m-typewriter-caret { animation: none; }
   }
+  :root[data-motion='reduce'] .m-typewriter-caret { animation: none; }
 }

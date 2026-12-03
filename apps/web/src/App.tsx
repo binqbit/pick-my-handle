@@ -6,16 +6,18 @@ import { Atmosphere } from './atmosphere/Atmosphere.js';
 import { isPipelineActive } from './atmosphere/scene.js';
 import { usePageTransition } from './motion/usePageTransition.js';
 import { SearchPage } from './pages/SearchPage.js';
-import { PlanPage } from './pages/PlanPage.js';
-import { PreparationPage } from './pages/PreparationPage.js';
-import { LaunchPage } from './pages/LaunchPage.js';
 import { stageFromPath } from './stages/stages.js';
 import { useLaunch } from './state/LaunchContext.js';
 import { PipelineStatusProvider, usePipelineStatus } from './state/PipelineStatusContext.js';
 import { ChatDrawer, Header, Icon, Journey, Skeleton, ToastProvider } from './ui/index.js';
 import './styles/shell.css';
 
-// Late-journey stages load on demand.
+// Every stage after Search loads on demand (Search stays eager: home route, LCP).
+const PlanPage = lazy(() => import('./pages/PlanPage.js').then((m) => ({ default: m.PlanPage })));
+const PreparationPage = lazy(() =>
+  import('./pages/PreparationPage.js').then((m) => ({ default: m.PreparationPage })),
+);
+const LaunchPage = lazy(() => import('./pages/LaunchPage.js').then((m) => ({ default: m.LaunchPage })));
 const BrandPage = lazy(() => import('./pages/BrandPage.js').then((m) => ({ default: m.BrandPage })));
 const SecurityPage = lazy(() => import('./pages/SecurityPage.js').then((m) => ({ default: m.SecurityPage })));
 const RegistryPage = lazy(() => import('./pages/RegistryPage.js').then((m) => ({ default: m.RegistryPage })));

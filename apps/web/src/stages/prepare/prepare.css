@@ -217,7 +217,8 @@
   }
   .prep-cauldron.is-complete .prep-cauldron__glow {
     opacity: 0.35;
-    animation: prep-glow 2.8s var(--ease-inout) infinite alternate;
+    /* Swells a few times on completion, then rests at 0.35 (not a live indicator). */
+    animation: prep-glow 2.8s var(--ease-inout) 4 alternate;
   }
   @keyframes prep-glow {
     from { opacity: 0.25; }

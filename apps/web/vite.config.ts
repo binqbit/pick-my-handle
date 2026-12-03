@@ -8,6 +8,8 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: { port },
+    // dist/.vite/manifest.json lets scripts/check-budgets.mjs find the initial-load JS graph.
+    build: { manifest: true },
     test: {
       environment: 'jsdom',
       include: ['src/**/*.test.{ts,tsx}'],

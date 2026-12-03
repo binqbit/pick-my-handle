@@ -114,7 +114,21 @@
     scroll-behavior: auto;
   }
 
-  /* Under reduced motion every loop stops and entrances are opacity-only. */
+  /*
+   * Safety net: under reduced motion no animation repeats. Components stop
+   * their own loops (`animation: none`) and swap entrances to opacity-only;
+   * this catches anything they miss. Durations and transitions are left alone,
+   * so focus, pressed, and progress feedback still play.
+   */
+  @media (prefers-reduced-motion: reduce) {
+    :root:not([data-motion='full']) *,
+    :root:not([data-motion='full']) *::before,
+    :root:not([data-motion='full']) *::after {
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
   :root[data-motion='reduce'] *,
   :root[data-motion='reduce'] *::before,
   :root[data-motion='reduce'] *::after {

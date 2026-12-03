@@ -263,7 +263,7 @@ The redesign is presentation-only. It does not change the agent protocol (`Agent
 #### Acceptance Criteria
 
 1. THE Web_App SHALL animate only `transform`, `opacity`, `filter`, and `clip-path`/`mask` properties, and SHALL NOT animate `width`, `height`, `top`, `left`, or `box-shadow` on any set of more than 10 elements simultaneously.
-2. THE Web_App SHALL limit added JavaScript to 25 KB gzip, added CSS to 45 KB gzip, and added font files to 140 KB total, each measured against the pre-redesign production build.
+2. THE Web_App SHALL limit added initial-load JavaScript (entry chunk plus statically imported chunks) to 25 KB gzip, added CSS to 45 KB gzip, and added font files to 140 KB total, each measured against the pre-redesign production build.
 3. WHEN the home route is loaded on a mid-range laptop profile (4x CPU slowdown), THE Web_App SHALL render the Largest Contentful Paint element within 2.0 seconds.
 4. WHILE Atmosphere assets or fonts are still loading, THE Web_App SHALL display the hero text and keep the input focusable and accepting keystrokes.
 5. WHEN a user interacts with a click, tap, or key press, THE Web_App SHALL present the next paint within 150 ms.

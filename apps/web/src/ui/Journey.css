@@ -93,7 +93,8 @@
       color-mix(in srgb, var(--stage-glow) 22%, transparent) 45%,
       transparent 70%
     );
-    animation: journey-halo 3.2s var(--ease-inout) infinite;
+    /* Pulses a few times, then settles (only live indicators loop forever). */
+    animation: journey-halo 3.2s var(--ease-inout) 4;
   }
 
   @keyframes journey-halo {
@@ -234,7 +235,7 @@
   .journey__node[data-status='current'] { color: var(--ink-100); font-weight: 600; }
   .journey__node[data-status='current'] .journey__candle { transform: scale(1.08); }
   .journey__node[data-status='current'] .journey__flame {
-    animation: journey-flame 3.4s var(--ease-inout) infinite;
+    animation: journey-flame 3.4s var(--ease-inout) 4;
   }
   .journey__node[data-status='current'] .journey__sigil { color: var(--pumpkin-300); opacity: 1; }
 

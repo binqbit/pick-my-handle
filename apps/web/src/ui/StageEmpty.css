@@ -44,7 +44,8 @@
     border: var(--border-w) solid rgb(255 255 255 / 0.08);
     background: radial-gradient(circle, rgb(255 255 255 / 0.07) 0%, transparent 68%);
     box-shadow: 0 0 36px -8px var(--stage-glow), inset 0 0 20px -10px var(--stage-glow);
-    animation: m-breathe 4.8s var(--ease-inout) var(--d-slow) infinite;
+    /* A few breaths after the sigil draws on, then still (not a live indicator). */
+    animation: m-breathe 4.8s var(--ease-inout) var(--d-slow) 3;
   }
 
   .ui-stage-empty__icon {

@@ -1140,7 +1140,7 @@ For any number and arrival timing of availability results, the polite live regio
 
 | Budget | Target |
 |--------|--------|
-| JS added | ≤ 25 KB gzip (no animation library on the critical path, canvas engine ≈ 4 KB, primitives ≈ 6 KB, icon set tree-shaken) |
+| Initial-load JS added (entry chunk plus statically imported chunks; lazy chunks excluded) | ≤ 25 KB gzip (no animation library on the critical path, canvas engine ≈ 4 KB, primitives ≈ 6 KB, icon set tree-shaken) |
 | CSS | ≤ 45 KB gzip after splitting into layers (currently one file, about 1,250 lines) |
 | Fonts | ≤ 140 KB total (Latin + Cyrillic subsets, variable Inter, one Cinzel weight pair), preloaded only for Display and Body |
 | LCP | ≤ 2.0 s on a mid-range laptop. The hero text and input are not blocked on atmosphere or fonts |

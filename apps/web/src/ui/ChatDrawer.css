@@ -63,7 +63,8 @@
   .ui-chat-launcher:active { transform: scale(0.96); }
   .ui-chat-launcher.is-open { color: var(--ink-100); }
 
-  .ui-chat-launcher__wisp { animation: ui-chat-wisp-float 3.2s var(--ease-inout) infinite; }
+  /* Decorative, so it floats a few times and settles (only live indicators loop). */
+  .ui-chat-launcher__wisp { animation: ui-chat-wisp-float 3.2s var(--ease-inout) 3; }
 
   .ui-chat-launcher__badge {
     position: absolute;
@@ -270,10 +271,14 @@
     transform: none;
   }
   @media (prefers-reduced-motion: reduce) {
-    .ui-chat-launcher__badge,
-    .ui-chat-launcher__wisp,
-    .ui-chat__d {
+    :root:not([data-motion='full']) .ui-chat-launcher__badge,
+    :root:not([data-motion='full']) .ui-chat-launcher__wisp,
+    :root:not([data-motion='full']) .ui-chat__d {
       animation: none;
+    }
+    :root:not([data-motion='full']) .ui-chat-launcher:hover,
+    :root:not([data-motion='full']) .ui-chat-launcher:active {
+      transform: none;
     }
   }
 

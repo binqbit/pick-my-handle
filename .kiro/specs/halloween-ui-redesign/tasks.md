@@ -339,7 +339,7 @@ Conventions used throughout:
 - [x] 12. Checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
-- [ ] 13. Redesign the Register stage
+- [x] 13. Redesign the Register stage
   - [x] 13.1 Implement reorder logic in `src/stages/launch/reorder.ts`
     - `isMovable(status)` (not `done` / `failed`), pure `keyboardReorder(nodes, grabbedId, key)` per the design algorithm returning `{ nodes, announcement }`, `reorderPayload(nodes)` returning movable ids in order, and a `mouseDrop(nodes, fromId, toIndex)` helper used by the existing drag handlers so both paths share `reorderPayload`
     - Keyboard session state: pick up on Space, move on ArrowUp/ArrowDown, drop on Space (sends payload), Esc restores the original order and sends nothing
@@ -375,7 +375,7 @@ Conventions used throughout:
     - `src/ui/LiveViewFrame.tsx`: scrying-glass border, `ecto` LIVE badge with pulsing dot, Control/Watch mode indicator, iris-open `clip-path` entrance from the View button origin; wraps `SandboxView` with no event handlers on the wrapper
     - _Requirements: 3.8, 11.9_
 
-  - [-] 13.8 Recompose `LaunchPage`
+  - [x] 13.8 Recompose `LaunchPage`
     - `StageHeader`, pre-launch ritual "Start launch" button (explained-disabled with copyable command when the agent is offline), `PipelineNode` grid, SVG rail memoised on node order (hidden below 720px), agent wisp moving to the active node, summary strip ("N / M done" ring gauge + `CountUp`, "Pause all" calling the existing `stopAgent`)
     - Wire `detectNewNeedsHuman` to `scrollIntoView`, `AttentionBanner`, and the live region; wire `keyboardReorder` / `mouseDrop` to the existing `pipelineReorder` send; wrap `SandboxView` in `LiveViewFrame`
     - When all nodes are `done`: lanterns light in a wave, headline "The circle is complete", CTA navigating to `/brand`
@@ -423,8 +423,8 @@ Conventions used throughout:
     - Tab moves out of the open drawer (no trap); `Esc` closes and focuses the launcher; only the newest agent reply uses `Typewriter`
     - _Requirements: 14.17, 3.5_
 
-- [ ] 16. Accessibility and performance polish
-  - [ ] 16.1 Audit reduced motion and infinite animations
+- [x] 16. Accessibility and performance polish
+  - [x] 16.1 Audit reduced motion and infinite animations
     - Ensure the global reduced-motion rules in `motion.css` and component CSS stop all infinite loops, make entrances opacity-only, zero stagger, and keep focus/pressed/progress feedback
     - Restrict `animation-iteration-count: infinite` to atmosphere, `online` / `connecting` presence, and live indicators; enforce ≤ 12px parallax and ≤ 3 flashes per second
     - Fix any `width` / `height` / `top` / `left` / `box-shadow` animations found on lists
@@ -435,12 +435,12 @@ Conventions used throughout:
     - For every stage route rendered with `reduced = true`, no `<canvas>` exists, `data-dir` is never set, `startViewTransition` is never called, `Typewriter` text is complete, and no element carries an infinite-animation class other than the (non-animated) agent-status indicator
     - **Validates: Requirements 3.8, 14.1, 14.2, 14.3, 14.4**
 
-  - [ ] 16.3 Remove unused legacy code and styles
+  - [x] 16.3 Remove unused legacy code and styles
     - Delete `components/Stepper.tsx`, `components/ComingSoon.tsx`, `components/Atmosphere.tsx`, and `components/AvailabilityCard.tsx` once no imports remain
     - Remove `pmh-*` rules from the legacy layer only where a search shows no remaining references; keep any still-used class
     - _Requirements: 1.10_
 
-  - [ ] 16.4 Add the bundle budget check
+  - [x] 16.4 Add the bundle budget check
     - `apps/web/scripts/check-budgets.mjs` reusing `measure-bundle.mjs`: fail if added JS > 25 KB gzip, added CSS > 45 KB gzip, or added fonts > 140 KB versus `budget-baseline.json`; verify Brand, Security, Registry, and the atmosphere engine are separate chunks; add a `budget` script
     - _Requirements: 15.2, 15.9, 15.10_
 
@@ -453,7 +453,7 @@ Conventions used throughout:
     - Measure layout-shift entries when a `Button` enters `loading` and when skeletons are replaced by `SpiritCard`s; each replacement contributes < 0.02 CLS
     - **Validates: Requirements 15.7**
 
-- [ ] 17. Final checkpoint - Ensure all tests pass
+- [x] 17. Final checkpoint - Ensure all tests pass
   - Ensure all tests pass, ask the user if questions arise.
 
 ## Notes

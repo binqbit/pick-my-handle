@@ -70,7 +70,6 @@
 @layer utilities {
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
     .surface-glass,
-    .pmh-header,
     .pmh-sv-overlay {
       background: var(--glass-bg-opaque);
     }
@@ -78,7 +77,6 @@
 
   @media (prefers-reduced-transparency: reduce) {
     .surface-glass,
-    .pmh-header,
     .pmh-sv-overlay {
       background: var(--glass-bg-opaque);
       -webkit-backdrop-filter: none;
@@ -98,7 +96,6 @@
     }
 
     .surface-glass,
-    .pmh-header,
     .pmh-sv-overlay {
       background: var(--glass-bg-opaque);
       -webkit-backdrop-filter: none;
@@ -109,15 +106,10 @@
       backdrop-filter: none;
     }
 
-    /* Thicken 1px borders. Wider accent borders (state stripe, spinner) keep their width. */
-    [class*='pmh-']:not(.pmh-avail, .pmh-sv-spinner),
+    /* Thicken 1px borders. The spinner keeps its wider accent border. */
+    [class*='pmh-']:not(.pmh-sv-spinner),
     code {
       border-width: var(--border-w);
-    }
-    .pmh-avail {
-      border-top-width: var(--border-w);
-      border-right-width: var(--border-w);
-      border-bottom-width: var(--border-w);
     }
   }
 
@@ -125,14 +117,11 @@
   @media (forced-colors: active) {
     body::before,
     body::after,
-    .surface-grain::before,
-    .pmh-bg,
-    .pmh-particles {
+    .surface-grain::before {
       display: none;
     }
 
     .surface-glass,
-    .pmh-header,
     .pmh-sv-overlay,
     .pmh-chat-scrim {
       -webkit-backdrop-filter: none;
