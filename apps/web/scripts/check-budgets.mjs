@@ -69,7 +69,8 @@ const gzipOf = (path) => gzipSync(readFileSync(path), { level: 9 }).length;
 
 function main() {
   const distIdx = process.argv.indexOf('--dist');
-  const distDir = distIdx !== -1 ? resolve(process.cwd(), process.argv[distIdx + 1]) : join(APP_DIR, 'dist');
+  const distDir =
+    distIdx !== -1 ? resolve(process.cwd(), process.argv[distIdx + 1]) : join(APP_DIR, 'dist');
   const baseline = JSON.parse(readFileSync(join(APP_DIR, 'budget-baseline.json'), 'utf8'));
   const current = measureBundle(distDir);
   const initialFiles = initialJsFiles(distDir);
@@ -78,10 +79,30 @@ function main() {
 
   const budgets = [
     // Pre-redesign build had one JS file, so baseline initial JS = baseline total JS.
-    { metric: 'Initial JS (gzip)', base: baseline.totals.js.gzip, now: initialJsGzip, budget: 25 * KB },
-    { metric: 'CSS (gzip)', base: baseline.totals.css.gzip, now: current.totals.css.gzip, budget: 45 * KB },
-    { metric: 'Fonts (raw)', base: baseline.totals.fonts.raw, now: current.totals.fonts.raw, budget: 140 * KB },
-    { metric: 'All JS (gzip)', base: baseline.totals.js.gzip, now: current.totals.js.gzip, budget: null },
+    {
+      metric: 'Initial JS (gzip)',
+      base: baseline.totals.js.gzip,
+      now: initialJsGzip,
+      budget: 25 * KB,
+    },
+    {
+      metric: 'CSS (gzip)',
+      base: baseline.totals.css.gzip,
+      now: current.totals.css.gzip,
+      budget: 45 * KB,
+    },
+    {
+      metric: 'Fonts (raw)',
+      base: baseline.totals.fonts.raw,
+      now: current.totals.fonts.raw,
+      budget: 140 * KB,
+    },
+    {
+      metric: 'All JS (gzip)',
+      base: baseline.totals.js.gzip,
+      now: current.totals.js.gzip,
+      budget: null,
+    },
   ];
 
   console.log('Bundle budgets (1 KB = 1024 bytes; added = current - baseline)\n');
@@ -94,7 +115,14 @@ function main() {
       if (!ok) failed = true;
       result = ok ? 'PASS' : 'FAIL';
     }
-    rows.push([b.metric, fmtKB(b.base), fmtKB(b.now), fmtKB(added), b.budget === null ? '-' : fmtKB(b.budget), result]);
+    rows.push([
+      b.metric,
+      fmtKB(b.base),
+      fmtKB(b.now),
+      fmtKB(added),
+      b.budget === null ? '-' : fmtKB(b.budget),
+      result,
+    ]);
   }
   console.log(pad(rows));
 

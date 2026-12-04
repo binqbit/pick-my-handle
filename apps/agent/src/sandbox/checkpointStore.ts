@@ -24,7 +24,11 @@ export class CheckpointStore {
 
   async save(cp: AutomationCheckpoint): Promise<void> {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(this.fileFor(cp.service, cp.idempotencyKey), JSON.stringify(cp, null, 2), 'utf8');
+    await writeFile(
+      this.fileFor(cp.service, cp.idempotencyKey),
+      JSON.stringify(cp, null, 2),
+      'utf8',
+    );
   }
 
   async load(service: ServiceId, idempotencyKey: string): Promise<AutomationCheckpoint | null> {

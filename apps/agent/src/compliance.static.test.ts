@@ -28,7 +28,9 @@ function tsFiles(dir: string): string[] {
 const DRIVER = 'patch' + 'right';
 const IMPORT_DRIVER = new RegExp(`from\\s+['"]${DRIVER}['"]|import\\(\\s*['"]${DRIVER}['"]\\s*\\)`);
 const IMPORT_STEALTH = /from\s+['"]\.\/stealth\.js['"]|import\(\s*['"]\.\/stealth\.js['"]\s*\)/;
-const HUMAN_HELPERS = new RegExp(['human' + 'Click', 'human' + 'Type', 'human' + 'Pause'].map((n) => `\\b${n}\\b`).join('|'));
+const HUMAN_HELPERS = new RegExp(
+  ['human' + 'Click', 'human' + 'Type', 'human' + 'Pause'].map((n) => `\\b${n}\\b`).join('|'),
+);
 
 function offenders(re: RegExp): string[] {
   return tsFiles(SRC)
@@ -38,7 +40,10 @@ function offenders(re: RegExp): string[] {
 
 describe('Property 1 (static): the agent ships no evasion dependency', () => {
   it('apps/agent/package.json does not depend on the stealth driver', () => {
-    const pkg = JSON.parse(readFileSync(PKG, 'utf8')) as Record<string, Record<string, string> | undefined>;
+    const pkg = JSON.parse(readFileSync(PKG, 'utf8')) as Record<
+      string,
+      Record<string, string> | undefined
+    >;
     const deps = { ...pkg.dependencies, ...pkg.devDependencies, ...pkg.optionalDependencies };
     expect(Object.keys(deps)).not.toContain(DRIVER);
   });
@@ -56,12 +61,22 @@ describe('Property 1 (static): the agent ships no evasion dependency', () => {
   });
 
   it('planner prompt for goal=brand forbids security changes and account deletion', () => {
-    const src = readFileSync(join(SRC, 'pipeline', 'decision', 'planner.ts'), 'utf8').replace(/'\s*\+\s*\n\s*'/g, '');
+    const src = readFileSync(join(SRC, 'pipeline', 'decision', 'planner.ts'), 'utf8').replace(
+      /'\s*\+\s*\n\s*'/g,
+      '',
+    );
     const m = src.match(/If goal="brand"[\s\S]*?(?=If the input has "userInstruction")/);
     expect(m).not.toBeNull();
     const brand = m![0];
     expect(brand).toMatch(/MUST NOT change the password/);
-    for (const word of ['e-mail', 'phone number', 'two-factor', '2FA', 'security setting', 'delete the account']) {
+    for (const word of [
+      'e-mail',
+      'phone number',
+      'two-factor',
+      '2FA',
+      'security setting',
+      'delete the account',
+    ]) {
       expect(brand).toContain(word);
     }
   });

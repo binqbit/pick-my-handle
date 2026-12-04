@@ -54,7 +54,12 @@ interface Hit {
   text: string;
 }
 
-function scan(files: string[], re: RegExp, root: string, allow?: (line: string, file: string) => boolean): Hit[] {
+function scan(
+  files: string[],
+  re: RegExp,
+  root: string,
+  allow?: (line: string, file: string) => boolean,
+): Hit[] {
   const hits: Hit[] = [];
   for (const f of files) {
     const lines = stripComments(readFileSync(f, 'utf8')).split('\n');
@@ -102,8 +107,13 @@ describe('static audit: forbidden patterns are absent from production code', () 
   it('dispatchEvent is only used for agent-driven native <select> change in browserSandbox.ts', () => {
     // Allowed: browserSandbox.ts applyFormAction fires `change` after the agent
     // selects a native <option>. That is agent automation, not manual input.
-    const hits = scan(agentFiles, /\bdispatchEvent\s*\(/, AGENT_SRC, (line, file) =>
-      file === join('sandbox', 'browserSandbox.ts') && /dispatchEvent\(\s*['"]change['"]\s*\)/.test(line),
+    const hits = scan(
+      agentFiles,
+      /\bdispatchEvent\s*\(/,
+      AGENT_SRC,
+      (line, file) =>
+        file === join('sandbox', 'browserSandbox.ts') &&
+        /dispatchEvent\(\s*['"]change['"]\s*\)/.test(line),
     );
     expect(hits).toEqual([]);
   });
@@ -117,11 +127,19 @@ describe('static audit: forbidden patterns are absent from production code', () 
   });
 
   it('no request interception via .route( that could rewrite bodies (Req 9.2, 10.2)', () => {
-    expect(scan(agentFiles, /\.(route|routeFromHAR|routeWebSocket)\s*\(|setRequestInterception|Fetch\.enable/, AGENT_SRC)).toEqual([]);
+    expect(
+      scan(
+        agentFiles,
+        /\.(route|routeFromHAR|routeWebSocket)\s*\(|setRequestInterception|Fetch\.enable/,
+        AGENT_SRC,
+      ),
+    ).toEqual([]);
   });
 
   it('no <iframe> embedding target sites in agent or web production code (Req 10.2)', () => {
     expect(scan(agentFiles, /<iframe\b/i, AGENT_SRC)).toEqual([]);
-    expect(scan(webFiles, /<iframe\b|createElement\(\s*['"]iframe['"]\s*\)/i, WEB_ROOT)).toEqual([]);
+    expect(scan(webFiles, /<iframe\b|createElement\(\s*['"]iframe['"]\s*\)/i, WEB_ROOT)).toEqual(
+      [],
+    );
   });
 });

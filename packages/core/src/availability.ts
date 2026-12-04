@@ -5,7 +5,7 @@ import type {
   NamingRule,
   ResultSource,
   ServiceDescriptor,
-} from "./types.js";
+} from './types.js';
 
 /** Default per-check timeout (ms). A slow provider must never stall the report. */
 export const DEFAULT_TIMEOUT = 8000;
@@ -17,7 +17,7 @@ export const DEFAULT_TIMEOUT = 8000;
  */
 export interface ServiceProvider {
   checkAvailability(name: Handle): Promise<{
-    kind: "available" | "taken" | "invalid" | "unverified";
+    kind: 'available' | 'taken' | 'invalid' | 'unverified';
     reason?: string;
   }>;
 }
@@ -48,14 +48,11 @@ export function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 
 function describe(e: unknown): string {
   if (e instanceof Error) return e.message;
-  return typeof e === "string" ? e : "unknown error";
+  return typeof e === 'string' ? e : 'unknown error';
 }
 
 /** First naming rule the name violates, or undefined if all pass. */
-function firstFailingRule(
-  name: Handle,
-  rules: NamingRule[],
-): string | undefined {
+function firstFailingRule(name: Handle, rules: NamingRule[]): string | undefined {
   for (const rule of rules) {
     if (!rule.test(name)) return rule.description;
   }
@@ -63,8 +60,8 @@ function firstFailingRule(
 }
 
 function sourceFor(svc: ServiceDescriptor): ResultSource {
-  if (svc.mode === "test") return { kind: "test" };
-  return { kind: "platform", via: svc.capability === "api" ? "api" : "browser" };
+  if (svc.mode === 'test') return { kind: 'test' };
+  return { kind: 'platform', via: svc.capability === 'api' ? 'api' : 'browser' };
 }
 
 function mk(
@@ -104,26 +101,26 @@ export async function resolveAvailability(
 
   const ruleError = firstFailingRule(name, svc.namingRules ?? []);
   if (ruleError) {
-    return mk(svc, name, "invalid", ruleError, source);
+    return mk(svc, name, 'invalid', ruleError, source);
   }
 
   try {
     const raw = await withTimeout(provider.checkAvailability(name), timeoutMs);
     switch (raw.kind) {
-      case "available":
-        return mk(svc, name, "available", undefined, source);
-      case "taken":
-        return mk(svc, name, "taken", undefined, source);
-      case "invalid":
-        return mk(svc, name, "invalid", raw.reason ?? "invalid name", source);
-      case "unverified":
-        return mk(svc, name, "unverified", raw.reason ?? "unverified", source);
+      case 'available':
+        return mk(svc, name, 'available', undefined, source);
+      case 'taken':
+        return mk(svc, name, 'taken', undefined, source);
+      case 'invalid':
+        return mk(svc, name, 'invalid', raw.reason ?? 'invalid name', source);
+      case 'unverified':
+        return mk(svc, name, 'unverified', raw.reason ?? 'unverified', source);
       default:
         // Defensive: any shape outside the contract is ambiguous, not available.
-        return mk(svc, name, "unverified", "ambiguous response", source);
+        return mk(svc, name, 'unverified', 'ambiguous response', source);
     }
   } catch (e) {
     // Timeout or thrown error => unverified, NEVER available.
-    return mk(svc, name, "unverified", describe(e), source);
+    return mk(svc, name, 'unverified', describe(e), source);
   }
 }

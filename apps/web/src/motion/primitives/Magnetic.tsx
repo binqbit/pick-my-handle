@@ -68,7 +68,11 @@ export const Magnetic = forwardRef<HTMLSpanElement, MagneticProps>(function Magn
         frame = 0;
         if (!last) return;
         const r = el.getBoundingClientRect();
-        const { x, y } = magneticOffset(last.x - (r.left + r.width / 2), last.y - (r.top + r.height / 2), strength);
+        const { x, y } = magneticOffset(
+          last.x - (r.left + r.width / 2),
+          last.y - (r.top + r.height / 2),
+          strength,
+        );
         el.dataset.magneticActive = '';
         el.style.setProperty('--mag-x', `${x.toFixed(2)}px`);
         el.style.setProperty('--mag-y', `${y.toFixed(2)}px`);

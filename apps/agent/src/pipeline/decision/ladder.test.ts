@@ -23,7 +23,13 @@ const item = (ref: string, label: string, extra: Partial<Item> = {}): Item => ({
 
 describe('ladder step ordering', () => {
   it('defines the order click, scroll, wait, tryAnotherPath, useAnotherOption', () => {
-    expect([...LADDER_ORDER]).toEqual(['click', 'scroll', 'wait', 'tryAnotherPath', 'useAnotherOption']);
+    expect([...LADDER_ORDER]).toEqual([
+      'click',
+      'scroll',
+      'wait',
+      'tryAnotherPath',
+      'useAnotherOption',
+    ]);
   });
 
   it('walks through the steps in order via advance', () => {

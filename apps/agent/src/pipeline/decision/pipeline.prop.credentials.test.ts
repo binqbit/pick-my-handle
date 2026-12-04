@@ -15,7 +15,10 @@ const maybeIdentArb = fc.option(identArb, { nil: undefined });
 
 function build() {
   return fakeSandbox({
-    interactables: [inputItem('pmh1', 'Email', { inputType: 'email' }), buttonItem('pmh2', 'Continue')],
+    interactables: [
+      inputItem('pmh1', 'Email', { inputType: 'email' }),
+      buttonItem('pmh2', 'Continue'),
+    ],
   });
 }
 
@@ -90,7 +93,12 @@ describe('Property 12: credentials request iff login needs are unmet', () => {
         const { agent } = makeAgent({
           planner: [{ actions: [], credentialsRequest: { service: serviceName } }],
         });
-        const outcome = await agent.drive(fake.sandbox, brandProfile(), { goal: 'login', serviceName, email, password }, 3);
+        const outcome = await agent.drive(
+          fake.sandbox,
+          brandProfile(),
+          { goal: 'login', serviceName, email, password },
+          3,
+        );
         expect(outcome.status).toBe('credentialsRequest');
       }),
       { numRuns: 100 },

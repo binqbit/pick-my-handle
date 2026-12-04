@@ -40,7 +40,9 @@ describe('initialTier', () => {
 
 describe('tierForFx / effectiveTier', () => {
   it('maps fx quality to tiers', () => {
-    expect([tierForFx('high'), tierForFx('medium'), tierForFx('low'), tierForFx('off')]).toEqual([0, 1, 2, 3]);
+    expect([tierForFx('high'), tierForFx('medium'), tierForFx('low'), tierForFx('off')]).toEqual([
+      0, 1, 2, 3,
+    ]);
   });
 
   it('takes the more conservative tier', () => {

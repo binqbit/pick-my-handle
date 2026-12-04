@@ -64,8 +64,20 @@
     opacity: 0.8;
     transition: opacity var(--d-ritual) var(--ease-inout);
     background:
-      radial-gradient(circle at 50% 50%, rgb(255 250 236 / 0.95) 0 12px, rgb(243 234 217 / 0.9) 28px, rgb(214 198 170 / 0.85) 31px, transparent 32.5px),
-      radial-gradient(circle at 50% 50%, rgb(243 234 217 / 0.16) 0 38px, rgb(205 191 159 / 0.07) 70px, rgb(180 150 220 / 0.03) 120px, transparent 175px);
+      radial-gradient(
+        circle at 50% 50%,
+        rgb(255 250 236 / 0.95) 0 12px,
+        rgb(243 234 217 / 0.9) 28px,
+        rgb(214 198 170 / 0.85) 31px,
+        transparent 32.5px
+      ),
+      radial-gradient(
+        circle at 50% 50%,
+        rgb(243 234 217 / 0.16) 0 38px,
+        rgb(205 191 159 / 0.07) 70px,
+        rgb(180 150 220 / 0.03) 120px,
+        transparent 175px
+      );
   }
   /* Craters: two darker smudges on the disc. */
   .atmo__moon::after {
@@ -79,7 +91,9 @@
   }
   /* Keep text over the moon readable where the content column reaches it. */
   @media (max-width: 1240px) {
-    .atmo__moon { opacity: 0.45; }
+    .atmo__moon {
+      opacity: 0.45;
+    }
   }
   .atmo[data-agent='offline'] .atmo__moon {
     opacity: 0.35;
@@ -118,16 +132,29 @@
   }
 
   @keyframes atmo-fog-a {
-    from { transform: translate3d(-6vw, 0, 0) scale(1); }
-    to { transform: translate3d(8vw, -2vh, 0) scale(1.08); }
+    from {
+      transform: translate3d(-6vw, 0, 0) scale(1);
+    }
+    to {
+      transform: translate3d(8vw, -2vh, 0) scale(1.08);
+    }
   }
   @keyframes atmo-fog-b {
-    from { transform: translate3d(7vw, 1vh, 0) scale(1.05); }
-    to { transform: translate3d(-9vw, -1vh, 0) scale(1); }
+    from {
+      transform: translate3d(7vw, 1vh, 0) scale(1.05);
+    }
+    to {
+      transform: translate3d(-9vw, -1vh, 0) scale(1);
+    }
   }
   @keyframes atmo-fog-pulse {
-    0%, 100% { opacity: var(--atmo-fog); }
-    50% { opacity: calc(var(--atmo-fog) * 0.55); }
+    0%,
+    100% {
+      opacity: var(--atmo-fog);
+    }
+    50% {
+      opacity: calc(var(--atmo-fog) * 0.55);
+    }
   }
 
   /* ── L2 canvas ────────────────────────────────────────────────────────── */
@@ -150,24 +177,48 @@
     inset-block-end: -16px;
     block-size: clamp(170px, 34vh, 340px);
     --k: 1;
-    transform: translate3d(calc(var(--atmo-px, 0px) * var(--k)), calc(var(--atmo-py, 0px) * var(--k)), 0);
+    transform: translate3d(
+      calc(var(--atmo-px, 0px) * var(--k)),
+      calc(var(--atmo-py, 0px) * var(--k)),
+      0
+    );
     transition: transform 700ms var(--ease-out);
   }
-  .atmo__depth--far { --k: 0.35; }
-  .atmo__depth--mid { --k: 0.65; }
+  .atmo__depth--far {
+    --k: 0.35;
+  }
+  .atmo__depth--mid {
+    --k: 0.65;
+  }
 
   .atmo__sil {
     display: block;
     inline-size: 100%;
     block-size: 100%;
   }
-  .atmo__sil--far { fill: #1b1030; stroke: #1b1030; }
-  .atmo__sil--mid { fill: #120a20; stroke: #120a20; }
-  .atmo__sil--near { fill: #0a0613; stroke: #0a0613; }
+  .atmo__sil--far {
+    fill: #1b1030;
+    stroke: #1b1030;
+  }
+  .atmo__sil--mid {
+    fill: #120a20;
+    stroke: #120a20;
+  }
+  .atmo__sil--near {
+    fill: #0a0613;
+    stroke: #0a0613;
+  }
   .atmo__sil path,
-  .atmo__sil rect { stroke: none; }
-  .atmo__sil .atmo__tree path { fill: none; stroke: #120a20; }
-  .atmo__sil-cut { fill: #160c27; }
+  .atmo__sil rect {
+    stroke: none;
+  }
+  .atmo__sil .atmo__tree path {
+    fill: none;
+    stroke: #120a20;
+  }
+  .atmo__sil-cut {
+    fill: #160c27;
+  }
 
   /* Lit windows and lantern eyes: dim warm points with a slow candle flicker. */
   .atmo__window,
@@ -209,21 +260,39 @@
     animation: atmo-bat-flap 360ms ease-in-out infinite alternate;
   }
   @keyframes atmo-bat-ltr {
-    from { transform: translate3d(-80px, 0, 0) scale(var(--bat-scale, 1)); }
-    to { transform: translate3d(calc(100vw + 80px), -6vh, 0) scale(var(--bat-scale, 1)); }
+    from {
+      transform: translate3d(-80px, 0, 0) scale(var(--bat-scale, 1));
+    }
+    to {
+      transform: translate3d(calc(100vw + 80px), -6vh, 0) scale(var(--bat-scale, 1));
+    }
   }
   @keyframes atmo-bat-rtl {
-    from { transform: translate3d(calc(100vw + 80px), 0, 0) scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1)); }
-    to { transform: translate3d(-80px, -6vh, 0) scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1)); }
+    from {
+      transform: translate3d(calc(100vw + 80px), 0, 0)
+        scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1));
+    }
+    to {
+      transform: translate3d(-80px, -6vh, 0)
+        scale(calc(-1 * var(--bat-scale, 1)), var(--bat-scale, 1));
+    }
   }
   @keyframes atmo-bat-bob {
-    from { transform: translate3d(0, -6px, 0); }
-    to { transform: translate3d(0, 6px, 0); }
+    from {
+      transform: translate3d(0, -6px, 0);
+    }
+    to {
+      transform: translate3d(0, 6px, 0);
+    }
   }
   /* About 1.4 wingbeats per second: a shape change, never a luminance flash. */
   @keyframes atmo-bat-flap {
-    from { transform: scaleY(1); }
-    to { transform: scaleY(0.45); }
+    from {
+      transform: scaleY(1);
+    }
+    to {
+      transform: scaleY(0.45);
+    }
   }
 
   /* Offline desaturates the whole scene ("the house is quiet"). */

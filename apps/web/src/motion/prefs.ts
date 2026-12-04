@@ -47,7 +47,9 @@ export function parsePrefs(raw: string | null): UiPrefs {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return { ...DEFAULT_PREFS };
   const rec = data as Record<string, unknown>;
   return {
-    userOverride: isMotionOverride(rec.userOverride) ? rec.userOverride : DEFAULT_PREFS.userOverride,
+    userOverride: isMotionOverride(rec.userOverride)
+      ? rec.userOverride
+      : DEFAULT_PREFS.userOverride,
     fxQuality: isFxQuality(rec.fxQuality) ? rec.fxQuality : DEFAULT_PREFS.fxQuality,
   };
 }
@@ -78,7 +80,10 @@ export function loadPrefs(storage: PrefsStorage | null = defaultStorage()): UiPr
 }
 
 /** Writes prefs; returns false when storage is unavailable or full. */
-export function savePrefs(prefs: UiPrefs, storage: PrefsStorage | null = defaultStorage()): boolean {
+export function savePrefs(
+  prefs: UiPrefs,
+  storage: PrefsStorage | null = defaultStorage(),
+): boolean {
   if (!storage) return false;
   try {
     storage.setItem(UI_PREFS_KEY, serializePrefs(prefs));

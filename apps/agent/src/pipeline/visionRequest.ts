@@ -29,7 +29,10 @@ export function buildUserMessage(
     role: 'user',
     content: [
       { type: 'text', text },
-      { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${screenshotBase64}`, detail } },
+      {
+        type: 'image_url',
+        image_url: { url: `data:image/jpeg;base64,${screenshotBase64}`, detail },
+      },
     ],
   };
 }

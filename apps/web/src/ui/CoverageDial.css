@@ -10,7 +10,12 @@
     margin-inline: auto;
     pointer-events: none;
   }
-  .ui-dial__svg { display: block; inline-size: 100%; block-size: 100%; overflow: visible; }
+  .ui-dial__svg {
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+  }
 
   .ui-dial__core {
     fill: hsl(var(--stage-hue) 80% 55% / 0.18);
@@ -56,23 +61,47 @@
     animation: ui-dial-draw var(--d-slow) var(--ease-out) both;
     animation-delay: calc(var(--i, 0) * 60ms);
   }
-  .ui-dial__ring[data-lit] .ui-dial__rune { fill: var(--bone-100); opacity: 0.9; }
-  .ui-dial__ring[data-selected] .ui-dial__glow { stroke-width: 3.5; }
+  .ui-dial__ring[data-lit] .ui-dial__rune {
+    fill: var(--bone-100);
+    opacity: 0.9;
+  }
+  .ui-dial__ring[data-selected] .ui-dial__glow {
+    stroke-width: 3.5;
+  }
 
   @keyframes ui-dial-draw {
-    from { stroke-dashoffset: 100; }
-    to { stroke-dashoffset: 0; }
+    from {
+      stroke-dashoffset: 100;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
   }
 
   /* Reduced motion: rings fade in only, no stroke drawing. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-dial__ring[data-lit] .ui-dial__glow { animation: none; transition-delay: 0ms; }
+    :root:not([data-motion='full']) .ui-dial__ring[data-lit] .ui-dial__glow {
+      animation: none;
+      transition-delay: 0ms;
+    }
   }
-  :root[data-motion='reduce'] .ui-dial__ring[data-lit] .ui-dial__glow { animation: none; transition-delay: 0ms; }
+  :root[data-motion='reduce'] .ui-dial__ring[data-lit] .ui-dial__glow {
+    animation: none;
+    transition-delay: 0ms;
+  }
 
   @media (forced-colors: active) {
-    .ui-dial__base, .ui-dial__core { stroke: GrayText; fill: none; }
-    .ui-dial__glow { stroke: Highlight; filter: none; }
-    .ui-dial__rune { fill: CanvasText; }
+    .ui-dial__base,
+    .ui-dial__core {
+      stroke: GrayText;
+      fill: none;
+    }
+    .ui-dial__glow {
+      stroke: Highlight;
+      filter: none;
+    }
+    .ui-dial__rune {
+      fill: CanvasText;
+    }
   }
 }

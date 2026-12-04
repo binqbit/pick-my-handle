@@ -42,7 +42,9 @@ export interface AgentDriver {
    * guard and return the current page state (active tab URL, frame) and guard
    * state for the UI (Req 2.9). Null when unknown.
    */
-  reconnectView?(viewKey: string): { url: string; frame: string; submitState: SubmitGuardState } | null;
+  reconnectView?(
+    viewKey: string,
+  ): { url: string; frame: string; submitState: SubmitGuardState } | null;
   /** The user's answer about an undetermined form submission (Req 5.12). */
   confirmSubmitOutcome?(
     viewKey: string,

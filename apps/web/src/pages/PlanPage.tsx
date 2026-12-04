@@ -27,9 +27,21 @@ import { PlanRow } from '../stages/plan/PlanRow.js';
 import '../stages/plan/plan.css';
 
 const MODES: { id: CoverageMode; name: string; desc: string }[] = [
-  { id: 'mandatoryOnly', name: 'Mandatory', desc: 'The top services that fit your brand right now.' },
-  { id: 'mandatoryPlusFuture', name: 'Mandatory + future', desc: 'The essentials plus ones to grow into.' },
-  { id: 'all', name: 'All supported', desc: 'Claim the name everywhere — priority fit first, then the rest.' },
+  {
+    id: 'mandatoryOnly',
+    name: 'Mandatory',
+    desc: 'The top services that fit your brand right now.',
+  },
+  {
+    id: 'mandatoryPlusFuture',
+    name: 'Mandatory + future',
+    desc: 'The essentials plus ones to grow into.',
+  },
+  {
+    id: 'all',
+    name: 'All supported',
+    desc: 'Claim the name everywhere — priority fit first, then the rest.',
+  },
 ];
 
 /** Dial rings, innermost first (each mode nests the previous one). */
@@ -212,7 +224,12 @@ export function PlanPage() {
       />
 
       {/* Brand description — prefilled from search if it was a description. */}
-      <Card surface="parchment" as="section" className="plan-brief" aria-labelledby="plan-brief-title">
+      <Card
+        surface="parchment"
+        as="section"
+        className="plan-brief"
+        aria-labelledby="plan-brief-title"
+      >
         <div className="plan-brief__head">
           <span className="plan-brief__icon" aria-hidden="true">
             <Icon name="plan" size={22} />
@@ -225,7 +242,11 @@ export function PlanPage() {
               Tell us what your brand is — we'll prioritize the services that fit it.
             </p>
           </div>
-          <span className="plan-stamp" data-ai={rankEnriched || undefined} data-busy={isRanking || undefined}>
+          <span
+            className="plan-stamp"
+            data-ai={rankEnriched || undefined}
+            data-busy={isRanking || undefined}
+          >
             {rankEnriched || isRanking ? (
               <Badge kind="ai">{isRanking ? 'ranking…' : 'AI-ranked'}</Badge>
             ) : (
@@ -283,7 +304,8 @@ export function PlanPage() {
 
       <section className="plan-group" aria-labelledby="plan-services-title">
         <h2 id="plan-services-title" className="plan-section-title">
-          Services — <CountUp to={servicesOn} /> of <CountUp to={serviceRows.length} /> will be attempted
+          Services — <CountUp to={servicesOn} /> of <CountUp to={serviceRows.length} /> will be
+          attempted
         </h2>
         <ul className="plan-list">
           {serviceRows.map((p, i) => (

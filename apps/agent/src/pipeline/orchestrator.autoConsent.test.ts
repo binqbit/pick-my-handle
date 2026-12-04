@@ -40,7 +40,12 @@ function harness(outcomes: unknown[]) {
     },
     currentUrl: () => url,
     async snapshot() {
-      return { sessionId: 's', service: 'email', storageState: { cookies: [], origins: [] }, lastUrl: url };
+      return {
+        sessionId: 's',
+        service: 'email',
+        storageState: { cookies: [], origins: [] },
+        lastUrl: url,
+      };
     },
     async describeInteractables() {
       return { url, title: 'Sign up', items: [] };
@@ -76,7 +81,12 @@ function harness(outcomes: unknown[]) {
     if (e.type === 'agentMessage') chat.push(e.text);
   };
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-autoconsent-'));
-  const orch = new PipelineOrchestrator(manager, send, { openAiApiKey: 'test-key', openAiModel: 'test' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    send,
+    { openAiApiKey: 'test-key', openAiModel: 'test' },
+    dataDir,
+  );
 
   const extras: Record<string, unknown>[] = [];
   const agent = {
@@ -88,7 +98,9 @@ function harness(outcomes: unknown[]) {
   };
   (orch as unknown as { agents: Map<string, unknown> }).agents.set(NODE, agent);
   const runFile = () =>
-    JSON.parse(readFileSync(join(dataDir, 'pipeline', '_run.json'), 'utf8')) as { preparation: PreparationConfig };
+    JSON.parse(readFileSync(join(dataDir, 'pipeline', '_run.json'), 'utf8')) as {
+      preparation: PreparationConfig;
+    };
   return { orch, extras, view: () => views.get(NODE), chat, runFile };
 }
 
@@ -134,7 +146,9 @@ describe('autoConsent chat switch', () => {
     const prep: PreparationConfig = { email: 'gmail', profile: brandProfile() };
     await h.orch.launch(HANDLE, prep, [], []);
     // Simulate an edit of _run.json made outside the running agent.
-    const reg = (h.orch as unknown as { registry: { updateRunPreparation: (p: object) => Promise<boolean> } }).registry;
+    const reg = (
+      h.orch as unknown as { registry: { updateRunPreparation: (p: object) => Promise<boolean> } }
+    ).registry;
     await reg.updateRunPreparation({ autoConsent: true });
 
     await h.orch.userCompleted(NODE, HANDLE, prep, 'letAgentDecide');

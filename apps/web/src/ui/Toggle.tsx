@@ -2,8 +2,10 @@ import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { cx } from './cx';
 import './Toggle.css';
 
-export interface ToggleProps
-  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'onChange' | 'role' | 'aria-checked' | 'children'> {
+export interface ToggleProps extends Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'onChange' | 'role' | 'aria-checked' | 'children'
+> {
   checked: boolean;
   onChange: (next: boolean) => void;
   /** Visible label; it is the switch's accessible name. */
@@ -19,10 +21,22 @@ export interface ToggleProps
  * the hit area meets the target-size rule. A flame lights on the thumb when on.
  */
 export const Toggle = forwardRef<HTMLButtonElement, ToggleProps>(function Toggle(
-  { checked, onChange, label, labelPosition = 'start', hideLabel = false, className, onClick, type = 'button', ...rest },
+  {
+    checked,
+    onChange,
+    label,
+    labelPosition = 'start',
+    hideLabel = false,
+    className,
+    onClick,
+    type = 'button',
+    ...rest
+  },
   ref,
 ) {
-  const labelNode = <span className={cx('ui-toggle__label', hideLabel && 'ui-visually-hidden')}>{label}</span>;
+  const labelNode = (
+    <span className={cx('ui-toggle__label', hideLabel && 'ui-visually-hidden')}>{label}</span>
+  );
   return (
     <button
       {...rest}

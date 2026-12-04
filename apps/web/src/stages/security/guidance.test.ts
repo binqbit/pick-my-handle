@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { SECURITY_ITEM_IDS, deriveSecurityStatus, guidanceFor, securityProgress } from './guidance.js';
+import {
+  SECURITY_ITEM_IDS,
+  deriveSecurityStatus,
+  guidanceFor,
+  securityProgress,
+} from './guidance.js';
 import type { SecurityGuidance, SecurityItemId } from './guidance.js';
 
 const guidanceArb: fc.Arbitrary<SecurityGuidance> = fc
@@ -43,13 +48,18 @@ describe('deriveSecurityStatus', () => {
   /** **Validates: Requirements 10.12** */
   it('Property 24: adding one mark never lowers the status', () => {
     fc.assert(
-      fc.property(guidanceArb, checkedArb, fc.constantFrom(...SECURITY_ITEM_IDS), (g, checked, id: SecurityItemId) => {
-        const base = Object.fromEntries(Object.entries(checked).filter(([, v]) => v === true));
-        const more = { ...base, [id]: true };
-        const a = deriveSecurityStatus(g, base, 1).value as keyof typeof RANK;
-        const b = deriveSecurityStatus(g, more, 1).value as keyof typeof RANK;
-        expect(RANK[b]).toBeGreaterThanOrEqual(RANK[a]);
-      }),
+      fc.property(
+        guidanceArb,
+        checkedArb,
+        fc.constantFrom(...SECURITY_ITEM_IDS),
+        (g, checked, id: SecurityItemId) => {
+          const base = Object.fromEntries(Object.entries(checked).filter(([, v]) => v === true));
+          const more = { ...base, [id]: true };
+          const a = deriveSecurityStatus(g, base, 1).value as keyof typeof RANK;
+          const b = deriveSecurityStatus(g, more, 1).value as keyof typeof RANK;
+          expect(RANK[b]).toBeGreaterThanOrEqual(RANK[a]);
+        },
+      ),
       { numRuns: 100 },
     );
   });

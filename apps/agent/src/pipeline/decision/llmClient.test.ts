@@ -10,7 +10,9 @@ describe('createOpenAiLlmClient', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const client = createOpenAiLlmClient('sk-test', 'gpt-x');
-    const res = await client.send('sys', buildUserMessage('hi', 'AAAA'), { reasoningEffort: 'high' });
+    const res = await client.send('sys', buildUserMessage('hi', 'AAAA'), {
+      reasoningEffort: 'high',
+    });
 
     expect(res).toEqual({ status: 200, body: '{"ok":true}' });
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -31,11 +33,15 @@ describe('createOpenAiLlmClient', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     const client = createOpenAiLlmClient('sk-test', 'gpt-x');
-    const res = await client.send('sys', buildUserMessage('hi', 'AAAA'), { reasoningEffort: 'high' });
+    const res = await client.send('sys', buildUserMessage('hi', 'AAAA'), {
+      reasoningEffort: 'high',
+    });
 
     expect(res.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    const second = JSON.parse(((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body) as string);
+    const second = JSON.parse(
+      (fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].body as string,
+    );
     expect(second.messages[1].content).toBe('hi');
     expect('temperature' in second).toBe(false);
   });

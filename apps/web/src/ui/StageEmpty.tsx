@@ -53,7 +53,8 @@ export function StageEmpty({
   className,
   ...rest
 }: StageEmptyProps) {
-  const name: SigilId = sigil ?? (variant === 'locked' ? 'lock' : stage ? sigilFor(stage) : 'lantern');
+  const name: SigilId =
+    sigil ?? (variant === 'locked' ? 'lock' : stage ? sigilFor(stage) : 'lantern');
   const tag = TAG[variant];
   return (
     <section

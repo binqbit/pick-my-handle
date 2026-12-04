@@ -1,4 +1,4 @@
-import type { Handle } from "./types.js";
+import type { Handle } from './types.js';
 
 /**
  * How the user's search input is interpreted.
@@ -6,7 +6,7 @@ import type { Handle } from "./types.js";
  *   brandName   — a few words that read as a brand; generate handle variants
  *   description — a longer phrase describing the brand; derive candidate handles
  */
-export type InputKind = "username" | "brandName" | "description";
+export type InputKind = 'username' | 'brandName' | 'description';
 
 export interface Classification {
   kind: InputKind;
@@ -51,7 +51,7 @@ export function classifyInput(raw: string): Classification {
   const tokens = tokenize(trimmed);
 
   if (trimmed.length === 0) {
-    return { kind: "username", tokens, normalized: "" };
+    return { kind: 'username', tokens, normalized: '' };
   }
 
   // Decide by the number of whitespace-separated WORDS (script-agnostic), so a
@@ -61,22 +61,50 @@ export function classifyInput(raw: string): Classification {
   // A single word with no whitespace is a concrete handle. Dashes and
   // underscores are allowed separators within a handle (e.g. "night_jar").
   if (words <= 1) {
-    return { kind: "username", tokens, normalized: trimmed.toLowerCase() };
+    return { kind: 'username', tokens, normalized: trimmed.toLowerCase() };
   }
   // 2–3 ENGLISH (ASCII) words read as a brand name — combos are generated
   // deterministically (concat / dash / underscore). Non-English words, or 4+
   // words (a description), go to the agent instead.
   if (words <= 3 && isAsciiWords(trimmed)) {
-    return { kind: "brandName", tokens };
+    return { kind: 'brandName', tokens };
   }
-  return { kind: "description", tokens };
+  return { kind: 'description', tokens };
 }
 
 /** Common, short, low-signal words dropped when deriving a handle from a description. */
 const STOPWORDS = new Set([
-  "a", "an", "the", "and", "or", "for", "to", "of", "in", "on", "with", "your",
-  "our", "we", "app", "platform", "service", "company", "brand", "that", "this",
-  "is", "are", "be", "by", "it", "makes", "make", "making", "helps", "help",
+  'a',
+  'an',
+  'the',
+  'and',
+  'or',
+  'for',
+  'to',
+  'of',
+  'in',
+  'on',
+  'with',
+  'your',
+  'our',
+  'we',
+  'app',
+  'platform',
+  'service',
+  'company',
+  'brand',
+  'that',
+  'this',
+  'is',
+  'are',
+  'be',
+  'by',
+  'it',
+  'makes',
+  'make',
+  'making',
+  'helps',
+  'help',
 ]);
 
 /** Dedupe preserving order. */
@@ -92,6 +120,11 @@ function uniq(xs: string[]): string[] {
   return out;
 }
 
+/** Keep only ASCII letters/digits — social handles can't use other scripts. */
+function asciiOnly(token: string): string {
+  return token.replace(/[^a-z0-9]/gi, '').toLowerCase();
+}
+
 /**
  * Generate deterministic handle candidates from classified input.
  *
@@ -100,16 +133,12 @@ function uniq(xs: string[]): string[] {
  * - description: pick the most "brandable" tokens (drop stopwords), then apply
  *                the same joining styles.
  *
- * @postcondition returns a non-empty, de-duplicated list of lowercase handles.
+ * @postcondition returns a de-duplicated list of lowercase handles (empty when
+ * no ASCII handle can be built from non-Latin input).
  */
-/** Keep only ASCII letters/digits — social handles can't use other scripts. */
-function asciiOnly(token: string): string {
-  return token.replace(/[^a-z0-9]/gi, "").toLowerCase();
-}
-
 export function generateCandidates(input: Classification, raw: string): Handle[] {
   const salient =
-    input.kind === "description"
+    input.kind === 'description'
       ? input.tokens.filter((t) => !STOPWORDS.has(t)).slice(0, 3)
       : input.tokens;
 
@@ -119,37 +148,49 @@ export function generateCandidates(input: Classification, raw: string): Handle[]
 
   // Nothing usable deterministically (e.g. a non-Latin brand) -> no local
   // candidates; the UI should rely on agent/LLM suggestions.
-  if (base.length === 0 && input.kind !== "username") {
+  if (base.length === 0 && input.kind !== 'username') {
     return [];
   }
 
-  if (input.kind === "username") {
+  if (input.kind === 'username') {
     // Preserve the user's exact handle (keeping - and _), plus safe fallbacks.
     // A username may legitimately contain - or _, so sanitize but keep those.
     const one = (input.normalized ?? raw.trim().toLowerCase())
-      .replace(/\s+/g, "")
-      .replace(/[^a-z0-9_-]/gi, "");
+      .replace(/\s+/g, '')
+      .replace(/[^a-z0-9_-]/gi, '');
     if (!one) return []; // non-ASCII single word -> no deterministic handle
-    const concat = base.join("");
-    return uniq([one, concat, `${concat}app`, `get${concat}`, `${concat}hq`, `the${concat}`]).filter(Boolean);
+    const concat = base.join('');
+    return uniq([
+      one,
+      concat,
+      `${concat}app`,
+      `get${concat}`,
+      `${concat}hq`,
+      `the${concat}`,
+    ]).filter(Boolean);
   }
   if (base.length <= 1) {
-    const one = (base[0] ?? raw.trim().toLowerCase()).replace(/\s+/g, "");
+    const one = (base[0] ?? raw.trim().toLowerCase()).replace(/\s+/g, '');
     return uniq([one, `${one}app`, `get${one}`, `${one}hq`, `the${one}`]).filter(Boolean);
   }
 
-  const concat = base.join("");
-  const dash = base.join("-");
-  const underscore = base.join("_");
+  const concat = base.join('');
+  const dash = base.join('-');
+  const underscore = base.join('_');
 
   // Brand name: ONLY the composition variants, in order — no added words.
-  if (input.kind === "brandName") {
+  if (input.kind === 'brandName') {
     return uniq([concat, dash, underscore]).filter(Boolean);
   }
 
   // Description: compositions plus a few brandable fallbacks for variety.
-  const initials = base.map((t) => t[0] ?? "").join("");
-  const firstPlusRest = base[0] + base.slice(1).map((t) => t[0] ?? "").join("");
+  const initials = base.map((t) => t[0] ?? '').join('');
+  const firstPlusRest =
+    base[0] +
+    base
+      .slice(1)
+      .map((t) => t[0] ?? '')
+      .join('');
   return uniq([
     concat,
     dash,
@@ -159,6 +200,6 @@ export function generateCandidates(input: Classification, raw: string): Handle[]
     `get${concat}`,
     `the${concat}`,
     firstPlusRest,
-    initials.length >= 2 ? initials : "",
+    initials.length >= 2 ? initials : '',
   ]).filter(Boolean);
 }

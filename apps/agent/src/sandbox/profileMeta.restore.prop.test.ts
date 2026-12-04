@@ -16,7 +16,11 @@ const REASONS = [
 ];
 
 const isoDate = fc
-  .date({ min: new Date('2000-01-01T00:00:00Z'), max: new Date('2100-01-01T00:00:00Z'), noInvalidDate: true })
+  .date({
+    min: new Date('2000-01-01T00:00:00Z'),
+    max: new Date('2100-01-01T00:00:00Z'),
+    noInvalidDate: true,
+  })
   .map((d) => d.toISOString());
 
 const cookie = fc.record({
@@ -31,9 +35,12 @@ const validState = fc.record({
   origins: fc.array(
     fc.record({
       origin: fc.constantFrom('https://example.com', 'https://example.org'),
-      localStorage: fc.array(fc.record({ name: fc.string({ maxLength: 6 }), value: fc.string({ maxLength: 6 }) }), {
-        maxLength: 3,
-      }),
+      localStorage: fc.array(
+        fc.record({ name: fc.string({ maxLength: 6 }), value: fc.string({ maxLength: 6 }) }),
+        {
+          maxLength: 3,
+        },
+      ),
     }),
     { maxLength: 3 },
   ),
@@ -47,7 +54,12 @@ const corruptState: fc.Arbitrary<unknown> = fc.oneof(
   fc.array(fc.anything(), { maxLength: 3 }),
   fc.record({ cookies: fc.oneof(fc.string(), fc.integer(), fc.constant({})) }),
   fc.record({ origins: fc.oneof(fc.string(), fc.integer(), fc.constant({})) }),
-  fc.record({ origins: fc.array(fc.oneof(fc.constant(null), fc.record({ origin: fc.integer() })), { minLength: 1, maxLength: 3 }) }),
+  fc.record({
+    origins: fc.array(fc.oneof(fc.constant(null), fc.record({ origin: fc.integer() })), {
+      minLength: 1,
+      maxLength: 3,
+    }),
+  }),
 );
 
 /** Simulated profile: restore replaces it with the snapshot, skip leaves it untouched. */
@@ -142,7 +154,8 @@ describe('Property 7: restore/skip decision for storageState', () => {
           });
           expect(d.reason).not.toBe('snapshot-unreadable');
           if (forceRestore) expect(d).toEqual({ restore: true, reason: 'forced' });
-          else if (profileAt !== null) expect(d).toEqual({ restore: false, reason: 'profile-newer' });
+          else if (profileAt !== null)
+            expect(d).toEqual({ restore: false, reason: 'profile-newer' });
           else expect(d).toEqual({ restore: true, reason: 'snapshot-legacy-no-timestamp' });
         },
       ),
@@ -152,13 +165,16 @@ describe('Property 7: restore/skip decision for storageState', () => {
 
   it('parseStorageState never throws on arbitrary input', () => {
     fc.assert(
-      fc.property(fc.oneof(fc.anything(), fc.string(), fc.json(), corruptState, validState), (raw) => {
-        let result: ReturnType<typeof parseStorageState> | undefined;
-        expect(() => {
-          result = parseStorageState(raw);
-        }).not.toThrow();
-        expect(typeof result?.ok).toBe('boolean');
-      }),
+      fc.property(
+        fc.oneof(fc.anything(), fc.string(), fc.json(), corruptState, validState),
+        (raw) => {
+          let result: ReturnType<typeof parseStorageState> | undefined;
+          expect(() => {
+            result = parseStorageState(raw);
+          }).not.toThrow();
+          expect(typeof result?.ok).toBe('boolean');
+        },
+      ),
       { numRuns: 100 },
     );
   });

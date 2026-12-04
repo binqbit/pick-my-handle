@@ -18,7 +18,10 @@
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
   }
-  .ui-toggle:focus-visible { outline-offset: 4px; border-radius: var(--r-xs); }
+  .ui-toggle:focus-visible {
+    outline-offset: 4px;
+    border-radius: var(--r-xs);
+  }
 
   .ui-toggle__track {
     position: relative;
@@ -39,8 +42,15 @@
     inset: -1px;
     z-index: -1;
     border-radius: inherit;
-    background: linear-gradient(90deg, var(--ember-600), var(--pumpkin-500) 60%, var(--pumpkin-400));
-    box-shadow: 0 0 16px -3px rgb(255 122 26 / 0.65), inset 0 1px 0 rgb(255 255 255 / 0.25);
+    background: linear-gradient(
+      90deg,
+      var(--ember-600),
+      var(--pumpkin-500) 60%,
+      var(--pumpkin-400)
+    );
+    box-shadow:
+      0 0 16px -3px rgb(255 122 26 / 0.65),
+      inset 0 1px 0 rgb(255 255 255 / 0.25);
     opacity: 0;
     transition: opacity var(--d-fast) var(--ease-out);
   }
@@ -74,25 +84,41 @@
   }
 
   /* Hover: thumb grows by 2px (18 → 20). */
-  .ui-toggle:hover:not(:disabled) .ui-toggle__thumb { transform: translateX(0) scale(1.111); }
+  .ui-toggle:hover:not(:disabled) .ui-toggle__thumb {
+    transform: translateX(0) scale(1.111);
+  }
   /* Press: thumb squishes horizontally. */
   .ui-toggle:active:not(:disabled) .ui-toggle__thumb {
     transform: translateX(0) scale(1.22, 0.9);
     transition-duration: var(--d-instant);
   }
 
-  .ui-toggle.is-on .ui-toggle__track { border-color: transparent; }
-  .ui-toggle.is-on .ui-toggle__track::before { opacity: 1; }
-  .ui-toggle.is-on .ui-toggle__thumb { background: #1a0d04; transform: translateX(18px) scale(1); }
-  .ui-toggle.is-on:hover:not(:disabled) .ui-toggle__thumb { transform: translateX(18px) scale(1.111); }
-  .ui-toggle.is-on:active:not(:disabled) .ui-toggle__thumb { transform: translateX(16px) scale(1.22, 0.9); }
+  .ui-toggle.is-on .ui-toggle__track {
+    border-color: transparent;
+  }
+  .ui-toggle.is-on .ui-toggle__track::before {
+    opacity: 1;
+  }
+  .ui-toggle.is-on .ui-toggle__thumb {
+    background: #1a0d04;
+    transform: translateX(18px) scale(1);
+  }
+  .ui-toggle.is-on:hover:not(:disabled) .ui-toggle__thumb {
+    transform: translateX(18px) scale(1.111);
+  }
+  .ui-toggle.is-on:active:not(:disabled) .ui-toggle__thumb {
+    transform: translateX(16px) scale(1.22, 0.9);
+  }
   .ui-toggle.is-on .ui-toggle__flame {
     opacity: 1;
     transform: none;
     animation: m-flicker 3.2s var(--ease-flicker) 1;
   }
 
-  .ui-toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+  .ui-toggle:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
 
   .ui-visually-hidden {
     position: absolute !important;
@@ -108,15 +134,31 @@
 
   /* Reduced motion: the thumb still changes side (state), without the spring. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-toggle__thumb { transition-duration: 0ms; }
-    :root:not([data-motion='full']) .ui-toggle__flame { transform: none; animation: none; }
+    :root:not([data-motion='full']) .ui-toggle__thumb {
+      transition-duration: 0ms;
+    }
+    :root:not([data-motion='full']) .ui-toggle__flame {
+      transform: none;
+      animation: none;
+    }
   }
-  :root[data-motion='reduce'] .ui-toggle__thumb { transition-duration: 0ms; }
-  :root[data-motion='reduce'] .ui-toggle__flame { transform: none; animation: none; }
+  :root[data-motion='reduce'] .ui-toggle__thumb {
+    transition-duration: 0ms;
+  }
+  :root[data-motion='reduce'] .ui-toggle__flame {
+    transform: none;
+    animation: none;
+  }
 
   @media (forced-colors: active) {
-    .ui-toggle__track { border-color: CanvasText; }
-    .ui-toggle__thumb { background: CanvasText; }
-    .ui-toggle.is-on .ui-toggle__track { background: Highlight; }
+    .ui-toggle__track {
+      border-color: CanvasText;
+    }
+    .ui-toggle__thumb {
+      background: CanvasText;
+    }
+    .ui-toggle.is-on .ui-toggle__track {
+      background: Highlight;
+    }
   }
 }

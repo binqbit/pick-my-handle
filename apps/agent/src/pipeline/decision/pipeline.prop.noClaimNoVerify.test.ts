@@ -89,7 +89,9 @@ async function run(raw: RawElement[], script: PlannerStep[], maxTurns: number) {
   const { agent, llm, records } = makeAgent({
     planner: script,
     verifier: () => {
-      verifiedOn.push(pageSignature({ url: fake.state.url, title: fake.state.title, items: fake.state.items }));
+      verifiedOn.push(
+        pageSignature({ url: fake.state.url, title: fake.state.title, items: fake.state.items }),
+      );
       return { verdict: 'not_confirmed', type: 'captcha', reason: 'scripted rejection' };
     },
   });
@@ -100,23 +102,32 @@ async function run(raw: RawElement[], script: PlannerStep[], maxTurns: number) {
 describe('Property 4: verification only for a visible candidate', () => {
   it('no visible candidate: the verifier is never called; a visible one is verified before the first planner call, at most once per page state, and never hands off when not_confirmed', async () => {
     await fc.assert(
-      fc.asyncProperty(scriptArb, rawArb, fc.integer({ min: 8, max: 14 }), async (script, { visible, raw }, maxTurns) => {
-        const { outcome, llm, records, verifiedOn } = await run(raw, script as PlannerStep[], maxTurns);
+      fc.asyncProperty(
+        scriptArb,
+        rawArb,
+        fc.integer({ min: 8, max: 14 }),
+        async (script, { visible, raw }, maxTurns) => {
+          const { outcome, llm, records, verifiedOn } = await run(
+            raw,
+            script as PlannerStep[],
+            maxTurns,
+          );
 
-        expect(outcome.status).not.toBe('handoff');
-        expect(records.some((r) => r.event === 'handoffRequested')).toBe(false);
-        if (!visible) {
-          expect(llm.verifierCount).toBe(0);
-          expect(records.filter((r) => FORBIDDEN.includes(r.event))).toEqual([]);
-          return;
-        }
-        // Verified in the turn it appears: before any planner call.
-        expect(llm.calls[0]!.kind).toBe('verifier');
-        expect(llm.verifierCount).toBeGreaterThanOrEqual(1);
-        for (const c of llm.verifierCalls) expect(c.text).toContain('pmh-blk-0');
-        // A rejected candidate is not re-verified on the same page state.
-        expect(new Set(verifiedOn).size).toBe(verifiedOn.length);
-      }),
+          expect(outcome.status).not.toBe('handoff');
+          expect(records.some((r) => r.event === 'handoffRequested')).toBe(false);
+          if (!visible) {
+            expect(llm.verifierCount).toBe(0);
+            expect(records.filter((r) => FORBIDDEN.includes(r.event))).toEqual([]);
+            return;
+          }
+          // Verified in the turn it appears: before any planner call.
+          expect(llm.calls[0]!.kind).toBe('verifier');
+          expect(llm.verifierCount).toBeGreaterThanOrEqual(1);
+          for (const c of llm.verifierCalls) expect(c.text).toContain('pmh-blk-0');
+          // A rejected candidate is not re-verified on the same page state.
+          expect(new Set(verifiedOn).size).toBe(verifiedOn.length);
+        },
+      ),
       { numRuns: 100 },
     );
   });
@@ -129,9 +140,16 @@ describe('Property 4: verification only for a visible candidate', () => {
         fc.constantFrom('captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment'),
         fc.string({ minLength: 1, maxLength: 12 }).map((s) => `unknown-${s}`),
         async (script, { visible, raw }, type, badRef) => {
-          const claiming = script.map((s) => ({ ...s, blockerClaim: { type, evidenceRef: badRef } }));
+          const claiming = script.map((s) => ({
+            ...s,
+            blockerClaim: { type, evidenceRef: badRef },
+          }));
           // maxTurns large enough to exhaust the ladder (5 stalled turns) and beyond
-          const { outcome, llm, records, verifiedOn } = await run(raw, claiming as PlannerStep[], 12);
+          const { outcome, llm, records, verifiedOn } = await run(
+            raw,
+            claiming as PlannerStep[],
+            12,
+          );
 
           expect(outcome.status).not.toBe('handoff');
           // Every verification is of the real visible candidate, never of the unknown ref,

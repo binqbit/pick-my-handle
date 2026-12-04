@@ -29,7 +29,10 @@ const keyArb = fc.oneof(
 
 const itemArb = fc.oneof(
   fc
-    .record({ label: fc.string({ maxLength: 12 }), type: fc.constantFrom('text', 'email', 'password') })
+    .record({
+      label: fc.string({ maxLength: 12 }),
+      type: fc.constantFrom('text', 'email', 'password'),
+    })
     .map((r) => inputItem('pmh', r.label, { inputType: r.type })),
   fc.string({ maxLength: 12 }).map((l) => buttonItem('pmhb', l)),
 );
@@ -90,7 +93,12 @@ describe('Property 16: no key means no planning', () => {
           } as unknown as BrowserSandbox;
 
           const { agent, llm, said, records } = makeAgent({ options: { openAiApiKey: key } });
-          const outcome = await agent.drive(spied, brandProfile(), { ...DRIVE_EXTRA, ...extra }, maxTurns);
+          const outcome = await agent.drive(
+            spied,
+            brandProfile(),
+            { ...DRIVE_EXTRA, ...extra },
+            maxTurns,
+          );
 
           expect(outcome).toEqual({ status: 'noKey', setting: 'OPENAI_API_KEY' });
           expect(fake.actions).toEqual([]);

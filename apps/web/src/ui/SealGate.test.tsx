@@ -4,7 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { SealGate } from './SealGate';
 
-function Harness({ onConfirm = () => {}, onUnconfirm = () => {} }: { onConfirm?: () => void; onUnconfirm?: () => void }) {
+function Harness({
+  onConfirm = () => {},
+  onUnconfirm = () => {},
+}: {
+  onConfirm?: () => void;
+  onUnconfirm?: () => void;
+}) {
   const [confirmed, setConfirmed] = useState(false);
   return (
     <SealGate
@@ -62,7 +68,13 @@ describe('SealGate', () => {
     const user = userEvent.setup();
     const onConfirm = vi.fn();
     render(
-      <SealGate confirmed={false} onConfirm={onConfirm} onUnconfirm={() => {}} disabled disabledReason="Pick a service" />,
+      <SealGate
+        confirmed={false}
+        onConfirm={onConfirm}
+        onUnconfirm={() => {}}
+        disabled
+        disabledReason="Pick a service"
+      />,
     );
     const btn = screen.getByRole('button', { name: 'Confirm plan' });
     expect(btn).toHaveAttribute('aria-disabled', 'true');

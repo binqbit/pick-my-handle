@@ -61,7 +61,11 @@ export class PlaywrightAgentDriver implements AgentDriver {
     }
   }
 
-  private async start(taskId: TaskId, service: ServiceId, send: (e: AgentToUi) => void): Promise<void> {
+  private async start(
+    taskId: TaskId,
+    service: ServiceId,
+    send: (e: AgentToUi) => void,
+  ): Promise<void> {
     const descriptor = getService(service);
     if (!descriptor) {
       send({ type: 'error', taskId, reason: `unknown service: ${service}` });
@@ -72,16 +76,28 @@ export class PlaywrightAgentDriver implements AgentDriver {
     const ctx: TaskContext = { taskId, service, idempotencyKey: key };
     this.tasks.set(taskId, ctx);
 
-    send({ type: 'status', service, kind: 'registration', value: 'inProgress', source: { kind: 'platform', via: 'browser' } });
+    send({
+      type: 'status',
+      service,
+      kind: 'registration',
+      value: 'inProgress',
+      source: { kind: 'platform', via: 'browser' },
+    });
 
     // Resume the SAME session if one was checkpointed (no duplicate work).
     const saved = await this.checkpoints.load(service, key);
-    send({ type: 'currentAction', taskId, service, description: saved ? 'Resuming saved session…' : `Opening ${descriptor.displayName}…` });
+    send({
+      type: 'currentAction',
+      taskId,
+      service,
+      description: saved ? 'Resuming saved session…' : `Opening ${descriptor.displayName}…`,
+    });
 
     const sandbox = await this.manager.getOrCreate(service, saved?.sessionState as never);
 
     // Platform-allowed, non-secret prep: open the base/profile URL.
-    const baseUrl = descriptor.checkProbe?.urlTemplate.replace(/\{handle\}.*$/, '') ?? 'about:blank';
+    const baseUrl =
+      descriptor.checkProbe?.urlTemplate.replace(/\{handle\}.*$/, '') ?? 'about:blank';
     if (baseUrl.startsWith('http')) {
       send({ type: 'currentAction', taskId, service, description: `Navigating to ${baseUrl}` });
       await sandbox.run({ kind: 'navigate', url: baseUrl });
@@ -92,7 +108,12 @@ export class PlaywrightAgentDriver implements AgentDriver {
 
     // The prep step is complete. A real registration flow would continue with
     // more scripted non-secret steps (handoffs come from the decision pipeline).
-    send({ type: 'currentAction', taskId, service, description: 'Session ready. Registration steps will run here.' });
+    send({
+      type: 'currentAction',
+      taskId,
+      service,
+      description: 'Session ready. Registration steps will run here.',
+    });
     send({ type: 'checkpointed', taskId, cursor: 2 });
   }
 
@@ -100,17 +121,29 @@ export class PlaywrightAgentDriver implements AgentDriver {
     const ctx = this.tasks.get(taskId);
     if (!ctx) return;
 
-    const sandbox = this.manager.has(ctx.service) ? await this.manager.getOrCreate(ctx.service) : null;
+    const sandbox = this.manager.has(ctx.service)
+      ? await this.manager.getOrCreate(ctx.service)
+      : null;
     if (!sandbox) {
       send({ type: 'error', taskId, reason: 'no active session to resume' });
       return;
     }
 
-    send({ type: 'currentAction', taskId, service: ctx.service, description: 'Continuing after your action…' });
+    send({
+      type: 'currentAction',
+      taskId,
+      service: ctx.service,
+      description: 'Continuing after your action…',
+    });
     // Re-checkpoint the (now human-advanced) session so progress is preserved.
     await this.checkpoint(ctx, sandbox);
     send({ type: 'checkpointed', taskId, cursor: 3 });
-    send({ type: 'currentAction', taskId, service: ctx.service, description: 'Session ready. Registration steps will run here.' });
+    send({
+      type: 'currentAction',
+      taskId,
+      service: ctx.service,
+      description: 'Session ready. Registration steps will run here.',
+    });
   }
 
   private async abort(taskId: TaskId): Promise<void> {

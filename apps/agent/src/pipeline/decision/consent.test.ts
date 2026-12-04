@@ -12,28 +12,57 @@ import type { ConsentGrant } from './types.js';
 
 const URL_ = 'https://example.test/signup?step=2#x';
 const btn = (ref: string, label: string): Interactable => ({ ref, kind: 'button', label });
-const checkbox = (ref: string, label: string): Interactable => ({ ref, kind: 'input', label, inputType: 'checkbox' });
+const checkbox = (ref: string, label: string): Interactable => ({
+  ref,
+  kind: 'input',
+  label,
+  inputType: 'checkbox',
+});
 const email: Interactable = { ref: 'pmh1', kind: 'input', label: 'Email', inputType: 'email' };
 
 describe('isConsentLabel', () => {
-  it.each(['Create account', 'Create an account', 'Sign up', 'SIGN UP', ' Signup ', 'Agree and join', 'I agree', 'Register', 'Join now', 'Accept the terms'])(
-    '%s is consent',
-    (label) => expect(isConsentLabel(label)).toBe(true),
-  );
+  it.each([
+    'Create account',
+    'Create an account',
+    'Sign up',
+    'SIGN UP',
+    ' Signup ',
+    'Agree and join',
+    'I agree',
+    'Register',
+    'Join now',
+    'Accept the terms',
+  ])('%s is consent', (label) => expect(isConsentLabel(label)).toBe(true));
 
-  it.each(['Sign up with email', 'Continue with Google', 'Use email instead', 'Accept all', 'Next', 'Continue', 'Sign in', ''])(
-    '%s is not consent',
-    (label) => expect(isConsentLabel(label)).toBe(false),
-  );
+  it.each([
+    'Sign up with email',
+    'Continue with Google',
+    'Use email instead',
+    'Accept all',
+    'Next',
+    'Continue',
+    'Sign in',
+    '',
+  ])('%s is not consent', (label) => expect(isConsentLabel(label)).toBe(false));
 });
 
 describe('detectConsentStep', () => {
   it('returns null on a page without consent elements', () => {
-    expect(detectConsentStep({ url: URL_, items: [email, btn('pmh2', 'Next'), btn('pmh3', 'Accept all')], notices: [] })).toBeNull();
+    expect(
+      detectConsentStep({
+        url: URL_,
+        items: [email, btn('pmh2', 'Next'), btn('pmh3', 'Accept all')],
+        notices: [],
+      }),
+    ).toBeNull();
   });
 
   it('finds a final Create account button, keyed by origin + pathname', () => {
-    const step = detectConsentStep({ url: URL_, items: [email, btn('pmh2', 'Create account')], notices: [] });
+    const step = detectConsentStep({
+      url: URL_,
+      items: [email, btn('pmh2', 'Create account')],
+      notices: [],
+    });
     expect(step).toEqual({
       pageKey: 'https://example.test/signup',
       items: [{ ref: 'pmh2', label: 'Create account', kind: 'button' }],
@@ -43,15 +72,25 @@ describe('detectConsentStep', () => {
   it('finds a ToS checkbox but not an unrelated checkbox', () => {
     const step = detectConsentStep({
       url: URL_,
-      items: [checkbox('pmh3', 'I agree to the Terms of Service'), checkbox('pmh4', 'Send me news'), btn('pmh2', 'Next')],
+      items: [
+        checkbox('pmh3', 'I agree to the Terms of Service'),
+        checkbox('pmh4', 'Send me news'),
+        btn('pmh2', 'Next'),
+      ],
       notices: [],
     });
-    expect(step?.items).toEqual([{ ref: 'pmh3', label: 'I agree to the Terms of Service', kind: 'checkbox' }]);
+    expect(step?.items).toEqual([
+      { ref: 'pmh3', label: 'I agree to the Terms of Service', kind: 'checkbox' },
+    ]);
   });
 
   it('treats the advance button under a visible consent notice as implied consent', () => {
     const notice = 'By clicking Next, you agree to our Terms';
-    const step = detectConsentStep({ url: URL_, items: [email, btn('pmh2', 'Next'), btn('pmh5', 'Back')], notices: [notice] });
+    const step = detectConsentStep({
+      url: URL_,
+      items: [email, btn('pmh2', 'Next'), btn('pmh5', 'Back')],
+      notices: [notice],
+    });
     expect(step?.items).toEqual([{ ref: 'pmh2', label: 'Next', kind: 'button' }]);
     expect(step?.notice).toBe(notice);
   });
@@ -64,7 +103,11 @@ describe('detectConsentStep', () => {
 describe('isConsentAction / grants', () => {
   const consent = detectConsentStep({
     url: URL_,
-    items: [checkbox('pmh3', 'I agree to the Terms'), btn('pmh2', 'Create account'), btn('pmh6', 'Next')],
+    items: [
+      checkbox('pmh3', 'I agree to the Terms'),
+      btn('pmh2', 'Create account'),
+      btn('pmh6', 'Next'),
+    ],
     notices: [],
   })!;
   const grant = (over: Partial<ConsentGrant> = {}): ConsentGrant => ({

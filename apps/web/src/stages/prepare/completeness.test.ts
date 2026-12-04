@@ -7,12 +7,22 @@ import {
   type PrepareFormState,
 } from './completeness.js';
 
-const base: PrepareFormState = { profile: { brandName: '', birthDate: '' }, email: 'gmail', existingEmail: '' };
+const base: PrepareFormState = {
+  profile: { brandName: '', birthDate: '' },
+  email: 'gmail',
+  existingEmail: '',
+};
 
 describe('computeCompleteness', () => {
   it('counts fields without errors as completed', () => {
     const r = computeCompleteness({}, ['a', 'b', 'c'] as const, () => ({ b: 'B missing' }));
-    expect(r).toEqual({ completed: 2, total: 3, ratio: 2 / 3, missingOrInvalid: ['b'], errors: ['B missing'] });
+    expect(r).toEqual({
+      completed: 2,
+      total: 3,
+      ratio: 2 / 3,
+      missingOrInvalid: ['b'],
+      errors: ['B missing'],
+    });
   });
 
   it('ignores errors for non-required fields and returns ratio 1 with no required fields', () => {
@@ -33,7 +43,10 @@ describe('prepareCompleteness', () => {
   });
 
   it('first name alone satisfies the name rule; malformed date is invalid', () => {
-    const r = prepareCompleteness({ ...base, profile: { firstName: 'Alex', birthDate: '01/02/2000' } });
+    const r = prepareCompleteness({
+      ...base,
+      profile: { firstName: 'Alex', birthDate: '01/02/2000' },
+    });
     expect(r.missingOrInvalid).toEqual(['birthDate']);
     expect(r.ratio).toBe(0.5);
   });

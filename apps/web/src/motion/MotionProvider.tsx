@@ -46,7 +46,10 @@ export function MotionProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const setOverride = useCallback((userOverride: MotionOverride) => update({ userOverride }), [update]);
+  const setOverride = useCallback(
+    (userOverride: MotionOverride) => update({ userOverride }),
+    [update],
+  );
   const setFxQuality = useCallback((fxQuality: FxQuality) => update({ fxQuality }), [update]);
 
   const value = useMemo<MotionContextValue>(

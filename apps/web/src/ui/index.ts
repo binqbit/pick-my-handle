@@ -28,7 +28,12 @@ export {
   type StageEmptyAction,
 } from './StageEmpty';
 export { Header, clampProgress, type HeaderProps } from './Header';
-export { AgentPresence, AGENT_STATUS_LABEL, AGENT_START_COMMAND, type AgentPresenceProps } from './AgentPresence';
+export {
+  AgentPresence,
+  AGENT_STATUS_LABEL,
+  AGENT_START_COMMAND,
+  type AgentPresenceProps,
+} from './AgentPresence';
 export { Journey, JOURNEY_COMPACT_QUERY, LOCKED_MESSAGE_MS, type JourneyProps } from './Journey';
 export { VerdictBar, type VerdictBarProps } from './VerdictBar';
 export {
@@ -67,7 +72,13 @@ export {
   type CoverageModeOption,
 } from './CoverageModes';
 export { SealGate, SEAL_RELEASE_MS, SEAL_FX_MS, type SealGateProps } from './SealGate';
-export { VaultItem, VAULT_REVEAL_MS, VAULT_COPIED_MS, MASKED_AT_TEXT, type VaultItemProps } from './VaultItem';
+export {
+  VaultItem,
+  VAULT_REVEAL_MS,
+  VAULT_COPIED_MS,
+  MASKED_AT_TEXT,
+  type VaultItemProps,
+} from './VaultItem';
 export {
   LiveViewFrame,
   LIVE_VIEW_MODE_LABEL,

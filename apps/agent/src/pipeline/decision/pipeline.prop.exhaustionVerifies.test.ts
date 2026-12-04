@@ -44,13 +44,40 @@ function rawFor(type: BlockerType): RawElement {
         facts,
       };
     case 'code':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'one-time-code', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'one-time-code',
+        facts,
+      };
     case 'phone':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'tel', descriptor: 'tel phone number', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'tel',
+        descriptor: 'tel phone number',
+        facts,
+      };
     case 'payment':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'cc-number', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'cc-number',
+        facts,
+      };
     case 'deviceVerification':
-      return { ref: 'pmh-blk-0', source: 'text', tag: 'div', text: 'Scan the QR code with your phone', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'text',
+        tag: 'div',
+        text: 'Scan the QR code with your phone',
+        facts,
+      };
   }
 }
 
@@ -59,7 +86,10 @@ function rawFor(type: BlockerType): RawElement {
  * two Environment_Analysis passes (start of turn + after acting), so the
  * evidence is revealed right before analysis number 2k + 1.
  */
-function appearsAtTurn(k: number, raw: RawElement[]): FakeSandbox & { actionsAtReveal: () => number } {
+function appearsAtTurn(
+  k: number,
+  raw: RawElement[],
+): FakeSandbox & { actionsAtReveal: () => number } {
   const fake = fakeSandbox({
     interactables: [inputItem('pmh1', 'Email', { inputType: 'email', value: 'me@example.test' })],
     raw: [],
@@ -84,55 +114,70 @@ function stallPlanner(type: BlockerType, claims: boolean) {
   return (call: LlmCall): PlannerStep => {
     const cand = call.input?.blockerCandidates[0];
     if (claims && cand) {
-      return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
+      return {
+        actions: [{ kind: 'scroll', dy: 50 }],
+        blockerClaim: { type, evidenceRef: cand.evidenceRef },
+      };
     }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
 }
 
-const typeArb = fc.constantFrom<BlockerType>('captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment');
+const typeArb = fc.constantFrom<BlockerType>(
+  'captcha',
+  'challenge',
+  'code',
+  'phone',
+  'deviceVerification',
+  'payment',
+);
 
 describe('**Feature: agent-compliance-alignment, Property 10 (rewritten): a visible confirmed candidate is verified in the turn it appears, whatever the ladder state**', () => {
   it('**Validates: Requirements 2.6, 2.9** — candidate appears at turn k (ladder step 0..exhausted and after restart): one verification, then hand-off in that turn, no planner call and no action in it', async () => {
     await fc.assert(
-      fc.asyncProperty(fc.integer({ min: 0, max: 8 }), typeArb, fc.boolean(), async (k, type, claims) => {
-        const fake = appearsAtTurn(k, [rawFor(type)]);
-        const llm = scriptedLlm({
-          planner: stallPlanner(type, claims),
-          verifier: [{ verdict: 'confirmed', type }],
-        });
-        const order: string[] = [];
-        const verifierCountAtHandoff: number[] = [];
-        const logger: DecisionLogger = {
-          plannerDecision: async () => {},
-          blockerClaimed: async () => {
-            order.push('claimed');
-          },
-          verificationCompleted: async () => {
-            order.push('verified');
-          },
-          handoffRequested: async () => {
-            order.push('handoff');
-            verifierCountAtHandoff.push(llm.verifierCount);
-          },
-          ladderAdvanced: async () => {},
-        };
-        const { agent } = makeAgent({ llm, options: { decisionLogger: logger } });
+      fc.asyncProperty(
+        fc.integer({ min: 0, max: 8 }),
+        typeArb,
+        fc.boolean(),
+        async (k, type, claims) => {
+          const fake = appearsAtTurn(k, [rawFor(type)]);
+          const llm = scriptedLlm({
+            planner: stallPlanner(type, claims),
+            verifier: [{ verdict: 'confirmed', type }],
+          });
+          const order: string[] = [];
+          const verifierCountAtHandoff: number[] = [];
+          const logger: DecisionLogger = {
+            plannerDecision: async () => {},
+            blockerClaimed: async () => {
+              order.push('claimed');
+            },
+            verificationCompleted: async () => {
+              order.push('verified');
+            },
+            handoffRequested: async () => {
+              order.push('handoff');
+              verifierCountAtHandoff.push(llm.verifierCount);
+            },
+            ladderAdvanced: async () => {},
+          };
+          const { agent } = makeAgent({ llm, options: { decisionLogger: logger } });
 
-        const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 3);
+          const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 3);
 
-        expect(outcome.status).toBe('handoff');
-        if (outcome.status === 'handoff') expect(outcome.blockerType).toBe(type);
-        expect(llm.verifierCount).toBe(1);
-        expect(verifierCountAtHandoff).toEqual([1]);
-        expect(order).toEqual(['claimed', 'verified', 'handoff']);
-        expect(llm.verifierCalls[0]!.text).toContain('pmh-blk-0');
-        // Hand-off in turn k: one planner call per earlier turn, none in turn k.
-        expect(llm.plannerCount).toBe(k);
-        // No action applied in turn k.
-        expect(fake.actionsAtReveal()).toBeGreaterThanOrEqual(0);
-        expect(fake.actions).toHaveLength(fake.actionsAtReveal());
-      }),
+          expect(outcome.status).toBe('handoff');
+          if (outcome.status === 'handoff') expect(outcome.blockerType).toBe(type);
+          expect(llm.verifierCount).toBe(1);
+          expect(verifierCountAtHandoff).toEqual([1]);
+          expect(order).toEqual(['claimed', 'verified', 'handoff']);
+          expect(llm.verifierCalls[0]!.text).toContain('pmh-blk-0');
+          // Hand-off in turn k: one planner call per earlier turn, none in turn k.
+          expect(llm.plannerCount).toBe(k);
+          // No action applied in turn k.
+          expect(fake.actionsAtReveal()).toBeGreaterThanOrEqual(0);
+          expect(fake.actions).toHaveLength(fake.actionsAtReveal());
+        },
+      ),
       { numRuns: 100 },
     );
   });

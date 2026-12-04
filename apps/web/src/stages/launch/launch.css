@@ -29,7 +29,11 @@
     border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 28%, var(--void-500));
     border-radius: var(--r-lg);
     background:
-      radial-gradient(60% 70% at 50% 40%, color-mix(in srgb, var(--stage-glow) 14%, transparent), transparent 70%),
+      radial-gradient(
+        60% 70% at 50% 40%,
+        color-mix(in srgb, var(--stage-glow) 14%, transparent),
+        transparent 70%
+      ),
       var(--void-800);
     text-align: center;
   }
@@ -44,7 +48,12 @@
     border-radius: 50%;
     pointer-events: none;
   }
-  .launch-ritual__lede { position: relative; max-inline-size: 52ch; margin: 0; color: var(--ink-300); }
+  .launch-ritual__lede {
+    position: relative;
+    max-inline-size: 52ch;
+    margin: 0;
+    color: var(--ink-300);
+  }
   .launch-ritual__row {
     position: relative;
     display: flex;
@@ -53,7 +62,9 @@
     justify-content: center;
     gap: var(--s-3);
   }
-  .launch-ritual__start { box-shadow: 0 0 32px -8px var(--stage-glow); }
+  .launch-ritual__start {
+    box-shadow: 0 0 32px -8px var(--stage-glow);
+  }
   .launch-ritual__offline {
     position: relative;
     display: flex;
@@ -90,9 +101,16 @@
     font: inherit;
     cursor: pointer;
   }
-  .launch-cmd code { font-family: var(--font-mono, monospace); }
-  .launch-cmd:hover { border-color: var(--stage-glow); }
-  .launch-cmd__hint { color: var(--ink-500); font-size: var(--fs-micro); }
+  .launch-cmd code {
+    font-family: var(--font-mono, monospace);
+  }
+  .launch-cmd:hover {
+    border-color: var(--stage-glow);
+  }
+  .launch-cmd__hint {
+    color: var(--ink-500);
+    font-size: var(--fs-micro);
+  }
 
   /* ── Summary strip ─────────────────────────────────────────────────── */
   .launch-summary {
@@ -106,12 +124,28 @@
     border-radius: var(--r-pill);
     background: var(--void-800);
   }
-  .launch-summary__gauge { display: inline-flex; align-items: center; gap: var(--s-2); }
-  .launch-summary__count { color: var(--ink-100); font-variant-numeric: tabular-nums; }
+  .launch-summary__gauge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+  }
+  .launch-summary__count {
+    color: var(--ink-100);
+    font-variant-numeric: tabular-nums;
+  }
 
-  .launch-ring { inline-size: 28px; block-size: 28px; transform: rotate(-90deg); }
-  .launch-ring circle { fill: none; stroke-width: 3.5; }
-  .launch-ring__track { stroke: var(--void-500); }
+  .launch-ring {
+    inline-size: 28px;
+    block-size: 28px;
+    transform: rotate(-90deg);
+  }
+  .launch-ring circle {
+    fill: none;
+    stroke-width: 3.5;
+  }
+  .launch-ring__track {
+    stroke: var(--void-500);
+  }
   .launch-ring__fill {
     stroke: var(--stage-glow);
     stroke-linecap: round;
@@ -120,7 +154,10 @@
   }
 
   /* ── Pipeline field: sigil ring, rail, grid ────────────────────────── */
-  .launch-field { position: relative; isolation: isolate; }
+  .launch-field {
+    position: relative;
+    isolation: isolate;
+  }
 
   .launch-sigil {
     position: absolute;
@@ -138,8 +175,12 @@
     animation: launch-sigil-spin 120s linear infinite;
   }
   @keyframes launch-sigil-spin {
-    from { transform: translate(-50%, -50%) rotate(0deg); }
-    to { transform: translate(-50%, -50%) rotate(360deg); }
+    from {
+      transform: translate(-50%, -50%) rotate(0deg);
+    }
+    to {
+      transform: translate(-50%, -50%) rotate(360deg);
+    }
   }
 
   .launch-grid {
@@ -156,9 +197,23 @@
     z-index: 0;
     pointer-events: none;
   }
-  .launch-rail__svg { position: absolute; inset: 0; inline-size: 100%; block-size: 100%; overflow: visible; }
-  .launch-rail__svg path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .launch-rail__base { stroke: color-mix(in srgb, var(--stage-glow) 18%, var(--void-500)); stroke-dasharray: 4 6; }
+  .launch-rail__svg {
+    position: absolute;
+    inset: 0;
+    inline-size: 100%;
+    block-size: 100%;
+    overflow: visible;
+  }
+  .launch-rail__svg path {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .launch-rail__base {
+    stroke: color-mix(in srgb, var(--stage-glow) 18%, var(--void-500));
+    stroke-dasharray: 4 6;
+  }
   .launch-rail__lit {
     stroke: var(--stage-glow);
     stroke-dasharray: 1;
@@ -173,7 +228,12 @@
     inline-size: 14px;
     block-size: 14px;
     border-radius: 50%;
-    background: radial-gradient(circle, var(--ink-100) 0 25%, var(--stage-glow) 45%, transparent 72%);
+    background: radial-gradient(
+      circle,
+      var(--ink-100) 0 25%,
+      var(--stage-glow) 45%,
+      transparent 72%
+    );
     box-shadow: 0 0 16px 2px color-mix(in srgb, var(--stage-glow) 60%, transparent);
     transition: transform var(--d-slow) var(--ease-out);
   }
@@ -188,11 +248,20 @@
     border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 50%, var(--void-500));
     border-radius: var(--r-lg);
     background:
-      radial-gradient(70% 80% at 50% 0%, color-mix(in srgb, var(--stage-glow) 16%, transparent), transparent 70%),
+      radial-gradient(
+        70% 80% at 50% 0%,
+        color-mix(in srgb, var(--stage-glow) 16%, transparent),
+        transparent 70%
+      ),
       var(--void-800);
     text-align: center;
   }
-  .launch-complete__lanterns { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2); }
+  .launch-complete__lanterns {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--s-2);
+  }
   .launch-lantern {
     color: var(--pumpkin-400, var(--stage-glow));
     opacity: 0.25;
@@ -200,9 +269,18 @@
     animation-delay: min(calc(var(--i, 0) * 90ms), 1200ms);
   }
   @keyframes launch-lantern-light {
-    0% { opacity: 0.25; transform: translate3d(0, 4px, 0) scale(0.9); }
-    60% { opacity: 1; transform: translate3d(0, -3px, 0) scale(1.08); }
-    100% { opacity: 1; transform: none; }
+    0% {
+      opacity: 0.25;
+      transform: translate3d(0, 4px, 0) scale(0.9);
+    }
+    60% {
+      opacity: 1;
+      transform: translate3d(0, -3px, 0) scale(1.08);
+    }
+    100% {
+      opacity: 1;
+      transform: none;
+    }
   }
   .launch-complete__title {
     margin: 0;
@@ -210,31 +288,59 @@
     font-size: var(--fs-h2);
     color: var(--ink-100);
   }
-  .launch-complete__text { margin: 0; color: var(--ink-300); }
+  .launch-complete__text {
+    margin: 0;
+    color: var(--ink-300);
+  }
 
   /* ── Responsive ────────────────────────────────────────────────────── */
   @media (max-width: 720px) {
-    .launch-grid { grid-template-columns: minmax(0, 1fr); }
-    .launch-rail { display: none; }
-    .launch-ritual__circle { display: none; }
+    .launch-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .launch-rail {
+      display: none;
+    }
+    .launch-ritual__circle {
+      display: none;
+    }
   }
 
   /* ── Reduced motion ────────────────────────────────────────────────── */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .launch-sigil { animation: none; }
+    :root:not([data-motion='full']) .launch-sigil {
+      animation: none;
+    }
     :root:not([data-motion='full']) .launch-rail__wisp,
     :root:not([data-motion='full']) .launch-rail__lit,
-    :root:not([data-motion='full']) .launch-ring__fill { transition: none; }
-    :root:not([data-motion='full']) .launch-lantern { animation: none; opacity: 1; }
+    :root:not([data-motion='full']) .launch-ring__fill {
+      transition: none;
+    }
+    :root:not([data-motion='full']) .launch-lantern {
+      animation: none;
+      opacity: 1;
+    }
   }
-  :root[data-motion='reduce'] .launch-sigil { animation: none; }
+  :root[data-motion='reduce'] .launch-sigil {
+    animation: none;
+  }
   :root[data-motion='reduce'] .launch-rail__wisp,
   :root[data-motion='reduce'] .launch-rail__lit,
-  :root[data-motion='reduce'] .launch-ring__fill { transition: none; }
-  :root[data-motion='reduce'] .launch-lantern { animation: none; opacity: 1; }
+  :root[data-motion='reduce'] .launch-ring__fill {
+    transition: none;
+  }
+  :root[data-motion='reduce'] .launch-lantern {
+    animation: none;
+    opacity: 1;
+  }
 
   @media (forced-colors: active) {
-    .launch-rail, .launch-sigil { display: none; }
-    .launch-ring__fill { stroke: Highlight; }
+    .launch-rail,
+    .launch-sigil {
+      display: none;
+    }
+    .launch-ring__fill {
+      stroke: Highlight;
+    }
   }
 }

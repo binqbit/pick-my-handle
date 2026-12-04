@@ -70,30 +70,42 @@ describe('accountStatuses', () => {
   /** **Validates: Requirements 11.4** */
   it('Property 26: the three statuses are computed independently', () => {
     const nodeStatusArb = fc.constantFrom<PipelineNodeView['status']>(
-      'queued', 'opening', 'working', 'waitingForAgent', 'unverified',
-      'needsHuman', 'needsConfig', 'done', 'failed',
+      'queued',
+      'opening',
+      'working',
+      'waitingForAgent',
+      'unverified',
+      'needsHuman',
+      'needsConfig',
+      'done',
+      'failed',
     );
-    const checkedArb = fc.dictionary(
-      fc.constantFrom(...SECURITY_ITEM_IDS),
-      fc.boolean(),
-    );
+    const checkedArb = fc.dictionary(fc.constantFrom(...SECURITY_ITEM_IDS), fc.boolean());
     fc.assert(
-      fc.property(nodeStatusArb, nodeStatusArb, mapArb, mapArb, checkedArb, checkedArb, (s1, s2, m1, m2, c1, c2) => {
-        const sec = (c: typeof c1): SecurityChecklistState => ({ github: c });
-        const base = accountStatuses(node(s1), m1, sec(c1), 1);
-        // changing only the node status leaves brand and security untouched
-        const a = accountStatuses(node(s2), m1, sec(c1), 1);
-        expect(a.brandSetup).toEqual(base.brandSetup);
-        expect(a.securitySetup).toEqual(base.securitySetup);
-        // changing only the agent map leaves registration and security untouched
-        const b = accountStatuses(node(s1), m2, sec(c1), 1);
-        expect(b.registration).toEqual(base.registration);
-        expect(b.securitySetup).toEqual(base.securitySetup);
-        // changing only the checklist leaves registration and brand untouched
-        const c = accountStatuses(node(s1), m1, sec(c2), 1);
-        expect(c.registration).toEqual(base.registration);
-        expect(c.brandSetup).toEqual(base.brandSetup);
-      }),
+      fc.property(
+        nodeStatusArb,
+        nodeStatusArb,
+        mapArb,
+        mapArb,
+        checkedArb,
+        checkedArb,
+        (s1, s2, m1, m2, c1, c2) => {
+          const sec = (c: typeof c1): SecurityChecklistState => ({ github: c });
+          const base = accountStatuses(node(s1), m1, sec(c1), 1);
+          // changing only the node status leaves brand and security untouched
+          const a = accountStatuses(node(s2), m1, sec(c1), 1);
+          expect(a.brandSetup).toEqual(base.brandSetup);
+          expect(a.securitySetup).toEqual(base.securitySetup);
+          // changing only the agent map leaves registration and security untouched
+          const b = accountStatuses(node(s1), m2, sec(c1), 1);
+          expect(b.registration).toEqual(base.registration);
+          expect(b.securitySetup).toEqual(base.securitySetup);
+          // changing only the checklist leaves registration and brand untouched
+          const c = accountStatuses(node(s1), m1, sec(c2), 1);
+          expect(c.registration).toEqual(base.registration);
+          expect(c.brandSetup).toEqual(base.brandSetup);
+        },
+      ),
       { numRuns: 100 },
     );
   });

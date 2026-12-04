@@ -1,4 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import type { AvailabilityResult } from '@pmh/core';
 import { CountUp } from '../motion/primitives/CountUp.js';
 import { Magnetic } from '../motion/primitives/Magnetic.js';
@@ -122,7 +129,12 @@ export function VerdictBar({
           </span>
         )}
         {bursting && (
-          <span key={burstKey} className="ui-verdict__burst" data-testid="verdict-burst" aria-hidden="true">
+          <span
+            key={burstKey}
+            className="ui-verdict__burst"
+            data-testid="verdict-burst"
+            aria-hidden="true"
+          >
             {Array.from({ length: SPARKS }, (_, i) => (
               <span key={i} className="ui-verdict__spark" style={{ '--i': i } as CSSProperties} />
             ))}
@@ -165,7 +177,12 @@ export function VerdictBar({
                 data-filter={f}
               >
                 {meta && (
-                  <span className="ui-verdict__swatch" data-pattern={meta.pattern} data-state={f} aria-hidden="true" />
+                  <span
+                    className="ui-verdict__swatch"
+                    data-pattern={meta.pattern}
+                    data-state={f}
+                    aria-hidden="true"
+                  />
                 )}
                 {meta ? meta.label : 'All'}
               </Chip>

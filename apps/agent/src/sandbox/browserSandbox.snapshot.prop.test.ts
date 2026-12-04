@@ -45,7 +45,9 @@ const storageStateArb: fc.Arbitrary<StorageState> = fc.record({
   origins: fc.array(
     fc.record({
       origin: fc.webUrl().map((u) => new URL(u).origin),
-      localStorage: fc.array(fc.record({ name: fc.string(), value: fc.string() }), { maxLength: 5 }),
+      localStorage: fc.array(fc.record({ name: fc.string(), value: fc.string() }), {
+        maxLength: 5,
+      }),
     }),
     { maxLength: 3 },
   ),

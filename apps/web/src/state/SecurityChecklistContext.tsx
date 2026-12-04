@@ -81,7 +81,9 @@ export function SecurityChecklistProvider({ children }: { children: ReactNode })
     [checklist, reset],
   );
 
-  return <SecurityChecklistContext.Provider value={value}>{children}</SecurityChecklistContext.Provider>;
+  return (
+    <SecurityChecklistContext.Provider value={value}>{children}</SecurityChecklistContext.Provider>
+  );
 }
 
 /** The Security checklist. Outside a provider this returns an inert empty checklist. */

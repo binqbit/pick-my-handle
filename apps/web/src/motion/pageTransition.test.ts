@@ -23,7 +23,9 @@ describe('decideTransition', () => {
   it('never transitions under reduced motion, without the API, or with a live sandbox', () => {
     expect(decideTransition({ ...base, fromIndex: 0, toIndex: 1, reduced: true })).toBe('none');
     expect(decideTransition({ ...base, fromIndex: 0, toIndex: 1, supported: false })).toBe('none');
-    expect(decideTransition({ ...base, fromIndex: 0, toIndex: 1, sandboxMounted: true })).toBe('none');
+    expect(decideTransition({ ...base, fromIndex: 0, toIndex: 1, sandboxMounted: true })).toBe(
+      'none',
+    );
     expect(decideTransition({ ...base, fromIndex: -1, toIndex: 1, reduced: true })).toBe('none');
   });
 });

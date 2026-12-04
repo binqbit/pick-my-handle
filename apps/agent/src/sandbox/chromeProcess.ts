@@ -19,6 +19,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { sleep } from '../shared/timing.js';
 
 /** Where the official Google Chrome is looked up when no browserPath is set. */
 export const SYSTEM_CHROME_CANDIDATES: readonly string[] = [
@@ -62,7 +63,6 @@ export function isLoopbackEndpoint(wsEndpoint: string): boolean {
 }
 
 const STDERR_TAIL_CHARS = 2000;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export interface ExitInfo {
   code: number | null;

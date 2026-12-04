@@ -28,7 +28,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  const existsSync = (p: unknown) => typeof p === 'string' && (state.existing.has(p) || state.sockets.has(p));
+  const existsSync = (p: unknown) =>
+    typeof p === 'string' && (state.existing.has(p) || state.sockets.has(p));
   return { ...actual, existsSync, default: { ...actual, existsSync } };
 });
 
@@ -36,7 +37,11 @@ vi.mock('node:child_process', async () => {
   const { EventEmitter } = await import('node:events');
   const { PassThrough } = await import('node:stream');
   const spawn = (_cmd: string, args: string[]) => {
-    const p = new EventEmitter() as InstanceType<typeof EventEmitter> & { pid: number; stderr: unknown; kill: () => boolean };
+    const p = new EventEmitter() as InstanceType<typeof EventEmitter> & {
+      pid: number;
+      stderr: unknown;
+      kill: () => boolean;
+    };
     p.pid = 4242;
     p.stderr = new PassThrough();
     p.kill = () => true;
@@ -67,13 +72,17 @@ vi.mock('playwright', () => {
     executablePath: () => '',
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { SandboxManager } from './manager.js';
@@ -98,9 +107,16 @@ afterEach(() => {
 
 const launchArb = fc.record({
   mode: fc.constantFrom<'xvfb' | 'headless'>('xvfb', 'headless'),
-  browserPath: fc.option(fc.constantFrom('/usr/bin/google-chrome', '/opt/chrome/chrome', '/nix/store/x-chromium/bin/chromium'), {
-    nil: undefined,
-  }),
+  browserPath: fc.option(
+    fc.constantFrom(
+      '/usr/bin/google-chrome',
+      '/opt/chrome/chrome',
+      '/nix/store/x-chromium/bin/chromium',
+    ),
+    {
+      nil: undefined,
+    },
+  ),
   storageState: fc.boolean(),
 });
 
@@ -126,7 +142,9 @@ describe('Property 1 (Launch): the sandbox browser is launched without evasion m
               service: 'probe',
               storageState: {
                 cookies: [],
-                origins: [{ origin: 'https://example.test', localStorage: [{ name: 'k', value: 'v' }] }],
+                origins: [
+                  { origin: 'https://example.test', localStorage: [{ name: 'k', value: 'v' }] },
+                ],
               },
               lastUrl: '',
             } as never)
@@ -142,7 +160,9 @@ describe('Property 1 (Launch): the sandbox browser is launched without evasion m
         expect(opts, 'launchPersistentContext was called').toBeDefined();
         expect(Object.keys(opts)).not.toContain('userAgent');
         expect(opts.ignoreDefaultArgs).toBeUndefined();
-        expect((opts.args as string[] | undefined) ?? []).not.toContain('--disable-blink-features=AutomationControlled');
+        expect((opts.args as string[] | undefined) ?? []).not.toContain(
+          '--disable-blink-features=AutomationControlled',
+        );
         for (const s of state.initScripts) expect(s).not.toMatch(EVASION_SCRIPT);
       }),
       { numRuns: 30 },
@@ -254,7 +274,8 @@ describe('Property 1 (Act): click and fill are single standard locator calls', (
         }) as typeof setTimeout;
         let res: { ok: boolean };
         try {
-          const action: FormActionCmd = kind === 'fill' ? { kind, ref: 'pmh1', value } : { kind, ref: 'pmh1' };
+          const action: FormActionCmd =
+            kind === 'fill' ? { kind, ref: 'pmh1', value } : { kind, ref: 'pmh1' };
           res = await sb.applyFormAction(action);
         } finally {
           globalThis.setTimeout = realSetTimeout;

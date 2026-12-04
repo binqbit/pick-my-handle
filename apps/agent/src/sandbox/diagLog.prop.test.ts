@@ -64,7 +64,10 @@ describe('diagnostic fields are never empty', () => {
     fc.assert(
       fc.property(fc.oneof(optString, optNumber), fc.constantFrom(...MARKERS), (value, marker) => {
         const out = diagField(value, marker);
-        const real = typeof value === 'number' ? realNumber(value) : realString(value as string | null | undefined);
+        const real =
+          typeof value === 'number'
+            ? realNumber(value)
+            : realString(value as string | null | undefined);
         expectRealOrMarker(out, real, marker);
       }),
       { numRuns: 100 },
@@ -93,7 +96,12 @@ describe('diagnostic fields are never empty', () => {
           const rec = buildSessionStartRecord(input);
           expectRealOrMarker(rec.pid, realNumber(input.pid), 'unavailable');
           expectRealOrMarker(rec.driver, realString(input.driver), 'unknown');
-          for (const key of ['profilePath', 'chromeVersion', 'playwrightVersion', 'egressIp'] as const) {
+          for (const key of [
+            'profilePath',
+            'chromeVersion',
+            'playwrightVersion',
+            'egressIp',
+          ] as const) {
             expectRealOrMarker(rec[key], realString(input[key]), 'unavailable');
           }
           if (Array.isArray(input.launchArgs)) {
@@ -118,7 +126,11 @@ describe('diagnostic fields are never empty', () => {
           fc.oneof(
             fc.constant(null),
             fc.constant(undefined),
-            fc.record({ spawnargs: fc.option(fc.array(fc.string({ minLength: 1 }), { maxLength: 6 }), { nil: undefined }) }),
+            fc.record({
+              spawnargs: fc.option(fc.array(fc.string({ minLength: 1 }), { maxLength: 6 }), {
+                nil: undefined,
+              }),
+            }),
           ),
         ),
         (hasBrowser, versionAcc, processAcc) => {
@@ -127,7 +139,10 @@ describe('diagnostic fields are never empty', () => {
 
           const ver = readChromeVersion(ctx);
           const expectedVer =
-            hasBrowser && versionAcc.kind === 'value' && typeof versionAcc.v === 'string' && versionAcc.v !== ''
+            hasBrowser &&
+            versionAcc.kind === 'value' &&
+            typeof versionAcc.v === 'string' &&
+            versionAcc.v !== ''
               ? versionAcc.v
               : null;
           expect(ver.value).toBe(expectedVer ?? UNAVAILABLE);
@@ -136,7 +151,10 @@ describe('diagnostic fields are never empty', () => {
 
           const args = readSpawnArgs(ctx);
           const proc = hasBrowser && processAcc.kind === 'value' ? processAcc.v : null;
-          const expectedArgs = proc && Array.isArray(proc.spawnargs) && proc.spawnargs.length > 0 ? proc.spawnargs : null;
+          const expectedArgs =
+            proc && Array.isArray(proc.spawnargs) && proc.spawnargs.length > 0
+              ? proc.spawnargs
+              : null;
           if (expectedArgs) {
             expect(args.value).toEqual(expectedArgs);
             expect(args.error).toBeUndefined();

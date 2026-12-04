@@ -67,7 +67,12 @@ export function CauldronProgress({ completed, total, ratio, className }: Cauldro
       aria-valuetext={`${completed} of ${total} required fields complete`}
       data-complete={complete || undefined}
     >
-      <svg className="prep-cauldron__art" viewBox="0 0 120 110" aria-hidden="true" focusable="false">
+      <svg
+        className="prep-cauldron__art"
+        viewBox="0 0 120 110"
+        aria-hidden="true"
+        focusable="false"
+      >
         <defs>
           <clipPath id={clipId}>
             <path d={BOWL} />
@@ -75,7 +80,13 @@ export function CauldronProgress({ completed, total, ratio, className }: Cauldro
         </defs>
         <ellipse className="prep-cauldron__glow" cx="60" cy="70" rx="52" ry="34" />
         <g clipPath={`url(#${clipId})`}>
-          <rect className="prep-cauldron__liquid" x="18" y={LIQUID_TOP} width="84" height={LIQUID_H} />
+          <rect
+            className="prep-cauldron__liquid"
+            x="18"
+            y={LIQUID_TOP}
+            width="84"
+            height={LIQUID_H}
+          />
           <rect className="prep-cauldron__surface" x="18" y={LIQUID_TOP} width="84" height="3" />
           {showBubbles &&
             BUBBLES.map((b, i) => (

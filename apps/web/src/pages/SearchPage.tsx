@@ -7,7 +7,6 @@ import {
   generateCandidates,
   type AgentToUi,
   type AvailabilityResult,
-  type AvailabilityState,
   type InputKind,
 } from '@pmh/core';
 import { usePageTransition } from '../motion/usePageTransition.js';
@@ -24,7 +23,6 @@ import { useLiveRegion } from '../a11y/useLiveRegion.js';
 import { createSummaryAnnouncer } from '../a11y/summaryAnnouncer.js';
 import { SearchHero, type Interpretation } from '../stages/search/SearchHero.js';
 import { ResultsGrid } from '../stages/search/ResultsGrid.js';
-import { EXAMPLE_PROMPTS } from '../stages/search/Candle.js';
 import type { VerdictFilter } from '../ui/verdict.js';
 import '../stages/search/search.css';
 
@@ -134,7 +132,9 @@ export function SearchPage() {
     requestIdRef.current = '';
     setRunning(true);
     const out = await Promise.all(
-      SERVICE_CATALOG.map((svc) => resolveAvailability(trimmed, svc, new MockServiceProvider(svc.id))),
+      SERVICE_CATALOG.map((svc) =>
+        resolveAvailability(trimmed, svc, new MockServiceProvider(svc.id)),
+      ),
     );
     const map = Object.fromEntries(out.map((r) => [r.service, r]));
     for (const r of out) recordArrival(r.service);
@@ -215,14 +215,18 @@ export function SearchPage() {
     return () => window.clearInterval(t);
   }, [started]);
 
-  const all = Object.values(results);
+  // Stable identity per `results`, so VerdictBar's own memo (keyed on this array) holds.
+  const all = useMemo(() => Object.values(results), [results]);
 
   // Domains are shown as a compact pill row (sequential pop), not spirit cards.
-  const matchesFilter = (r: AvailabilityResult) => filter === 'all' || r.state === filter;
-  const domainItems = all
-    .filter((r) => r.service.startsWith('domain:'))
-    .filter(matchesFilter)
-    .sort((a, b) => a.service.localeCompare(b.service));
+  const domainItems = useMemo(
+    () =>
+      all
+        .filter((r) => r.service.startsWith('domain:'))
+        .filter((r) => filter === 'all' || r.state === filter)
+        .sort((a, b) => a.service.localeCompare(b.service)),
+    [all, filter],
+  );
 
   // Services still pending a result (skeleton count = pending services).
   const pendingCount = running ? SERVICE_CATALOG.filter((s) => !results[s.id]).length : 0;
@@ -251,7 +255,8 @@ export function SearchPage() {
     ) : (
       <>
         Checks across {SERVICE_CATALOG.length}+ services. A blocked check reads as{' '}
-        <strong>unverified</strong> — never available. <span className="search-offline">Agent offline — demo checks.</span>
+        <strong>unverified</strong> — never available.{' '}
+        <span className="search-offline">Agent offline — demo checks.</span>
       </>
     );
 
@@ -265,7 +270,11 @@ export function SearchPage() {
   };
 
   const showSuggestEmpty =
-    suggested && !suggesting && suggestKind && suggestKind !== 'username' && suggestions.length === 0;
+    suggested &&
+    !suggesting &&
+    suggestKind &&
+    suggestKind !== 'username' &&
+    suggestions.length === 0;
 
   return (
     <div className="search-stage" data-started={started || undefined}>
@@ -297,7 +306,9 @@ export function SearchPage() {
       <Presence show={suggestions.length > 0} as="div" className="search-suggest">
         <div className="search-suggest__head">
           <span className="search-suggest__title">
-            {suggestKind === 'description' ? '✨ Suggested handles for your brand' : '🔤 Name variants'}
+            {suggestKind === 'description'
+              ? '✨ Suggested handles for your brand'
+              : '🔤 Name variants'}
             {suggestEnriched && <Badge kind="ai" />}
           </span>
           {suggestKind === 'description' && (

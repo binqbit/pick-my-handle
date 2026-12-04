@@ -18,11 +18,25 @@ import {
  */
 
 const labelArb = fc.oneof(
-  fc.constantFrom('Email', 'Password', 'Nickname', 'Favourite colour', 'Company VAT id', 'Phone', 'Bio'),
+  fc.constantFrom(
+    'Email',
+    'Password',
+    'Nickname',
+    'Favourite colour',
+    'Company VAT id',
+    'Phone',
+    'Bio',
+  ),
   fc.string({ minLength: 1, maxLength: 20 }).filter((s) => s.trim().length > 0),
 );
 
-const errorSuffixArb = fc.constantFrom('', '', ' (error: required)', ' - invalid value, shown in red', ' !');
+const errorSuffixArb = fc.constantFrom(
+  '',
+  '',
+  ' (error: required)',
+  ' - invalid value, shown in red',
+  ' !',
+);
 
 interface PageSpec {
   fields: { label: string; stuckEmpty: boolean }[];
@@ -37,10 +51,13 @@ const pageArb: fc.Arbitrary<PageSpec> = fc.record({
     }),
     { minLength: 0, maxLength: 5 },
   ),
-  buttons: fc.array(fc.constantFrom('Next', 'Continue', 'Sign up', 'Use email instead', 'Continue with Google'), {
-    minLength: 0,
-    maxLength: 3,
-  }),
+  buttons: fc.array(
+    fc.constantFrom('Next', 'Continue', 'Sign up', 'Use email instead', 'Continue with Google'),
+    {
+      minLength: 0,
+      maxLength: 3,
+    },
+  ),
 });
 
 type StepSpec =
@@ -55,7 +72,11 @@ type StepSpec =
   | { t: 'bogusClaim' };
 
 const stepArb: fc.Arbitrary<StepSpec> = fc.oneof(
-  fc.record({ t: fc.constant('fill' as const), field: fc.nat(10), value: fc.string({ maxLength: 12 }) }),
+  fc.record({
+    t: fc.constant('fill' as const),
+    field: fc.nat(10),
+    value: fc.string({ maxLength: 12 }),
+  }),
   fc.record({ t: fc.constant('click' as const), button: fc.nat(10) }),
   fc.constant({ t: 'scroll' as const }),
   fc.constant({ t: 'empty' as const }),
@@ -70,7 +91,11 @@ function toStep(s: StepSpec, fieldRefs: string[], buttonRefs: string[]): Planner
   switch (s.t) {
     case 'fill':
       return fieldRefs.length
-        ? { actions: [{ kind: 'fill', ref: fieldRefs[s.field % fieldRefs.length]!, value: s.value }] }
+        ? {
+            actions: [
+              { kind: 'fill', ref: fieldRefs[s.field % fieldRefs.length]!, value: s.value },
+            ],
+          }
         : { actions: [] };
     case 'click':
       return buttonRefs.length

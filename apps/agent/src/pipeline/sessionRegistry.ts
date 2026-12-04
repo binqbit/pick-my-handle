@@ -108,7 +108,11 @@ export class SessionRegistry {
   /** Persist the active run's parameters (for rebuild-after-restart). */
   async saveRun(run: Omit<RunState, 'updatedAt'>): Promise<void> {
     await mkdir(this.dir, { recursive: true });
-    await writeFile(this.runFile, JSON.stringify({ ...run, updatedAt: Date.now() }, null, 2), 'utf8');
+    await writeFile(
+      this.runFile,
+      JSON.stringify({ ...run, updatedAt: Date.now() }, null, 2),
+      'utf8',
+    );
   }
 
   /**

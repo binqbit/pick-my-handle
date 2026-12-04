@@ -10,7 +10,14 @@ import type { RawElement } from './analysis.js';
 import type { DecisionLogger } from './decisionLog.js';
 import { DecisionPipelineAgent, type DecisionPipelineOptions } from './pipeline.js';
 import { PLANNER_SYSTEM_PROMPT } from './planner.js';
-import type { LlmClient, PlannerOutput, RawResponse, UserMessage, VerifierResult, VisibilityFacts } from './types.js';
+import type {
+  LlmClient,
+  PlannerOutput,
+  RawResponse,
+  UserMessage,
+  VerifierResult,
+  VisibilityFacts,
+} from './types.js';
 import { VERIFIER_SYSTEM_PROMPT } from './verifier.js';
 
 // ---------------------------------------------------------------------------
@@ -35,7 +42,12 @@ export interface PlannerInput {
   page: { url: string; title: string };
   facts: Record<string, string>;
   elements: (Interactable & { visibility?: VisibilityFacts })[];
-  blockerCandidates: { evidenceRef: string; type: string; evidence: string; facts: VisibilityFacts }[];
+  blockerCandidates: {
+    evidenceRef: string;
+    type: string;
+    evidence: string;
+    facts: VisibilityFacts;
+  }[];
   ladderStep: string;
   goal: string;
   userInstruction?: string;
@@ -77,7 +89,10 @@ function hasImageIn(msg: UserMessage): boolean {
 function toResponse(step: PlannerStep | VerifierStep, kind: 'planner' | 'verifier'): RawResponse {
   if (step instanceof Error) throw step;
   if (typeof step === 'string') return ok(step);
-  if (typeof (step as RawResponse).status === 'number' && typeof (step as RawResponse).body === 'string') {
+  if (
+    typeof (step as RawResponse).status === 'number' &&
+    typeof (step as RawResponse).body === 'string'
+  ) {
     return step as RawResponse;
   }
   if (kind === 'verifier') {
@@ -107,7 +122,9 @@ function pick<T>(script: T[] | ((call: LlmCall) => T) | undefined, call: LlmCall
  * indexed by per-kind call count and the last step repeats. Defaults: planner
  * returns no actions; verifier returns `not_confirmed`.
  */
-export function scriptedLlm(script: { planner?: PlannerScript; verifier?: VerifierScript } = {}): ScriptedLlm {
+export function scriptedLlm(
+  script: { planner?: PlannerScript; verifier?: VerifierScript } = {},
+): ScriptedLlm {
   const calls: LlmCall[] = [];
   const plannerCalls: LlmCall[] = [];
   const verifierCalls: LlmCall[] = [];
@@ -123,7 +140,12 @@ export function scriptedLlm(script: { planner?: PlannerScript; verifier?: Verifi
       return verifierCalls.length;
     },
     async send(system, message): Promise<RawResponse> {
-      const kind = system === PLANNER_SYSTEM_PROMPT ? 'planner' : system === VERIFIER_SYSTEM_PROMPT ? 'verifier' : null;
+      const kind =
+        system === PLANNER_SYSTEM_PROMPT
+          ? 'planner'
+          : system === VERIFIER_SYSTEM_PROMPT
+            ? 'verifier'
+            : null;
       if (!kind) throw new Error('scriptedLlm: unknown system prompt');
       const bucket = kind === 'planner' ? plannerCalls : verifierCalls;
       const text = textOf(message);
@@ -175,16 +197,28 @@ export function hiddenFacts(over: Partial<VisibilityFacts> = {}): VisibilityFact
   return visibleFacts({ visible: false, inViewport: false, ...over });
 }
 
-export function inputItem(ref: string, label: string, over: Partial<Interactable> = {}): Interactable {
+export function inputItem(
+  ref: string,
+  label: string,
+  over: Partial<Interactable> = {},
+): Interactable {
   return { ref, kind: 'input', label, inputType: 'text', value: '', ...over };
 }
 
-export function buttonItem(ref: string, label: string, over: Partial<Interactable> = {}): Interactable {
+export function buttonItem(
+  ref: string,
+  label: string,
+  over: Partial<Interactable> = {},
+): Interactable {
   return { ref, kind: 'button', label, ...over };
 }
 
 /** Raw element for a challenge iframe (default: visible, on screen). */
-export function rawIframe(ref: string, src: string, facts: VisibilityFacts = visibleFacts()): RawElement {
+export function rawIframe(
+  ref: string,
+  src: string,
+  facts: VisibilityFacts = visibleFacts(),
+): RawElement {
   return { ref, source: 'iframe', tag: 'iframe', src, facts };
 }
 
@@ -201,7 +235,13 @@ export function rawBadgeIframe(ref = 'pmh-blk-badge'): RawElement {
 
 /** Hidden aria-hidden "captcha required" text element (not a candidate by itself). */
 export function rawHiddenText(ref = 'pmh-blk-hidden', text = 'captcha required'): RawElement {
-  return { ref, source: 'text', tag: 'div', text, facts: hiddenFacts({ ariaHiddenAncestor: true }) };
+  return {
+    ref,
+    source: 'text',
+    tag: 'div',
+    text,
+    facts: hiddenFacts({ ariaHiddenAncestor: true }),
+  };
 }
 
 export function brandProfile(over: Partial<BrandProfile> = {}): BrandProfile {
@@ -295,7 +335,8 @@ export function fakeSandbox(cfg: FakeSandboxConfig = {}): FakeSandbox {
       actions.push({ ...action });
       if (cfg.failAction?.(action)) return { ok: false, message: 'scripted failure' };
       const item = state.items.find((i) => i.ref === action.ref);
-      if ((action.kind === 'fill' || action.kind === 'select') && item) item.value = action.value ?? '';
+      if ((action.kind === 'fill' || action.kind === 'select') && item)
+        item.value = action.value ?? '';
       cfg.effects?.[`${action.kind}:${action.ref ?? ''}`]?.(state, action);
       cfg.onAction?.(action, state);
       return { ok: true };
@@ -310,7 +351,12 @@ export function fakeSandbox(cfg: FakeSandboxConfig = {}): FakeSandbox {
 // ---------------------------------------------------------------------------
 
 export interface LogRecord {
-  event: 'plannerDecision' | 'blockerClaimed' | 'verificationCompleted' | 'handoffRequested' | 'ladderAdvanced';
+  event:
+    | 'plannerDecision'
+    | 'blockerClaimed'
+    | 'verificationCompleted'
+    | 'handoffRequested'
+    | 'ladderAdvanced';
   args: unknown[];
 }
 
@@ -359,4 +405,8 @@ export function makeAgent(over: MakeAgentOptions = {}) {
 }
 
 /** Default drive() extras for tests. */
-export const DRIVE_EXTRA = { password: 'pw-test-1', serviceName: 'Fake', email: 'me@example.test' } as const;
+export const DRIVE_EXTRA = {
+  password: 'pw-test-1',
+  serviceName: 'Fake',
+  email: 'me@example.test',
+} as const;

@@ -59,7 +59,9 @@ export function routeForTaskId(taskId: unknown): 'brand' | 'registration' {
 
 /** `service:github` / `github` -> `github`. */
 function serviceOf(viewKeyOrService: string): string {
-  return viewKeyOrService.startsWith('service:') ? viewKeyOrService.slice('service:'.length) : viewKeyOrService;
+  return viewKeyOrService.startsWith('service:')
+    ? viewKeyOrService.slice('service:'.length)
+    : viewKeyOrService;
 }
 
 /**

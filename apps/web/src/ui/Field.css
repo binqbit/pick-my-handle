@@ -20,9 +20,20 @@
     min-inline-size: 0;
   }
 
-  .ui-field[data-status='valid'] { --field-accent: var(--state-available); --field-glow: rgb(104 227 106 / 0.3); --field-border: rgb(104 227 106 / 0.55); }
-  .ui-field[data-status='invalid'] { --field-accent: var(--state-taken); --field-glow: rgb(255 93 108 / 0.32); --field-border: rgb(255 93 108 / 0.65); }
-  .ui-field[data-status='pending'] { --field-accent: var(--candy-400); --field-glow: rgb(180 92 255 / 0.32); }
+  .ui-field[data-status='valid'] {
+    --field-accent: var(--state-available);
+    --field-glow: rgb(104 227 106 / 0.3);
+    --field-border: rgb(104 227 106 / 0.55);
+  }
+  .ui-field[data-status='invalid'] {
+    --field-accent: var(--state-taken);
+    --field-glow: rgb(255 93 108 / 0.32);
+    --field-border: rgb(255 93 108 / 0.65);
+  }
+  .ui-field[data-status='pending'] {
+    --field-accent: var(--candy-400);
+    --field-glow: rgb(180 92 255 / 0.32);
+  }
 
   .ui-field__box {
     position: relative;
@@ -38,11 +49,15 @@
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    box-shadow: 0 0 0 3px var(--field-glow), 0 0 26px -4px var(--field-glow);
+    box-shadow:
+      0 0 0 3px var(--field-glow),
+      0 0 26px -4px var(--field-glow);
     opacity: 0;
     transition: opacity var(--d-fast) var(--ease-out);
   }
-  .ui-field__box:focus-within::after { opacity: 1; }
+  .ui-field__box:focus-within::after {
+    opacity: 1;
+  }
 
   .ui-field .ui-field__control {
     display: block;
@@ -52,10 +67,10 @@
     padding: 22px var(--field-px) 8px;
     border: var(--border-w) solid var(--field-border);
     border-radius: inherit;
-    background:
-      linear-gradient(180deg, rgb(0 0 0 / 0.22), rgb(0 0 0 / 0) 40%),
-      var(--void-800);
-    box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45), inset 0 0 0 1px rgb(255 255 255 / 0.015);
+    background: linear-gradient(180deg, rgb(0 0 0 / 0.22), rgb(0 0 0 / 0) 40%), var(--void-800);
+    box-shadow:
+      inset 0 2px 6px rgb(0 0 0 / 0.45),
+      inset 0 0 0 1px rgb(255 255 255 / 0.015);
     color: var(--ink-100);
     caret-color: var(--field-accent);
     font: inherit;
@@ -64,22 +79,38 @@
     flex: initial;
     transition: none;
   }
-  .ui-field.has-status-icon .ui-field__control { padding-inline-end: calc(var(--field-px) + 28px); }
+  .ui-field.has-status-icon .ui-field__control {
+    padding-inline-end: calc(var(--field-px) + 28px);
+  }
   .ui-field--mono .ui-field__control {
     font-family: var(--font-mono);
     font-size: 0.95rem;
     letter-spacing: 0.01em;
   }
 
-  .ui-field .ui-field__control:hover:not(:disabled) { border-color: var(--void-400); }
+  .ui-field .ui-field__control:hover:not(:disabled) {
+    border-color: var(--void-400);
+  }
   .ui-field[data-status='valid'] .ui-field__control:hover:not(:disabled),
-  .ui-field[data-status='invalid'] .ui-field__control:hover:not(:disabled) { border-color: var(--field-accent); }
-  .ui-field .ui-field__control:focus { border-color: var(--field-accent); box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45); outline: none; }
-  .ui-field .ui-field__control:focus-visible { outline: none; }
+  .ui-field[data-status='invalid'] .ui-field__control:hover:not(:disabled) {
+    border-color: var(--field-accent);
+  }
+  .ui-field .ui-field__control:focus {
+    border-color: var(--field-accent);
+    box-shadow: inset 0 2px 6px rgb(0 0 0 / 0.45);
+    outline: none;
+  }
+  .ui-field .ui-field__control:focus-visible {
+    outline: none;
+  }
 
   /* Placeholder is only visible once the label has floated out of the way. */
-  .ui-field .ui-field__control::placeholder { color: transparent; }
-  .ui-field .ui-field__control:focus::placeholder { color: var(--ink-500); }
+  .ui-field .ui-field__control::placeholder {
+    color: transparent;
+  }
+  .ui-field .ui-field__control:focus::placeholder {
+    color: var(--ink-500);
+  }
 
   .ui-field--multiline .ui-field__control {
     padding-top: 26px;
@@ -113,8 +144,12 @@
   .ui-field--multiline .ui-field__control:placeholder-shown:not(:focus) + .ui-field__label {
     transform: translate3d(0, 14px, 0) scale(1);
   }
-  .ui-field .ui-field__control:focus + .ui-field__label { color: var(--field-accent); }
-  .ui-field[data-status='invalid'] .ui-field__label { color: var(--state-taken); }
+  .ui-field .ui-field__control:focus + .ui-field__label {
+    color: var(--field-accent);
+  }
+  .ui-field[data-status='invalid'] .ui-field__label {
+    color: var(--state-taken);
+  }
 
   /* A small ember dot marks required fields alongside the label. */
   .ui-field .ui-field__control:required + .ui-field__label::after {
@@ -143,27 +178,47 @@
     line-height: 1.4;
     color: var(--ink-300);
   }
-  .ui-field[data-status='invalid'] .ui-field__hint { color: var(--state-taken); }
-  .ui-field[data-status='valid'] .ui-field__hint { color: var(--state-available); }
+  .ui-field[data-status='invalid'] .ui-field__hint {
+    color: var(--state-taken);
+  }
+  .ui-field[data-status='valid'] .ui-field__hint {
+    color: var(--state-available);
+  }
   .ui-field__counter {
     margin-inline-start: auto;
     font-variant-numeric: tabular-nums;
     color: var(--ink-500);
   }
 
-  .ui-field.is-disabled { opacity: 0.55; }
-  .ui-field.is-disabled .ui-field__control { cursor: not-allowed; }
+  .ui-field.is-disabled {
+    opacity: 0.55;
+  }
+  .ui-field.is-disabled .ui-field__control {
+    cursor: not-allowed;
+  }
 
   /* Reduced motion: the label still moves (it is a state change), but instantly. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-field__label { transition: none; }
-    :root:not([data-motion='full']) .ui-field__status { animation-name: m-fade-in; }
+    :root:not([data-motion='full']) .ui-field__label {
+      transition: none;
+    }
+    :root:not([data-motion='full']) .ui-field__status {
+      animation-name: m-fade-in;
+    }
   }
-  :root[data-motion='reduce'] .ui-field__label { transition: none; }
-  :root[data-motion='reduce'] .ui-field__status { animation-name: m-fade-in; }
+  :root[data-motion='reduce'] .ui-field__label {
+    transition: none;
+  }
+  :root[data-motion='reduce'] .ui-field__status {
+    animation-name: m-fade-in;
+  }
 
   @media (forced-colors: active) {
-    .ui-field__box::after { display: none; }
-    .ui-field .ui-field__control:focus { outline: 2px solid Highlight; }
+    .ui-field__box::after {
+      display: none;
+    }
+    .ui-field .ui-field__control:focus {
+      outline: 2px solid Highlight;
+    }
   }
 }

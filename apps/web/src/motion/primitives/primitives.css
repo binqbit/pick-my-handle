@@ -20,9 +20,15 @@
     animation-fill-mode: backwards;
   }
 
-  .m-reveal[data-reveal='fade'][data-reveal-state='in'] { animation-name: m-fade-in; }
-  .m-reveal[data-reveal='scale'][data-reveal-state='in'] { animation-name: m-scale-in; }
-  .m-reveal[data-reveal='blur'][data-reveal-state='in'] { animation-name: m-blur-in; }
+  .m-reveal[data-reveal='fade'][data-reveal-state='in'] {
+    animation-name: m-fade-in;
+  }
+  .m-reveal[data-reveal='scale'][data-reveal-state='in'] {
+    animation-name: m-scale-in;
+  }
+  .m-reveal[data-reveal='blur'][data-reveal-state='in'] {
+    animation-name: m-blur-in;
+  }
 
   /*
    * ── Stagger: item N waits min(N × --stagger, --stagger-max) ──────────
@@ -75,14 +81,30 @@
 
   /* Reduced motion: opacity-only entrances, no drift, no flicker. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .m-reveal[data-reveal-state='in'] { animation-name: m-fade-in; }
-    :root:not([data-motion='full']) .m-stagger > * { --stagger-delay: 0ms; }
-    :root:not([data-motion='full']) .m-magnetic[data-magnetic-active] { transform: none; }
-    :root:not([data-motion='full']) .m-flicker { animation: none; }
+    :root:not([data-motion='full']) .m-reveal[data-reveal-state='in'] {
+      animation-name: m-fade-in;
+    }
+    :root:not([data-motion='full']) .m-stagger > * {
+      --stagger-delay: 0ms;
+    }
+    :root:not([data-motion='full']) .m-magnetic[data-magnetic-active] {
+      transform: none;
+    }
+    :root:not([data-motion='full']) .m-flicker {
+      animation: none;
+    }
   }
 
-  :root[data-motion='reduce'] .m-reveal[data-reveal-state='in'] { animation-name: m-fade-in; }
-  :root[data-motion='reduce'] .m-stagger > * { --stagger-delay: 0ms; }
-  :root[data-motion='reduce'] .m-magnetic[data-magnetic-active] { transform: none; }
-  :root[data-motion='reduce'] .m-flicker { animation: none; }
+  :root[data-motion='reduce'] .m-reveal[data-reveal-state='in'] {
+    animation-name: m-fade-in;
+  }
+  :root[data-motion='reduce'] .m-stagger > * {
+    --stagger-delay: 0ms;
+  }
+  :root[data-motion='reduce'] .m-magnetic[data-magnetic-active] {
+    transform: none;
+  }
+  :root[data-motion='reduce'] .m-flicker {
+    animation: none;
+  }
 }

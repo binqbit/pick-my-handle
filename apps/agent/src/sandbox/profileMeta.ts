@@ -31,7 +31,11 @@ export function readProfileMeta(profileDir: string): ProfileMeta | null {
 }
 
 /** Write the meta file atomically (temp file + rename). Returns false on failure. */
-export function writeProfileMeta(profileDir: string, workspaceId: WorkspaceId, at: Date = new Date()): boolean {
+export function writeProfileMeta(
+  profileDir: string,
+  workspaceId: WorkspaceId,
+  at: Date = new Date(),
+): boolean {
   try {
     mkdirSync(profileDir, { recursive: true });
     const meta: ProfileMeta = { workspaceId, lastSessionUpdateAt: at.toISOString() };

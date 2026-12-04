@@ -23,8 +23,7 @@ describe('didEgressChange (Property 19, part 1)', () => {
   it('reports a change iff both values are defined and differ as strings', () => {
     fc.assert(
       fc.property(pairArb, ([prev, next]) => {
-        const expected =
-          typeof prev === 'string' && typeof next === 'string' && prev !== next;
+        const expected = typeof prev === 'string' && typeof next === 'string' && prev !== next;
         expect(didEgressChange(prev, next)).toBe(expected);
       }),
       { numRuns: 100 },

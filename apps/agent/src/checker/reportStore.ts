@@ -14,7 +14,10 @@ export class ReportStore {
   }
 
   private fileFor(name: Handle, at: number): string {
-    const safe = name.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_');
+    const safe = name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '_');
     return join(this.dir, `${safe}.${at}.json`);
   }
 

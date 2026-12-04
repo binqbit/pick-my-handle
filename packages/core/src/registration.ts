@@ -1,4 +1,4 @@
-import type { HumanReason, ServiceId } from "./types.js";
+import type { HumanReason, ServiceId } from './types.js';
 
 /**
  * Registration foundations chosen in the Preparation step. These are set up
@@ -7,7 +7,7 @@ import type { HumanReason, ServiceId } from "./types.js";
  */
 
 /** Email provider where all accounts register (the primary brand mailbox). */
-export type EmailProviderId = "gmail" | "microsoft" | "proton" | "custom";
+export type EmailProviderId = 'gmail' | 'microsoft' | 'proton' | 'custom';
 
 export interface EmailProviderOption {
   id: EmailProviderId;
@@ -22,14 +22,29 @@ export interface EmailProviderOption {
 }
 
 export const EMAIL_PROVIDERS: EmailProviderOption[] = [
-  { id: "gmail", displayName: "Gmail", url: "https://accounts.google.com/signup", domain: "gmail.com" },
-  { id: "microsoft", displayName: "Microsoft / Outlook", url: "https://signup.live.com", domain: "outlook.com" },
-  { id: "proton", displayName: "Proton Mail", url: "https://account.proton.me/signup", domain: "proton.me" },
-  { id: "custom", displayName: "Connect existing email", url: "" },
+  {
+    id: 'gmail',
+    displayName: 'Gmail',
+    url: 'https://accounts.google.com/signup',
+    domain: 'gmail.com',
+  },
+  {
+    id: 'microsoft',
+    displayName: 'Microsoft / Outlook',
+    url: 'https://signup.live.com',
+    domain: 'outlook.com',
+  },
+  {
+    id: 'proton',
+    displayName: 'Proton Mail',
+    url: 'https://account.proton.me/signup',
+    domain: 'proton.me',
+  },
+  { id: 'custom', displayName: 'Connect existing email', url: '' },
 ];
 
 /** Domain registrar where domain purchases/claims are authorized. */
-export type RegistrarId = "namecheap" | "godaddy" | "cloudflare" | "porkbun";
+export type RegistrarId = 'namecheap' | 'godaddy' | 'cloudflare' | 'porkbun';
 
 export interface RegistrarOption {
   id: RegistrarId;
@@ -38,10 +53,10 @@ export interface RegistrarOption {
 }
 
 export const REGISTRARS: RegistrarOption[] = [
-  { id: "namecheap", displayName: "Namecheap", url: "https://www.namecheap.com" },
-  { id: "cloudflare", displayName: "Cloudflare", url: "https://dash.cloudflare.com" },
-  { id: "godaddy", displayName: "GoDaddy", url: "https://www.godaddy.com" },
-  { id: "porkbun", displayName: "Porkbun", url: "https://porkbun.com" },
+  { id: 'namecheap', displayName: 'Namecheap', url: 'https://www.namecheap.com' },
+  { id: 'cloudflare', displayName: 'Cloudflare', url: 'https://dash.cloudflare.com' },
+  { id: 'godaddy', displayName: 'GoDaddy', url: 'https://www.godaddy.com' },
+  { id: 'porkbun', displayName: 'Porkbun', url: 'https://porkbun.com' },
 ];
 
 /**
@@ -73,7 +88,7 @@ export interface BrandProfile {
    * Optional gender. When a platform forces a gender field and the user didn't
    * pick one, the agent selects a neutral "other / prefer not to say" option.
    */
-  gender?: "female" | "male" | "other";
+  gender?: 'female' | 'male' | 'other';
   /** Optional one-line bio/description for profiles. */
   shortDescription?: string;
 }
@@ -115,9 +130,9 @@ export interface PreparationConfig {
 export function validateProfile(p: Partial<BrandProfile> | undefined): string[] {
   const errors: string[] = [];
   const hasName = Boolean(p?.brandName?.trim() || p?.firstName?.trim());
-  if (!hasName) errors.push("A brand name (or first name) is required.");
+  if (!hasName) errors.push('A brand name (or first name) is required.');
   if (!p?.birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(p.birthDate)) {
-    errors.push("Birth date is required (YYYY-MM-DD).");
+    errors.push('Birth date is required (YYYY-MM-DD).');
   }
   return errors;
 }
@@ -132,12 +147,12 @@ export function resolveNameForForm(p: BrandProfile): {
   firstName: string;
   lastName: string;
 } {
-  const brand = (p.brandName ?? "").trim();
-  const first = (p.firstName ?? "").trim();
+  const brand = (p.brandName ?? '').trim();
+  const first = (p.firstName ?? '').trim();
   return {
     displayName: brand || first,
     firstName: first || brand,
-    lastName: (p.lastName ?? "").trim(),
+    lastName: (p.lastName ?? '').trim(),
   };
 }
 
@@ -145,7 +160,7 @@ export function resolveNameForForm(p: BrandProfile): {
  * A node in the registration pipeline. Foundation nodes (email, registrar) have
  * higher priority and run first; service nodes depend on them.
  */
-export type PipelineKind = "email" | "registrar" | "service";
+export type PipelineKind = 'email' | 'registrar' | 'service';
 
 export interface PipelineNode {
   id: string;
@@ -159,15 +174,15 @@ export interface PipelineNode {
 
 /** Live status of one of the agent's isolated browser sessions. */
 export type SessionStatusKind =
-  | "queued" // not started yet
-  | "opening" // launching the isolated session
-  | "working" // agent performing non-secret steps
-  | "waitingForAgent" // paused — waiting on ANOTHER agent (e.g. Gmail for a code)
-  | "needsHuman" // paused — waiting for the user (captcha/login/code/…)
-  | "needsConfig" // paused — agent configuration missing (e.g. no LLM key)
-  | "done" // finished successfully
-  | "unverified" // stopped without a result (e.g. rate-limited, retry later)
-  | "failed"; // gave up with a reason
+  | 'queued' // not started yet
+  | 'opening' // launching the isolated session
+  | 'working' // agent performing non-secret steps
+  | 'waitingForAgent' // paused — waiting on ANOTHER agent (e.g. Gmail for a code)
+  | 'needsHuman' // paused — waiting for the user (captcha/login/code/…)
+  | 'needsConfig' // paused — agent configuration missing (e.g. no LLM key)
+  | 'done' // finished successfully
+  | 'unverified' // stopped without a result (e.g. rate-limited, retry later)
+  | 'failed'; // gave up with a reason
 
 export interface SessionView {
   nodeId: string;
@@ -203,7 +218,7 @@ export interface PipelineNodeView {
   /** True when a real account already exists for this handle+service. */
   accountExists?: boolean;
   /** The stage the node resumes at (registration/brandSetup/securitySetup). */
-  resumeStage?: "registration" | "brandSetup" | "securitySetup";
+  resumeStage?: 'registration' | 'brandSetup' | 'securitySetup';
 }
 
 /**
@@ -222,16 +237,16 @@ export function buildPipeline(
   const nodes: PipelineNode[] = [];
 
   nodes.push({
-    id: "foundation:email",
-    kind: "email",
+    id: 'foundation:email',
+    kind: 'email',
     displayName: emailName(prep.email),
     priority: 0,
   });
 
   if (hasDomains && prep.registrar) {
     nodes.push({
-      id: "foundation:registrar",
-      kind: "registrar",
+      id: 'foundation:registrar',
+      kind: 'registrar',
       displayName: registrarName(prep.registrar),
       priority: 1,
     });
@@ -240,7 +255,7 @@ export function buildPipeline(
   serviceOrder.forEach((service, i) => {
     nodes.push({
       id: `service:${service}`,
-      kind: "service",
+      kind: 'service',
       service,
       displayName: serviceNames[service] ?? service,
       priority: 10 + i,

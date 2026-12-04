@@ -49,19 +49,36 @@ async function setup() {
     </AgentProvider>,
   );
   await act(async () => {}); // let the socket open
-  return { user, socket: FakeSocket.last!, launcher: screen.getByRole('button', { name: /^Agent chat/ }) };
+  return {
+    user,
+    socket: FakeSocket.last!,
+    launcher: screen.getByRole('button', { name: /^Agent chat/ }),
+  };
 }
 
 function status(socket: FakeSocket, text: string) {
-  act(() => socket.emit({ type: 'agentMessage', role: 'status', text, at: Date.now() } as AgentToUi));
+  act(() =>
+    socket.emit({ type: 'agentMessage', role: 'status', text, at: Date.now() } as AgentToUi),
+  );
 }
 
-async function askAndReply(user: ReturnType<typeof userEvent.setup>, socket: FakeSocket, q: string, a: string) {
+async function askAndReply(
+  user: ReturnType<typeof userEvent.setup>,
+  socket: FakeSocket,
+  q: string,
+  a: string,
+) {
   await user.type(screen.getByLabelText('Ask the agent'), `${q}{Enter}`);
   const req = socket.sent.at(-1) as Extract<UiToAgent, { type: 'agentChat' }>;
   expect(req).toMatchObject({ type: 'agentChat', text: q });
   act(() =>
-    socket.emit({ type: 'agentMessage', role: 'reply', requestId: req.requestId, text: a, at: Date.now() } as AgentToUi),
+    socket.emit({
+      type: 'agentMessage',
+      role: 'reply',
+      requestId: req.requestId,
+      text: a,
+      at: Date.now(),
+    } as AgentToUi),
   );
 }
 

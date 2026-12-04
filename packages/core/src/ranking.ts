@@ -1,5 +1,5 @@
-import type { CoverageMode, ServiceDescriptor, ServiceId } from "./types.js";
-import { SERVICE_CATALOG } from "./catalog/services.js";
+import type { CoverageMode, ServiceDescriptor, ServiceId } from './types.js';
+import { SERVICE_CATALOG } from './catalog/services.js';
 
 /**
  * A brand-aware ranking of services: an ordered list (most important first)
@@ -28,7 +28,10 @@ export function rankServicesDeterministic(
   services: ServiceDescriptor[] = SERVICE_CATALOG,
 ): ServiceRanking {
   const order = [...services]
-    .sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0) || a.displayName.localeCompare(b.displayName))
+    .sort(
+      (a, b) =>
+        (b.popularity ?? 0) - (a.popularity ?? 0) || a.displayName.localeCompare(b.displayName),
+    )
     .map((s) => s.id);
   const mandatoryCount = Math.min(10, order.length);
   const futureCount = Math.min(20, order.length);
@@ -43,11 +46,11 @@ export function rankServicesDeterministic(
  */
 export function servicesForMode(ranking: ServiceRanking, mode: CoverageMode): ServiceId[] {
   switch (mode) {
-    case "mandatoryOnly":
+    case 'mandatoryOnly':
       return ranking.order.slice(0, ranking.mandatoryCount);
-    case "mandatoryPlusFuture":
+    case 'mandatoryPlusFuture':
       return ranking.order.slice(0, ranking.futureCount);
-    case "all":
+    case 'all':
       return [...ranking.order];
   }
 }

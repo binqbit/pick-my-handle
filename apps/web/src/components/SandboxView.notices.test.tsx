@@ -31,7 +31,10 @@ describe('live view notices', () => {
         streamInterrupted={null}
         inputError={null}
         restoreNotice={null}
-        submitPrompt={{ message: "I couldn't tell whether the last form submission went through", url: 'https://x.test/step2' }}
+        submitPrompt={{
+          message: "I couldn't tell whether the last form submission went through",
+          url: 'https://x.test/step2',
+        }}
         onConfirmSubmit={(o) => answers.push(o)}
       />,
     );
@@ -81,7 +84,12 @@ describe('live view notices', () => {
 
   it('renders nothing when all is well', () => {
     const { container } = render(
-      <SandboxNotices connectionLost={false} streamInterrupted={null} inputError={null} restoreNotice={null} />,
+      <SandboxNotices
+        connectionLost={false}
+        streamInterrupted={null}
+        inputError={null}
+        restoreNotice={null}
+      />,
     );
     expect(container.firstChild).toBeNull();
   });
@@ -96,7 +104,13 @@ describe('live view notices', () => {
 
 describe('outbox (Req 5.9)', () => {
   it('never queues live input for replay, but keeps control messages', () => {
-    expect(shouldQueueWhileOffline({ type: 'sandboxInput', service: 'github', input: { kind: 'text', text: 'a' } })).toBe(false);
+    expect(
+      shouldQueueWhileOffline({
+        type: 'sandboxInput',
+        service: 'github',
+        input: { kind: 'text', text: 'a' },
+      }),
+    ).toBe(false);
     expect(shouldQueueWhileOffline({ type: 'openSandboxView', service: 'github' })).toBe(true);
   });
 });

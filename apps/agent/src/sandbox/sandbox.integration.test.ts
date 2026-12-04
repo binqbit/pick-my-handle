@@ -200,13 +200,19 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
       "String(Object.getOwnPropertyDescriptor(Navigator.prototype, 'platform')?.get)",
     )) as string;
     expect(platformGetter).toContain('[native code]');
-    const getParameter = (await main('String(WebGLRenderingContext.prototype.getParameter)')) as string;
+    const getParameter = (await main(
+      'String(WebGLRenderingContext.prototype.getParameter)',
+    )) as string;
     expect(getParameter).toContain('[native code]');
   }
 
-  it.skipIf(!HAS_XVFB)('xvfb mode: honest browser, no fingerprint patches', async () => {
-    await checkSignals('xvfb');
-  }, 60_000);
+  it.skipIf(!HAS_XVFB)(
+    'xvfb mode: honest browser, no fingerprint patches',
+    async () => {
+      await checkSignals('xvfb');
+    },
+    60_000,
+  );
 
   it('headless mode: honest browser, no fingerprint patches', async () => {
     await checkSignals('headless');
@@ -222,7 +228,9 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     // Playwright does not expose the browser pid, so inspect every descendant
     // of this process (the browser and its helpers) via /proc.
     const procs = descendants().filter((p) => p.comm !== 'Xvfb');
-    const environs = procs.map((p) => readEnviron(p.pid)).filter((e): e is Record<string, string> => !!e);
+    const environs = procs
+      .map((p) => readEnviron(p.pid))
+      .filter((e): e is Record<string, string> => !!e);
     expect(environs.length).toBeGreaterThan(0);
     for (const env of environs) {
       expect(env.DISPLAY).not.toBe(':77');
@@ -236,9 +244,13 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     await checkNoHostDisplay(true);
   }, 60_000);
 
-  it.skipIf(!HAS_XVFB)('xvfb mode: browser starts with bogus DISPLAY/WAYLAND_DISPLAY and does not inherit them', async () => {
-    await checkNoHostDisplay(false);
-  }, 60_000);
+  it.skipIf(!HAS_XVFB)(
+    'xvfb mode: browser starts with bogus DISPLAY/WAYLAND_DISPLAY and does not inherit them',
+    async () => {
+      await checkNoHostDisplay(false);
+    },
+    60_000,
+  );
 
   async function cookieOf(page: import('playwright').Page, base: string): Promise<string> {
     await page.goto(base, { waitUntil: 'domcontentloaded' });
@@ -253,9 +265,11 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     expect(existsSync(m.profileDir('node_a'))).toBe(true);
     expect(existsSync(m.profileDir('node_b'))).toBe(true);
 
-    await a.getContext()!.addCookies([
-      { name: 'pmh_a', value: '1', url: baseUrl, expires: Math.floor(Date.now() / 1000) + 3600 },
-    ]);
+    await a
+      .getContext()!
+      .addCookies([
+        { name: 'pmh_a', value: '1', url: baseUrl, expires: Math.floor(Date.now() / 1000) + 3600 },
+      ]);
     expect(await cookieOf(a.getPage()!, baseUrl)).toContain('pmh_a=1');
     expect(await cookieOf(b.getPage()!, baseUrl)).not.toContain('pmh_a');
 
@@ -294,23 +308,27 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     }
   }, 90_000);
 
-  it.skipIf(!HAS_XVFB)('dispose() leaves no Xvfb process or X11 socket behind', async () => {
-    const before = new Set(xvfbProcs().map((p) => p.pid));
-    const m = newManager(false);
-    await m.getOrCreate('stealth_dispose' as never);
-    const started = xvfbProcs().filter((p) => !before.has(p.pid));
-    expect(started.length).toBe(1);
-    const pid = started[0]!.pid;
-    const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
-    const display = cmd.find((a) => /^:\d+$/.test(a))!;
-    const socket = `/tmp/.X11-unix/X${display.slice(1)}`;
-    expect(existsSync(socket)).toBe(true);
+  it.skipIf(!HAS_XVFB)(
+    'dispose() leaves no Xvfb process or X11 socket behind',
+    async () => {
+      const before = new Set(xvfbProcs().map((p) => p.pid));
+      const m = newManager(false);
+      await m.getOrCreate('stealth_dispose' as never);
+      const started = xvfbProcs().filter((p) => !before.has(p.pid));
+      expect(started.length).toBe(1);
+      const pid = started[0]!.pid;
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0');
+      const display = cmd.find((a) => /^:\d+$/.test(a))!;
+      const socket = `/tmp/.X11-unix/X${display.slice(1)}`;
+      expect(existsSync(socket)).toBe(true);
 
-    await m.dispose();
-    manager = null;
+      await m.dispose();
+      manager = null;
 
-    expect(await waitFor(() => !xvfbProcs().some((p) => p.pid === pid))).toBe(true);
-    expect(descendants().some((p) => /chrome/i.test(p.comm))).toBe(false);
-    expect(await waitFor(() => !existsSync(socket))).toBe(true);
-  }, 60_000);
+      expect(await waitFor(() => !xvfbProcs().some((p) => p.pid === pid))).toBe(true);
+      expect(descendants().some((p) => /chrome/i.test(p.comm))).toBe(false);
+      expect(await waitFor(() => !existsSync(socket))).toBe(true);
+    },
+    60_000,
+  );
 });

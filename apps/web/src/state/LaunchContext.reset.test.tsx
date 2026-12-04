@@ -43,7 +43,9 @@ describe('LaunchContext.reset()', () => {
   it('clears the brand draft, account statuses and security checklist', () => {
     localStorage.setItem(
       ACCOUNT_STATUS_STORAGE_KEY,
-      JSON.stringify({ github: { brandSetup: { value: 'done', source: { kind: 'manual' }, updatedAt: 1 } } }),
+      JSON.stringify({
+        github: { brandSetup: { value: 'done', source: { kind: 'manual' }, updatedAt: 1 } },
+      }),
     );
     renderAll();
     act(() => {

@@ -42,7 +42,10 @@ export function isCreateAccountControl(label: string | null | undefined): boolea
 }
 
 /** True when a control may be activated for the given goal (create-account controls are blocked on `login`). */
-export function isClickAllowedForGoal(label: string | null | undefined, goal: 'login' | 'signup'): boolean {
+export function isClickAllowedForGoal(
+  label: string | null | undefined,
+  goal: 'login' | 'signup',
+): boolean {
   return !(goal === 'login' && isCreateAccountControl(label));
 }
 
@@ -125,6 +128,3 @@ export function consumeGrant(grant: ConsentGrant, label: string, appliedLabels: 
   appliedLabels.add(norm(label));
   if (grant.labels.every((l) => appliedLabels.has(norm(l)))) grant.used = true;
 }
-
-/** Normalised label key (exported for callers that track applied labels). */
-export const consentLabelKey = norm;

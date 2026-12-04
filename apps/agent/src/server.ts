@@ -1,6 +1,7 @@
 import { WebSocketServer, WebSocket } from 'ws';
 import type { AgentToUi, ServiceId, UiToAgent } from '@pmh/core';
 import type { AgentConfig } from './config.js';
+import { errorMessage } from './shared/errors.js';
 import type { AgentDriver } from './drivers/types.js';
 import { MockAgentDriver } from './drivers/mock.js';
 import { PlaywrightAgentDriver } from './drivers/playwright.js';
@@ -12,7 +13,11 @@ import { Suggester } from './suggest/suggester.js';
 import { ChatResponder } from './suggest/chat.js';
 import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker/domainChecker.js';
 import { ScreencastManager } from './sandbox/screencast.js';
-import { StreamWatchdog, STREAM_INTERRUPTED_REASON, textTooLongMessage } from './sandbox/streamWatchdog.js';
+import {
+  StreamWatchdog,
+  STREAM_INTERRUPTED_REASON,
+  textTooLongMessage,
+} from './sandbox/streamWatchdog.js';
 import { submitUnknownEvent } from './pipeline/orchestrator.js';
 import { BRAND_RUN_TASK_ID, routeForTaskId } from './pipeline/brandSettings.js';
 
@@ -29,6 +34,9 @@ export function brandMessageTooLarge(rawText: string): string | null {
     ? `Brand setup message is too large (${size} bytes, max ${BRAND_MESSAGE_MAX_BYTES})`
     : null;
 }
+
+/** Catalog ids offered to the ranker; the catalog is static, so build once. */
+const ALLOWED_SERVICE_IDS = SERVICE_CATALOG.map((s) => s.id);
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -52,11 +60,15 @@ function makeDriver(config: AgentConfig): AgentDriver {
   return new MockAgentDriver();
 }
 
-function parseCommand(data: unknown): UiToAgent | null {
+export function parseCommand(data: unknown): UiToAgent | null {
   if (typeof data !== 'string') return null;
   try {
     const msg = JSON.parse(data) as UiToAgent;
-    if (typeof msg === 'object' && msg !== null && typeof (msg as { type?: unknown }).type === 'string') {
+    if (
+      typeof msg === 'object' &&
+      msg !== null &&
+      typeof (msg as { type?: unknown }).type === 'string'
+    ) {
       return msg;
     }
   } catch {
@@ -71,7 +83,10 @@ function parseCommand(data: unknown): UiToAgent | null {
  * confirmation request when the last submission's result is undetermined
  * (Req 2.9, 5.12).
  */
-export function reconnectReport(driver: Pick<AgentDriver, 'reconnectView'>, service: ServiceId): AgentToUi[] {
+export function reconnectReport(
+  driver: Pick<AgentDriver, 'reconnectView'>,
+  service: ServiceId,
+): AgentToUi[] {
   const s = driver.reconnectView?.(service);
   if (!s) return [];
   const out: AgentToUi[] = [
@@ -88,17 +103,21 @@ export async function handleConfirmSubmit(
   send: (event: AgentToUi) => void,
 ): Promise<void> {
   const fail = (reason: string) => send({ type: 'navigationError', service: msg.service, reason });
-  if (msg.outcome !== 'accepted' && msg.outcome !== 'rejected') return fail('Invalid submission outcome');
+  if (msg.outcome !== 'accepted' && msg.outcome !== 'rejected')
+    return fail('Invalid submission outcome');
   if (!driver.confirmSubmitOutcome) return fail('Sandbox unavailable');
   try {
     const res = await driver.confirmSubmitOutcome(msg.service, msg.outcome);
     if (!res.ok) fail(res.error);
   } catch (err) {
-    fail(err instanceof Error ? err.message : String(err));
+    fail(errorMessage(err));
   }
 }
 
-export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriver): WebSocketServer {
+export function startAgentServer(
+  config: AgentConfig,
+  driverOverride?: AgentDriver,
+): WebSocketServer {
   const driver = driverOverride ?? makeDriver(config);
   const reportStore = new ReportStore(config.dataDir);
   const suggester = new Suggester({
@@ -115,7 +134,9 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
 
   /** UI view key -> SandboxManager Workspace id (identity for drivers without Workspaces). */
   const workspaceForView = (viewKey: string): { workspaceId: string; opened: boolean } | null =>
-    driver.workspaceForView ? driver.workspaceForView(viewKey) : { workspaceId: viewKey, opened: false };
+    driver.workspaceForView
+      ? driver.workspaceForView(viewKey)
+      : { workspaceId: viewKey, opened: false };
 
   wss.on('connection', (socket: WebSocket) => {
     const send = (event: AgentToUi) => {
@@ -126,6 +147,9 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
     // Per-view frame-stream watchdogs (Req 6.6) and view key -> Workspace id.
     const watchdogs = new Map<ServiceId, StreamWatchdog>();
     const views = new Map<ServiceId, string>();
+    // Set once the socket closed; async view setup checks it so it never opens
+    // screencasts/watchdogs for a connection that is already gone.
+    let closed = false;
     const stopWatchdog = (service: ServiceId) => {
       watchdogs.get(service)?.stop();
       watchdogs.delete(service);
@@ -142,13 +166,19 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
         return;
       }
       for (const service of matching) {
-        send({ type: 'sandboxSessionRestored', workspaceId: e.workspaceId, service, message: e.message });
+        send({
+          type: 'sandboxSessionRestored',
+          workspaceId: e.workspaceId,
+          service,
+          message: e.message,
+        });
       }
     });
 
     // Closing the Stream_Connection stops only its screencasts and input
     // listeners; the BrowserSandbox keeps running for a later Reconnect (Req 2.1, 2.6).
     socket.on('close', () => {
+      closed = true;
       offSessionEvents?.();
       for (const s of [...watchdogs.keys()]) stopWatchdog(s);
       views.clear();
@@ -168,17 +198,22 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
           return;
         }
         void driver.handle(msg, send).catch((err: unknown) => {
-          send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: err instanceof Error ? err.message : String(err) });
+          send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: errorMessage(err) });
         });
         return;
       }
 
       // Brand run task ids (`brand:<viewKey>`) never reach the registration handlers.
-      if ((msg.type === 'userCompleted' || msg.type === 'abort') && routeForTaskId(msg.taskId) === 'brand') {
+      if (
+        (msg.type === 'userCompleted' || msg.type === 'abort') &&
+        routeForTaskId(msg.taskId) === 'brand'
+      ) {
         const brandMsg = { type: msg.type, taskId: msg.taskId };
-        void (driver.handleBrandTask?.(brandMsg, send) ?? Promise.resolve()).catch((err: unknown) => {
-          send({ type: 'error', taskId: msg.taskId, reason: err instanceof Error ? err.message : String(err) });
-        });
+        void (driver.handleBrandTask?.(brandMsg, send) ?? Promise.resolve()).catch(
+          (err: unknown) => {
+            send({ type: 'error', taskId: msg.taskId, reason: errorMessage(err) });
+          },
+        );
         return;
       }
 
@@ -206,6 +241,7 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
             await new Promise((r) => setTimeout(r, 250));
             sandbox = mgr.get(ws.workspaceId);
           }
+          if (closed) return;
           // Map the view to its Workspace before Reconnect/Restore so a
           // `restored` event emitted during it reaches this view (Req 2.8).
           views.set(service, ws.workspaceId);
@@ -218,7 +254,11 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
             }
           } catch (err) {
             views.delete(service);
-            send({ type: 'sandboxViewOpened', service, ok: false, reason: err instanceof Error ? err.message : String(err) });
+            send({ type: 'sandboxViewOpened', service, ok: false, reason: errorMessage(err) });
+            return;
+          }
+          if (closed) {
+            views.delete(service);
             return;
           }
           if (!sandbox) {
@@ -241,17 +281,30 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
               sandbox,
               (f) => {
                 watchdog.frame();
-                send({ type: 'screencastFrame', service, data: f.data, width: f.width, height: f.height });
+                send({
+                  type: 'screencastFrame',
+                  service,
+                  data: f.data,
+                  width: f.width,
+                  height: f.height,
+                });
               },
               (s) => send({ type: 'navigationState', state: s }),
             );
+            if (closed) {
+              // Closed while attaching: the close handler's dispose() already ran.
+              stopWatchdog(service);
+              views.delete(service);
+              await screencasts.close(service);
+              return;
+            }
             send({ type: 'sandboxViewOpened', service, ok: true });
           } catch (err) {
             // Attach failed: the new Stream_Connection is already closed by
             // ScreencastManager; the BrowserSandbox and profile are untouched (Req 2.10).
             if (watchdogs.get(service) === watchdog) stopWatchdog(service);
             views.delete(service);
-            send({ type: 'sandboxViewOpened', service, ok: false, reason: err instanceof Error ? err.message : String(err) });
+            send({ type: 'sandboxViewOpened', service, ok: false, reason: errorMessage(err) });
           }
         })();
         return;
@@ -264,19 +317,22 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
       }
       if (msg.type === 'sandboxInput') {
         const service = msg.service;
-        void screencasts.input(service, msg.input).then((res) => {
-          // Rejected input (text over the limit): nothing reached the page (Req 5.6).
-          if (!res.ok) {
-            send({
-              type: 'sandboxInputError',
-              service,
-              error: res.error,
-              message: textTooLongMessage(res.length, res.max),
-              length: res.length,
-              max: res.max,
-            });
-          }
-        }, () => undefined);
+        void screencasts.input(service, msg.input).then(
+          (res) => {
+            // Rejected input (text over the limit): nothing reached the page (Req 5.6).
+            if (!res.ok) {
+              send({
+                type: 'sandboxInputError',
+                service,
+                error: res.error,
+                message: textTooLongMessage(res.length, res.max),
+                length: res.length,
+                max: res.max,
+              });
+            }
+          },
+          () => undefined,
+        );
         return;
       }
 
@@ -293,9 +349,10 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
           try {
             const res = await sandbox.navigate(service, msg.command);
             send({ type: 'navigationState', state: res.state });
-            if (!res.ok) send({ type: 'navigationError', service, reason: res.error ?? 'Navigation failed' });
+            if (!res.ok)
+              send({ type: 'navigationError', service, reason: res.error ?? 'Navigation failed' });
           } catch (err) {
-            send({ type: 'navigationError', service, reason: err instanceof Error ? err.message : String(err) });
+            send({ type: 'navigationError', service, reason: errorMessage(err) });
           }
         })();
         return;
@@ -305,17 +362,19 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
       if (msg.type === 'takeoverNode' || msg.type === 'handBackNode') {
         const nodeId = msg.nodeId;
         const key = nodeId.startsWith('service:') ? nodeId.slice('service:'.length) : nodeId;
-        const fail = (reason: string) => send({ type: 'navigationError', service: key as never, reason });
+        const fail = (reason: string) =>
+          send({ type: 'navigationError', service: key as never, reason });
         void (async () => {
           try {
-            const supported = msg.type === 'takeoverNode' ? driver.takeoverNode : driver.handBackNode;
+            const supported =
+              msg.type === 'takeoverNode' ? driver.takeoverNode : driver.handBackNode;
             if (!supported) return fail('Sandbox unavailable');
             const res = await (msg.type === 'takeoverNode'
               ? driver.takeoverNode!(nodeId)
               : driver.handBackNode!(nodeId));
             if (!res.ok) fail(res.error);
           } catch (err) {
-            fail(err instanceof Error ? err.message : String(err));
+            fail(errorMessage(err));
           }
         })();
         return;
@@ -332,7 +391,7 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
           send({
             type: 'error',
             taskId: msg.requestId,
-            reason: err instanceof Error ? err.message : String(err),
+            reason: errorMessage(err),
           });
         });
         return;
@@ -340,9 +399,8 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
 
       // Brand-aware service ranking — server-handled.
       if (msg.type === 'rankServices') {
-        const allowed = SERVICE_CATALOG.map((s) => s.id);
         void suggester
-          .rankServices(msg.description, allowed)
+          .rankServices(msg.description, ALLOWED_SERVICE_IDS)
           .then((r) =>
             send({
               type: 'serviceRanking',
@@ -357,7 +415,7 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
             send({
               type: 'error',
               taskId: msg.requestId,
-              reason: err instanceof Error ? err.message : String(err),
+              reason: errorMessage(err),
             }),
           );
         return;
@@ -372,18 +430,30 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
           try {
             const cmd = driver.handleChatCommand ? await driver.handleChatCommand(msg.text) : null;
             if (cmd) {
-              send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text: cmd, at: Date.now() });
+              send({
+                type: 'agentMessage',
+                requestId: msg.requestId,
+                role: 'reply',
+                text: cmd,
+                at: Date.now(),
+              });
               return;
             }
             const activity = driver.getActivitySummary?.();
             const text = await chat.reply(msg.text, activity);
-            send({ type: 'agentMessage', requestId: msg.requestId, role: 'reply', text, at: Date.now() });
+            send({
+              type: 'agentMessage',
+              requestId: msg.requestId,
+              role: 'reply',
+              text,
+              at: Date.now(),
+            });
           } catch (err) {
             send({
               type: 'agentMessage',
               requestId: msg.requestId,
               role: 'reply',
-              text: `Sorry — I couldn't process that: ${err instanceof Error ? err.message : String(err)}`,
+              text: `Sorry — I couldn't process that: ${errorMessage(err)}`,
               at: Date.now(),
             });
           }
@@ -399,7 +469,10 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
         msg.type === 'pipelineReorder' ||
         msg.type === 'pipelineStartNode'
       ) {
-        void driver.handle(msg, send).catch(() => undefined);
+        void driver.handle(msg, send).catch((err: unknown) => {
+          const taskId = 'taskId' in msg ? (msg as { taskId: string }).taskId : 'unknown';
+          send({ type: 'error', taskId, reason: errorMessage(err) });
+        });
         return;
       }
 
@@ -420,7 +493,7 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
             send({
               type: 'error',
               taskId: msg.requestId,
-              reason: err instanceof Error ? err.message : String(err),
+              reason: errorMessage(err),
             }),
           );
         return;
@@ -428,7 +501,7 @@ export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriv
 
       void driver.handle(msg, send).catch((err: unknown) => {
         const taskId = 'taskId' in msg ? (msg as { taskId: string }).taskId : 'unknown';
-        send({ type: 'error', taskId, reason: err instanceof Error ? err.message : String(err) });
+        send({ type: 'error', taskId, reason: errorMessage(err) });
       });
     });
   });
@@ -449,7 +522,11 @@ async function handleCheck(
     : SERVICE_CATALOG;
 
   // Pick brand-fit domain TLDs (LLM when available), merge with mandatory + cap.
-  const extras = await suggester.suggestTlds(msg.name, EXTRA_TLD_POOL, MAX_TLDS - MANDATORY_TLDS.length);
+  const extras = await suggester.suggestTlds(
+    msg.name,
+    EXTRA_TLD_POOL,
+    MAX_TLDS - MANDATORY_TLDS.length,
+  );
   const domains = resolveTlds(extras);
 
   const report = await runAvailabilityCheck(
@@ -462,9 +539,15 @@ async function handleCheck(
   let reportPath: string | undefined;
   try {
     reportPath = await reportStore.save(report);
-  } catch {
+  } catch (err) {
     // Persisting is best-effort; the UI already has the streamed results.
+    console.warn(`[agent] availability report not saved: ${errorMessage(err)}`);
   }
 
-  send({ type: 'availabilityDone', requestId: msg.requestId, name: msg.name, ...(reportPath ? { reportPath } : {}) });
+  send({
+    type: 'availabilityDone',
+    requestId: msg.requestId,
+    name: msg.name,
+    ...(reportPath ? { reportPath } : {}),
+  });
 }

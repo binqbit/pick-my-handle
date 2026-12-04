@@ -57,7 +57,9 @@ describe('Button', () => {
 
 describe('Input / Textarea', () => {
   it('associates label, hint, and invalid status', () => {
-    render(<Input label="Handle" mono status="invalid" hint="Too short" statusIcon={<span>!</span>} />);
+    render(
+      <Input label="Handle" mono status="invalid" hint="Too short" statusIcon={<span>!</span>} />,
+    );
     const input = screen.getByLabelText('Handle');
     expect(input).toHaveAttribute('aria-invalid', 'true');
     expect(input).toHaveAccessibleDescription('Too short');
@@ -98,7 +100,9 @@ describe('Chip, Toggle, Checkbox', () => {
 
   it('checkbox is a native checkbox with label and description', async () => {
     const onChange = vi.fn();
-    render(<Checkbox label="I understand" description="This cannot be undone" onChange={onChange} />);
+    render(
+      <Checkbox label="I understand" description="This cannot be undone" onChange={onChange} />,
+    );
     const cb = screen.getByRole('checkbox', { name: 'I understand' });
     expect(cb).toHaveAccessibleDescription('This cannot be undone');
     await userEvent.click(cb);
@@ -109,7 +113,9 @@ describe('Chip, Toggle, Checkbox', () => {
 
 describe('Card, Badge, Skeleton', () => {
   it('card renders the surface and keeps pmh-card only for flat/raised', () => {
-    const { rerender, container } = render(<Card surface="raised" interactive spotlight as="section" />);
+    const { rerender, container } = render(
+      <Card surface="raised" interactive spotlight as="section" />,
+    );
     const el = container.firstElementChild!;
     expect(el.tagName).toBe('SECTION');
     expect(el).toHaveClass('ui-card--raised', 'is-interactive', 'has-spotlight', 'pmh-card');

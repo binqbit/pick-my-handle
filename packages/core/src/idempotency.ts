@@ -1,4 +1,4 @@
-import type { Handle, ServiceId } from "./types.js";
+import type { Handle, ServiceId } from './types.js';
 
 /**
  * Derive a deterministic, stable idempotency key for a (name, service) pair.
@@ -24,5 +24,5 @@ function fnv1a32(input: string): string {
     // 32-bit FNV prime multiply via shifts to stay in integer range.
     hash = (hash + ((hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24))) >>> 0;
   }
-  return hash.toString(16).padStart(8, "0");
+  return hash.toString(16).padStart(8, '0');
 }

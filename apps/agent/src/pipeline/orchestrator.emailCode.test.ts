@@ -48,7 +48,12 @@ function harness(opts: { ig: unknown[]; email?: unknown[]; mail: MailFetchResult
       return '';
     },
     async snapshot() {
-      return { sessionId: 's', service: name, storageState: { cookies: [], origins: [] }, lastUrl: 'https://example.test/home' };
+      return {
+        sessionId: 's',
+        service: name,
+        storageState: { cookies: [], origins: [] },
+        lastUrl: 'https://example.test/home',
+      };
     },
     async describeInteractables() {
       return { url: 'https://example.test/home', title: 'Home', items: [] };
@@ -83,7 +88,12 @@ function harness(opts: { ig: unknown[]; email?: unknown[]; mail: MailFetchResult
     if (e.type === 'agentMessage') chat.push(e.text);
   };
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-emailcode-'));
-  const orch = new PipelineOrchestrator(manager, send, { openAiApiKey: 'test-key', openAiModel: 'test' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    send,
+    { openAiApiKey: 'test-key', openAiModel: 'test' },
+    dataDir,
+  );
 
   const extras: Record<string, Record<string, unknown>[]> = { [EMAIL_NODE]: [], [IG]: [] };
   const stub = (id: string, outcomes: unknown[]) => ({
@@ -107,13 +117,40 @@ function harness(opts: { ig: unknown[]; email?: unknown[]; mail: MailFetchResult
   };
   orch.mailReader = reader;
   let t = 0;
-  orch.mailPoll = { intervalMs: 10_000, timeoutMs: 180_000, sleep: async (ms) => void (t += ms), now: () => t };
+  orch.mailPoll = {
+    intervalMs: 10_000,
+    timeoutMs: 180_000,
+    sleep: async (ms) => void (t += ms),
+    now: () => t,
+  };
 
-  const prep: PreparationConfig = { email: 'gmail', profile: brandProfile(), emailLogin: 'kiroweentest', emailPassword: 'pw' };
-  return { orch, prep, extras, queries, chat, views, statuses, navigations, opened, view: (id: string) => views.get(id) };
+  const prep: PreparationConfig = {
+    email: 'gmail',
+    profile: brandProfile(),
+    emailLogin: 'kiroweentest',
+    emailPassword: 'pw',
+  };
+  return {
+    orch,
+    prep,
+    extras,
+    queries,
+    chat,
+    views,
+    statuses,
+    navigations,
+    opened,
+    view: (id: string) => views.get(id),
+  };
 }
 
-const CODE: MailFetchResult = { ok: true, kind: 'code', code: '482913', sentAt: Date.parse('2025-12-04T14:42:00'), via: 'llm' };
+const CODE: MailFetchResult = {
+  ok: true,
+  kind: 'code',
+  code: '482913',
+  sentAt: Date.parse('2025-12-04T14:42:00'),
+  via: 'llm',
+};
 
 describe('mapOutcomeToNodeUpdate: emailCodeNeeded', () => {
   it('maps to waitingForAgent, never needsHuman', () => {
@@ -131,7 +168,12 @@ describe('orchestrator: email code from the mailbox agent', () => {
     await h.orch.launch(HANDLE, h.prep, ['instagram'], []);
 
     expect(h.queries).toHaveLength(3);
-    expect(h.queries[0]).toMatchObject({ providerId: 'gmail', service: 'Instagram', serviceDomain: 'instagram.com', kind: 'code' });
+    expect(h.queries[0]).toMatchObject({
+      providerId: 'gmail',
+      service: 'Instagram',
+      serviceDomain: 'instagram.com',
+      kind: 'code',
+    });
     // Same request window on every poll of one request.
     expect(new Set(h.queries.map((q) => q.since)).size).toBe(1);
     expect(h.extras[IG]).toHaveLength(2);
@@ -141,7 +183,11 @@ describe('orchestrator: email code from the mailbox agent', () => {
     expect(h.statuses).not.toContain('needsHuman');
     expect(h.view(IG)?.status).toBe('done');
     expect(h.chat.some((m) => /Instagram asked the Gmail agent for the code/.test(m))).toBe(true);
-    expect(h.chat.some((m) => /Gmail agent found the code from Instagram \(sent 14:42\) — entering it\./.test(m))).toBe(true);
+    expect(
+      h.chat.some((m) =>
+        /Gmail agent found the code from Instagram \(sent 14:42\) — entering it\./.test(m),
+      ),
+    ).toBe(true);
     // The code itself never appears in the chat.
     expect(h.chat.join('\n')).not.toContain('482913');
   });
@@ -160,10 +206,19 @@ describe('orchestrator: email code from the mailbox agent', () => {
   it('a link is opened in the REQUESTING node sandbox, then the node continues', async () => {
     const h = harness({
       ig: [NEEDS_LINK, DONE],
-      mail: [{ ok: true, kind: 'link', link: 'https://www.instagram.com/accounts/confirm_email/xyz/', sentAt: null }],
+      mail: [
+        {
+          ok: true,
+          kind: 'link',
+          link: 'https://www.instagram.com/accounts/confirm_email/xyz/',
+          sentAt: null,
+        },
+      ],
     });
     await h.orch.launch(HANDLE, h.prep, ['instagram'], []);
-    expect(h.navigations).toContain('instagram:https://www.instagram.com/accounts/confirm_email/xyz/');
+    expect(h.navigations).toContain(
+      'instagram:https://www.instagram.com/accounts/confirm_email/xyz/',
+    );
     expect(h.extras[IG]).toHaveLength(2);
     expect(h.view(IG)?.status).toBe('done');
   });
@@ -172,7 +227,14 @@ describe('orchestrator: email code from the mailbox agent', () => {
     const handoff = {
       status: 'handoff',
       blockerType: 'code',
-      message: { kind: 'handoff', blockerType: 'code', whatIsVisible: 'a code input', reason: 'r', screenshotBase64: null, chatText: 'enter the code' },
+      message: {
+        kind: 'handoff',
+        blockerType: 'code',
+        whatIsVisible: 'a code input',
+        reason: 'r',
+        screenshotBase64: null,
+        chatText: 'enter the code',
+      },
     };
     const h = harness({ ig: [handoff, DONE], mail: [CODE] });
     await h.orch.launch(HANDLE, h.prep, ['instagram'], []);
@@ -184,7 +246,13 @@ describe('orchestrator: email code from the mailbox agent', () => {
   it('nothing after ~3 min: explains in chat, pauses; "You decide" re-runs the role (asks the mailbox again)', async () => {
     const h = harness({
       ig: [NEEDS_CODE, DONE],
-      mail: [...Array.from({ length: 19 }, () => ({ ok: false, reason: 'noMessage' }) as MailFetchResult), CODE],
+      mail: [
+        ...Array.from(
+          { length: 19 },
+          () => ({ ok: false, reason: 'noMessage' }) as MailFetchResult,
+        ),
+        CODE,
+      ],
     });
     await h.orch.launch(HANDLE, h.prep, ['instagram'], []);
 
@@ -215,7 +283,11 @@ describe('orchestrator: email code from the mailbox agent', () => {
 
     await h.orch.userCompleted(EMAIL_NODE, HANDLE, h.prep, 'letAgentDecide');
 
-    expect(h.chat.some((m) => /Gmail agent: Instagram is waiting for an email code — fetching it now/.test(m))).toBe(true);
+    expect(
+      h.chat.some((m) =>
+        /Gmail agent: Instagram is waiting for an email code — fetching it now/.test(m),
+      ),
+    ).toBe(true);
     expect(h.extras[IG]![1]!.emailCode).toBe('482913');
     expect(h.view(IG)?.status).toBe('done');
   });
@@ -238,7 +310,9 @@ describe('orchestrator: email code from the mailbox agent', () => {
     // Use the real reader wiring: only the manager seam is faked.
     (h.orch as unknown as { mailReader: undefined }).mailReader = undefined;
     const contexts: string[] = [];
-    const internals = h.orch as unknown as { manager: { reconnectOrRestore: (ws: string) => Promise<{ sandbox: unknown }> } };
+    const internals = h.orch as unknown as {
+      manager: { reconnectOrRestore: (ws: string) => Promise<{ sandbox: unknown }> };
+    };
     const orig = internals.manager.reconnectOrRestore.bind(internals.manager);
     internals.manager.reconnectOrRestore = async (ws: string) => {
       const r = await orig(ws);

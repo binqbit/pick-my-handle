@@ -30,7 +30,11 @@ export interface SafeRegistry {
  * Builds the safe registry export. It never contains a password: only a
  * password-manager reference (`pm://...`) when the account has one.
  */
-export function buildSafeRegistry(handle: string, rows: SafeRegistryRow[], now: Date): SafeRegistry {
+export function buildSafeRegistry(
+  handle: string,
+  rows: SafeRegistryRow[],
+  now: Date,
+): SafeRegistry {
   return {
     brand: handle,
     exportedAt: now.toISOString(),

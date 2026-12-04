@@ -18,7 +18,10 @@ import {
 const search = STAGES[0]!;
 
 function setPrefs(prefs: Partial<UiPrefs>) {
-  localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ userOverride: 'system', fxQuality: 'high', ...prefs }));
+  localStorage.setItem(
+    UI_PREFS_KEY,
+    JSON.stringify({ userOverride: 'system', fxQuality: 'high', ...prefs }),
+  );
 }
 
 /** Captures the "after first paint" callback so tests decide when paint happens. */
@@ -40,7 +43,13 @@ function manualSchedule() {
 function renderAtmosphere(loadEngine: EngineLoader, schedule: (cb: () => void) => () => void) {
   return render(
     <MotionProvider>
-      <Atmosphere stage={search} agentStatus="online" pipelineActive={false} loadEngine={loadEngine} schedule={schedule} />
+      <Atmosphere
+        stage={search}
+        agentStatus="online"
+        pipelineActive={false}
+        loadEngine={loadEngine}
+        schedule={schedule}
+      />
     </MotionProvider>,
   );
 }
@@ -112,7 +121,10 @@ describe('Atmosphere', () => {
 
     await act(async () => paint());
     expect(loader).toHaveBeenCalledTimes(1);
-    expect(create).toHaveBeenCalledWith(root.querySelector('canvas'), expect.objectContaining({ fx: 'high' }));
+    expect(create).toHaveBeenCalledWith(
+      root.querySelector('canvas'),
+      expect.objectContaining({ fx: 'high' }),
+    );
   });
 
   it('hides the canvas but keeps the CSS layers when the canvas context is unavailable', async () => {
@@ -183,7 +195,8 @@ describe('afterFirstPaint', () => {
     try {
       const cb = vi.fn();
       const win = {
-        requestAnimationFrame: (fn: FrameRequestCallback) => setTimeout(() => fn(0), 16) as unknown as number,
+        requestAnimationFrame: (fn: FrameRequestCallback) =>
+          setTimeout(() => fn(0), 16) as unknown as number,
         cancelAnimationFrame: (id: number) => clearTimeout(id),
         setTimeout: (fn: () => void, ms?: number) => setTimeout(fn, ms),
         clearTimeout: (id: number) => clearTimeout(id),
@@ -226,7 +239,9 @@ describe('scene helpers', () => {
 
   it('treats opening, working, and waiting nodes as an active pipeline', () => {
     expect(isPipelineActive([])).toBe(false);
-    expect(isPipelineActive([{ status: 'done' }, { status: 'queued' }, { status: 'failed' }])).toBe(false);
+    expect(isPipelineActive([{ status: 'done' }, { status: 'queued' }, { status: 'failed' }])).toBe(
+      false,
+    );
     for (const status of ['opening', 'working', 'waitingForAgent', 'needsHuman'] as const) {
       expect(isPipelineActive([{ status: 'done' }, { status }])).toBe(true);
     }

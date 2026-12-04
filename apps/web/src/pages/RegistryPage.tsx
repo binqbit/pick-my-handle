@@ -31,9 +31,9 @@ export const VAULT_SHUT_MS = 1400;
 
 const SUBTITLE = (
   <>
-    Accounts prepared this session. The <strong>safe registry</strong> never contains a password — only a
-    reference. The agent-generated passwords are shown once below; save them to your password manager, then
-    export. They are held in memory only and disappear on reload.
+    Accounts prepared this session. The <strong>safe registry</strong> never contains a password —
+    only a reference. The agent-generated passwords are shown once below; save them to your password
+    manager, then export. They are held in memory only and disappear on reload.
   </>
 );
 
@@ -112,7 +112,11 @@ export function RegistryPage() {
     try {
       fn();
     } catch {
-      toast.show({ kind: 'error', title: 'Export failed', message: `The ${what} could not be downloaded. Try again.` });
+      toast.show({
+        kind: 'error',
+        title: 'Export failed',
+        message: `The ${what} could not be downloaded. Try again.`,
+      });
       return;
     }
     setShut((n) => n + 1);
@@ -166,7 +170,11 @@ export function RegistryPage() {
                   placement="bottom-end"
                   panelClassName="registry-warning"
                   trigger={
-                    <button type="button" className="registry-shield" aria-label="Credentials export contains secrets">
+                    <button
+                      type="button"
+                      className="registry-shield"
+                      aria-label="Credentials export contains secrets"
+                    >
                       <Icon name="security" size={20} />
                     </button>
                   }
@@ -175,14 +183,19 @@ export function RegistryPage() {
                     <Icon name="warn" size={18} /> Contains plaintext passwords
                   </p>
                   <p className="registry-warning__text">
-                    The agent-generated login+password pairs, held in memory only this session. Save them to
-                    your password manager, then they vanish on reload.
+                    The agent-generated login+password pairs, held in memory only this session. Save
+                    them to your password manager, then they vanish on reload.
                   </p>
                 </Popover>
               </span>
             )}
             {shut > 0 && (
-              <span key={shut} className="registry-shut" data-testid="vault-shut" aria-hidden="true">
+              <span
+                key={shut}
+                className="registry-shut"
+                data-testid="vault-shut"
+                aria-hidden="true"
+              >
                 <Icon name="lock" size={28} />
               </span>
             )}
@@ -216,7 +229,12 @@ export function RegistryPage() {
                       const value = r.statuses[kind];
                       const meta = STATUS_META[value];
                       return (
-                        <li key={kind} className="registry-status" data-kind={kind} data-value={value}>
+                        <li
+                          key={kind}
+                          className="registry-status"
+                          data-kind={kind}
+                          data-value={value}
+                        >
                           <Icon name={meta.icon} size={14} />
                           <span>{`${label}: ${meta.text}`}</span>
                         </li>

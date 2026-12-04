@@ -107,13 +107,44 @@
   }
 
   /* Text fields keep the pumpkin field glow, ring drawn tighter. */
-  :is(input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='reset']), textarea, select):focus-visible {
+  :is(
+    input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='reset']),
+    textarea,
+    select
+  ):focus-visible {
     outline-color: var(--pumpkin-500);
     outline-offset: 2px;
   }
 
   /* Minimum target size: 32px for fine pointers, 44px for coarse. */
   :is(
+    button,
+    select,
+    summary,
+    input[type='button'],
+    input[type='submit'],
+    input[type='reset'],
+    [role='button'],
+    [role='tab'],
+    [role='switch'],
+    [role='radio'],
+    [role='checkbox'],
+    [role='menuitem'],
+    [role='option']
+  ):not(.pmh-toggle) {
+    min-block-size: 32px;
+    min-inline-size: 32px;
+  }
+
+  /* The legacy toggle has a fixed 42×24 track; extend its hit area instead. */
+  .pmh-toggle::before {
+    content: '';
+    position: absolute;
+    inset: -5px -1px;
+  }
+
+  @media (pointer: coarse) {
+    :is(
       button,
       select,
       summary,
@@ -128,33 +159,6 @@
       [role='menuitem'],
       [role='option']
     ):not(.pmh-toggle) {
-    min-block-size: 32px;
-    min-inline-size: 32px;
-  }
-
-  /* The legacy toggle has a fixed 42×24 track; extend its hit area instead. */
-  .pmh-toggle::before {
-    content: '';
-    position: absolute;
-    inset: -5px -1px;
-  }
-
-  @media (pointer: coarse) {
-    :is(
-        button,
-        select,
-        summary,
-        input[type='button'],
-        input[type='submit'],
-        input[type='reset'],
-        [role='button'],
-        [role='tab'],
-        [role='switch'],
-        [role='radio'],
-        [role='checkbox'],
-        [role='menuitem'],
-        [role='option']
-      ):not(.pmh-toggle) {
       min-block-size: 44px;
       min-inline-size: 44px;
     }

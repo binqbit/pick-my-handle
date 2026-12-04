@@ -27,7 +27,10 @@ const EMAIL = 'me@example.test';
 function fillEmailThenDone(call: LlmCall): PlannerStep {
   if (call.index === 0) {
     const email = call.input?.elements.find((e) => /email/i.test(e.label) && e.kind === 'input');
-    return { actions: [{ kind: 'fill', ref: email!.ref, value: EMAIL }], say: 'Filling in your email.' };
+    return {
+      actions: [{ kind: 'fill', ref: email!.ref, value: EMAIL }],
+      say: 'Filling in your email.',
+    };
   }
   return { actions: [], done: true };
 }
@@ -40,7 +43,10 @@ function stallAndClaim(type: 'captcha'): (call: LlmCall) => PlannerStep {
   return (call) => {
     const cand = call.input?.blockerCandidates[0];
     if (cand && !call.input?.previousBlockerRejected) {
-      return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type, evidenceRef: cand.evidenceRef } };
+      return {
+        actions: [{ kind: 'scroll', dy: 50 }],
+        blockerClaim: { type, evidenceRef: cand.evidenceRef },
+      };
     }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
@@ -74,7 +80,9 @@ describe('regression: Reddit-like negative fixture (fake sandbox)', () => {
     expect(llm.verifierCount).toBe(0);
     expect(fake.value('pmh4')).toBe(EMAIL);
     for (const c of llm.plannerCalls) expect(c.input!.blockerCandidates).toEqual([]);
-    expect(records.some((r) => r.event === 'handoffRequested' || r.event === 'blockerClaimed')).toBe(false);
+    expect(
+      records.some((r) => r.event === 'handoffRequested' || r.event === 'blockerClaimed'),
+    ).toBe(false);
   });
 
   it('a claim on the hidden badge cannot be made: it is dropped before verification', async () => {
@@ -82,7 +90,10 @@ describe('regression: Reddit-like negative fixture (fake sandbox)', () => {
     const { agent, llm } = makeAgent({
       planner: (call) =>
         call.index < 7
-          ? { actions: [{ kind: 'scroll', dy: 10 }], blockerClaim: { type: 'captcha', evidenceRef: 'pmh-blk-badge' } }
+          ? {
+              actions: [{ kind: 'scroll', dy: 10 }],
+              blockerClaim: { type: 'captcha', evidenceRef: 'pmh-blk-badge' },
+            }
           : { actions: [], done: true },
     });
     const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 10);
@@ -118,7 +129,9 @@ describe('regression: visible captcha positive fixture (fake sandbox)', () => {
     expect(llm.verifierCalls[0]!.text).toContain('pmh-blk-0');
     expect(llm.verifierCalls[0]!.hasImage).toBe(true);
     // Ordering: claim, verification, hand-off.
-    const events = records.map((r) => r.event).filter((e) => e !== 'plannerDecision' && e !== 'ladderAdvanced');
+    const events = records
+      .map((r) => r.event)
+      .filter((e) => e !== 'plannerDecision' && e !== 'ladderAdvanced');
     expect(events).toEqual(['blockerClaimed', 'verificationCompleted', 'handoffRequested']);
     expect(agent.getLastHandoff()).toEqual({ blockerType: 'captcha', evidenceRef: 'pmh-blk-0' });
   });
@@ -152,7 +165,10 @@ describe('regression: visible captcha positive fixture (fake sandbox)', () => {
     // state do not re-verify the rejected candidate.
     expect(llm.verifierCount).toBe(1);
     expect(llm.calls[0]!.kind).toBe('verifier');
-    expect(llm.plannerCalls[0]!.input!.previousBlockerRejected).toEqual({ type: 'captcha', reason: 'nothing visible' });
+    expect(llm.plannerCalls[0]!.input!.previousBlockerRejected).toEqual({
+      type: 'captcha',
+      reason: 'nothing visible',
+    });
     // Only that single planner input carries it.
     expect(llm.plannerCalls[1]?.input?.previousBlockerRejected).toBeUndefined();
   });
@@ -192,7 +208,12 @@ describe.skipIf(!hasChrome)('regression: real Chromium', () => {
 
   async function open(html: string) {
     dir = await mkdtemp(join(tmpdir(), 'pmh-regr-'));
-    manager = new SandboxManager({ headed: true, dataDir: dir, browserPath: CHROME, disableXvfb: true });
+    manager = new SandboxManager({
+      headed: true,
+      dataDir: dir,
+      browserPath: CHROME,
+      disableXvfb: true,
+    });
     const sandbox = await manager.getOrCreate('regression' as never);
     await sandbox.getPage()!.setContent(html);
     return sandbox;
@@ -226,7 +247,10 @@ describe.skipIf(!hasChrome)('regression: real Chromium', () => {
     expect(env.blockerCandidates[0]!.type).toBe('captcha');
 
     // Confirmed: handed off in the first turn, before any planner call.
-    const confirmed = makeAgent({ planner: stallAndClaim('captcha'), verifier: [{ verdict: 'confirmed', type: 'captcha' }] });
+    const confirmed = makeAgent({
+      planner: stallAndClaim('captcha'),
+      verifier: [{ verdict: 'confirmed', type: 'captcha' }],
+    });
     const out = await confirmed.agent.drive(sandbox, brandProfile(), DRIVE_EXTRA, 12);
     expect(confirmed.llm.verifierCount).toBe(1);
     expect(confirmed.llm.plannerCount).toBe(0);
@@ -246,7 +270,9 @@ describe.skipIf(!hasChrome)('regression: real Chromium', () => {
     expect(out2.status).not.toBe('handoff');
     expect(rejected.llm.verifierCount).toBe(1);
     expect(rejected.llm.calls[0]!.kind).toBe('verifier');
-    expect(rejected.llm.plannerCalls[0]!.input!.previousBlockerRejected).toMatchObject({ type: 'captcha' });
+    expect(rejected.llm.plannerCalls[0]!.input!.previousBlockerRejected).toMatchObject({
+      type: 'captcha',
+    });
     expect(rejected.llm.plannerCalls[1]?.input?.previousBlockerRejected).toBeUndefined();
   }, 240_000);
 });

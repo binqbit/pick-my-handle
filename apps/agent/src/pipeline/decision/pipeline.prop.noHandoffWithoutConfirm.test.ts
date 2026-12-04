@@ -43,7 +43,10 @@ const plannerSpecArb: fc.Arbitrary<PlannerSpec> = fc.record({
 
 const verifierArb: fc.Arbitrary<VerifierStep> = fc.oneof(
   fc.record({ verdict: fc.constant<'confirmed'>('confirmed'), type: fc.constantFrom(...TYPES) }),
-  fc.record({ verdict: fc.constant<'not_confirmed'>('not_confirmed'), type: fc.constantFrom(...TYPES) }),
+  fc.record({
+    verdict: fc.constant<'not_confirmed'>('not_confirmed'),
+    type: fc.constantFrom(...TYPES),
+  }),
   fc.constantFrom<VerifierStep>(
     new Error('boom'),
     'not json at all',
@@ -86,7 +89,12 @@ describe('Property 1: No hand-off without confirmed verification', () => {
                 ? [{ kind: 'fill', ref: 'pmh1', value: `v${call.index}` }]
                 : [{ kind: 'scroll', dy: 10 }],
               ...(s.claim
-                ? { blockerClaim: { type: s.claim.type, evidenceRef: s.claim.ref === 'valid' ? 'pmh-blk-0' : 'nope' } }
+                ? {
+                    blockerClaim: {
+                      type: s.claim.type,
+                      evidenceRef: s.claim.ref === 'valid' ? 'pmh-blk-0' : 'nope',
+                    },
+                  }
                 : {}),
               ...(s.done ? { done: true } : {}),
             };
@@ -98,7 +106,9 @@ describe('Property 1: No hand-off without confirmed verification', () => {
           if (outcome.status === 'handoff') {
             expect(llm.verifierCount).toBeGreaterThanOrEqual(1);
             const lastIdx = llm.verifierCount - 1;
-            expect(isConfirmed(verifierSteps[Math.min(lastIdx, verifierSteps.length - 1)]!)).toBe(true);
+            expect(isConfirmed(verifierSteps[Math.min(lastIdx, verifierSteps.length - 1)]!)).toBe(
+              true,
+            );
             expect(visible).toBe(true); // fail-closed guard: hidden candidates never hand off
             expect(handedOff).toBe(true);
           } else {

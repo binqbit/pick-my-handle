@@ -14,7 +14,9 @@ export function primaryLanguage(tag: string | null | undefined, fallback = 'en')
  */
 export function applyDocumentLang(
   doc: Document = document,
-  nav: Pick<Navigator, 'language'> | undefined = typeof navigator === 'undefined' ? undefined : navigator,
+  nav: Pick<Navigator, 'language'> | undefined = typeof navigator === 'undefined'
+    ? undefined
+    : navigator,
 ): string {
   const lang = primaryLanguage(nav?.language);
   doc.documentElement.lang = lang;

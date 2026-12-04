@@ -22,7 +22,13 @@ export interface TransitionInput {
   sandboxMounted: boolean;
 }
 
-export function decideTransition({ fromIndex, toIndex, reduced, supported, sandboxMounted }: TransitionInput): TransitionKind {
+export function decideTransition({
+  fromIndex,
+  toIndex,
+  reduced,
+  supported,
+  sandboxMounted,
+}: TransitionInput): TransitionKind {
   if (reduced || !supported || sandboxMounted) return 'none';
   if (fromIndex < 0 || toIndex < 0) return 'fade';
   if (fromIndex === toIndex) return 'none';
@@ -63,7 +69,9 @@ export interface ControllerOptions {
 
 const ignore = (): void => {};
 
-export function supportsViewTransitions(host: TransitionHost | undefined = globalDocument()): boolean {
+export function supportsViewTransitions(
+  host: TransitionHost | undefined = globalDocument(),
+): boolean {
   return typeof host?.startViewTransition === 'function';
 }
 

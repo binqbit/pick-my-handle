@@ -23,7 +23,9 @@ function Harness({ initial = 'mandatoryOnly' as CoverageMode }) {
 }
 
 const litRings = (container: HTMLElement) =>
-  [...container.querySelectorAll('[data-ring]')].filter((g) => g.hasAttribute('data-lit')).map((g) => g.getAttribute('data-ring'));
+  [...container.querySelectorAll('[data-ring]')]
+    .filter((g) => g.hasAttribute('data-lit'))
+    .map((g) => g.getAttribute('data-ring'));
 
 describe('dialRings', () => {
   it('lights the selected ring and all inner rings', () => {

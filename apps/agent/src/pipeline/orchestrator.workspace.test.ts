@@ -30,7 +30,12 @@ function harness() {
       return '';
     },
     async snapshot() {
-      return { sessionId: 's', service: 'email', storageState: { cookies: [], origins: [] }, lastUrl: 'about:blank' };
+      return {
+        sessionId: 's',
+        service: 'email',
+        storageState: { cookies: [], origins: [] },
+        lastUrl: 'about:blank',
+      };
     },
   };
   const manager = {
@@ -41,12 +46,21 @@ function harness() {
     get: () => sandbox,
   } as unknown as SandboxManager;
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-ws-'));
-  const orch = new PipelineOrchestrator(manager, () => undefined, { openAiApiKey: null, openAiModel: 'test' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    () => undefined,
+    { openAiApiKey: null, openAiModel: 'test' },
+    dataDir,
+  );
   // Stop each node right after its sandbox is opened.
   const internals = orch as unknown as { agents: Map<string, unknown> };
   internals.agents.set('foundation:email', {
     async drive() {
-      return { status: 'needsHuman', reason: 'credentials', message: { kind: 'handoff', chatText: 'x' } };
+      return {
+        status: 'needsHuman',
+        reason: 'credentials',
+        message: { kind: 'handoff', chatText: 'x' },
+      };
     },
     getLastHandoff: () => undefined,
   });
@@ -59,11 +73,18 @@ describe('PipelineOrchestrator Workspace ids', () => {
     const prep: PreparationConfig = { email: 'gmail', profile: brandProfile() };
     await h.orch.launch('acme', prep, [], []).catch(() => undefined);
     expect(h.opened[0]).toBe('foundation:email');
-    expect(h.orch.workspaceForView('foundation:email')).toEqual({ workspaceId: 'foundation:email', opened: true });
+    expect(h.orch.workspaceForView('foundation:email')).toEqual({
+      workspaceId: 'foundation:email',
+      opened: true,
+    });
   });
 
   it('prefixes the slot with the configured workspaceId, stable across runs', async () => {
-    const prep: PreparationConfig = { email: 'gmail', profile: brandProfile(), workspaceId: 'alice' };
+    const prep: PreparationConfig = {
+      email: 'gmail',
+      profile: brandProfile(),
+      workspaceId: 'alice',
+    };
     const a = harness();
     await a.orch.launch('acme', prep, [], []).catch(() => undefined);
     const b = harness();
@@ -74,9 +95,16 @@ describe('PipelineOrchestrator Workspace ids', () => {
 
   it('keeps one Workspace per service and reports queued nodes as not opened', async () => {
     const h = harness();
-    const prep: PreparationConfig = { email: 'gmail', profile: brandProfile(), workspaceId: 'alice' };
+    const prep: PreparationConfig = {
+      email: 'gmail',
+      profile: brandProfile(),
+      workspaceId: 'alice',
+    };
     await h.orch.launch('acme', prep, ['github', 'instagram'], []).catch(() => undefined);
-    expect(h.orch.workspaceForView('github')).toEqual({ workspaceId: 'alice__github', opened: false });
+    expect(h.orch.workspaceForView('github')).toEqual({
+      workspaceId: 'alice__github',
+      opened: false,
+    });
     expect(h.orch.workspaceForView('instagram')?.workspaceId).toBe('alice__instagram');
     expect(h.orch.workspaceForView('nope')).toBeNull();
   });

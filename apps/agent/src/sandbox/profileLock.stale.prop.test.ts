@@ -12,7 +12,8 @@ const STALE_MSG = 'removed stale profile lock';
 /** Make process.kill(pid, 0) report the requested state for the lock owner. */
 function mockKill(ownerPid: number, state: PidState) {
   return vi.spyOn(process, 'kill').mockImplementation(((pid: number, signal?: string | number) => {
-    if (signal !== 0 || pid !== ownerPid) throw new Error(`unexpected process.kill(${pid}, ${signal})`);
+    if (signal !== 0 || pid !== ownerPid)
+      throw new Error(`unexpected process.kill(${pid}, ${signal})`);
     if (state === 'alive') return true;
     const err = new Error(state) as NodeJS.ErrnoException;
     err.code = state === 'eperm' ? 'EPERM' : 'ESRCH';

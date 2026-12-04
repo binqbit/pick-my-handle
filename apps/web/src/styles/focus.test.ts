@@ -10,7 +10,14 @@ import { describe, expect, it } from 'vitest';
 // Vitest runs from apps/web; CSS imports are stubbed, so read the file directly.
 const css = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
 
-const SURFACES = ['--void-950', '--void-900', '--void-850', '--void-800', '--void-700', '--void-600'];
+const SURFACES = [
+  '--void-950',
+  '--void-900',
+  '--void-850',
+  '--void-800',
+  '--void-700',
+  '--void-600',
+];
 
 type Rgb = [number, number, number]; // sRGB channels in 0..1
 

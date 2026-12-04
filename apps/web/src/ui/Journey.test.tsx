@@ -64,7 +64,9 @@ describe('Journey (wide)', () => {
     expect(plan).toHaveAttribute('data-status', 'locked');
     fireEvent.click(plan);
     const nav = screen.getByRole('navigation', { name: 'Launch stages' });
-    expect(within(nav).getByRole('status')).toHaveTextContent('Plan is locked. Search for a handle first.');
+    expect(within(nav).getByRole('status')).toHaveTextContent(
+      'Plan is locked. Search for a handle first.',
+    );
     expect(screen.getByTestId('where')).toHaveTextContent('/plan');
   });
 
@@ -87,7 +89,10 @@ describe('Journey (compact)', () => {
     const sheet = screen.getByRole('dialog', { name: 'Launch stages' });
     const items = within(sheet).getAllByRole('link');
     expect(items).toHaveLength(7);
-    expect(within(sheet).getByRole('link', { name: /Register.*Current stage/ })).toHaveAttribute('aria-current', 'step');
+    expect(within(sheet).getByRole('link', { name: /Register.*Current stage/ })).toHaveAttribute(
+      'aria-current',
+      'step',
+    );
     fireEvent.click(within(sheet).getByRole('link', { name: /Search/ }));
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByTestId('where')).toHaveTextContent('/');

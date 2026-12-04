@@ -55,7 +55,10 @@ function parse(source: string): { rules: StyleRule[]; keyframes: Keyframes[] } {
     while (i < s.length) {
       const open = s.indexOf('{', i);
       if (open < 0) return;
-      const prelude = s.slice(i, open).replace(/^[\s;}]+/, '').trim();
+      const prelude = s
+        .slice(i, open)
+        .replace(/^[\s;}]+/, '')
+        .trim();
       let depth = 1;
       let j = open + 1;
       for (; j < s.length && depth; j++) {
@@ -86,13 +89,18 @@ const stopsLoop = (body: string) =>
   /animation-iteration-count\s*:\s*1\b/.test(body) ||
   /display\s*:\s*none\b/.test(body);
 
-const inOsReduce = (r: StyleRule) => r.context.some((c) => /prefers-reduced-motion:\s*reduce/.test(c));
+const inOsReduce = (r: StyleRule) =>
+  r.context.some((c) => /prefers-reduced-motion:\s*reduce/.test(c));
 const OS_ROOT = ":root:not([data-motion='full'])";
 const APP_ROOT = ":root[data-motion='reduce']";
 
 /** Last compound of a selector, with any pseudo-element split off. */
 function target(sel: string): { compound: string; pseudo: string } {
-  const compound = sel.split(/\s*[\s>+~]\s*/).filter(Boolean).pop() ?? '';
+  const compound =
+    sel
+      .split(/\s*[\s>+~]\s*/)
+      .filter(Boolean)
+      .pop() ?? '';
   const m = compound.match(/^(.*?)(::?(?:before|after))?$/);
   return { compound: m?.[1] ?? compound, pseudo: m?.[2]?.replace(/^:+/, '::') ?? '' };
 }
@@ -112,7 +120,9 @@ function covers(override: string, animated: string): boolean {
   if (o.pseudo !== a.pseudo) return false;
   const own = classes(o.compound);
   if (own.length === 0) {
-    const ancestors = classes(override.slice(0, override.length - o.compound.length - o.pseudo.length));
+    const ancestors = classes(
+      override.slice(0, override.length - o.compound.length - o.pseudo.length),
+    );
     return ancestors.some((c) => classes(animated).some((x) => block(x) === block(c)));
   }
   const key = classes(a.compound).pop();
@@ -142,7 +152,10 @@ const ALLOWED_LOOPS: Array<[RegExp, string]> = [
   [/^\.ui-pipe\[data-status='(working|waitingForAgent|needsHuman)'\]/, 'pipeline live status'],
   [/^\.ui-attention__beacon::after$/, 'needsHuman beacon'],
   [/^\.pmh-(queue-item\.needs-human|pipe-card\.needsHuman)::after$/, 'legacy needsHuman beacon'],
-  [/^\.ui-spirit\[data-idle='(bob|drift|pulse)'\] \.ui-spirit__glyph$/, 'SpiritCard idle (design Idle column)'],
+  [
+    /^\.ui-spirit\[data-idle='(bob|drift|pulse)'\] \.ui-spirit__glyph$/,
+    'SpiritCard idle (design Idle column)',
+  ],
 ];
 
 const infiniteLoops = sheets.flatMap(({ file, rules }) =>
@@ -158,7 +171,8 @@ describe('motion audit', () => {
   });
 
   it('keeps @keyframes on compositor properties (no width/height/top/left/box-shadow)', () => {
-    const banned = /^(width|height|min-width|max-width|min-height|max-height|inline-size|block-size|top|left|right|bottom|inset(-[\w-]+)?|margin(-[\w-]+)?|padding(-[\w-]+)?|box-shadow)$/;
+    const banned =
+      /^(width|height|min-width|max-width|min-height|max-height|inline-size|block-size|top|left|right|bottom|inset(-[\w-]+)?|margin(-[\w-]+)?|padding(-[\w-]+)?|box-shadow)$/;
     const offenders = sheets.flatMap(({ file, keyframes }) =>
       keyframes.flatMap((k) =>
         [...k.body.matchAll(/([a-z-]+)\s*:/g)]
@@ -195,10 +209,14 @@ describe('motion audit', () => {
       const app = rules.filter((r) => stopsLoop(r.body));
       for (const loop of infiniteLoops.filter((l) => l.file === file)) {
         const osOk = os.some((r) =>
-          r.selectors.some((s) => s.startsWith(OS_ROOT) && covers(s.slice(OS_ROOT.length).trim(), loop.selector)),
+          r.selectors.some(
+            (s) => s.startsWith(OS_ROOT) && covers(s.slice(OS_ROOT.length).trim(), loop.selector),
+          ),
         );
         const appOk = app.some((r) =>
-          r.selectors.some((s) => s.startsWith(APP_ROOT) && covers(s.slice(APP_ROOT.length).trim(), loop.selector)),
+          r.selectors.some(
+            (s) => s.startsWith(APP_ROOT) && covers(s.slice(APP_ROOT.length).trim(), loop.selector),
+          ),
         );
         if (!osOk) missing.push(`${file}: ${loop.selector} (OS prefers-reduced-motion)`);
         if (!appOk) missing.push(`${file}: ${loop.selector} (data-motion='reduce')`);
@@ -209,12 +227,16 @@ describe('motion audit', () => {
 
   it('has a global safety net in motion.css that stops repeats but leaves transitions', () => {
     const motion = sheets.find((s) => s.file.replace(/\\/g, '/') === 'styles/motion.css')!;
-    const net = motion.rules.filter((r) => /animation-iteration-count\s*:\s*1\s*!important/.test(r.body));
+    const net = motion.rules.filter((r) =>
+      /animation-iteration-count\s*:\s*1\s*!important/.test(r.body),
+    );
     const universal = (root: string) =>
       net.some(
         (r) =>
           r.context.some((c) => /^@layer utilities/.test(c)) &&
-          [`${root} *`, `${root} *::before`, `${root} *::after`].every((s) => r.selectors.includes(s)) &&
+          [`${root} *`, `${root} *::before`, `${root} *::after`].every((s) =>
+            r.selectors.includes(s),
+          ) &&
           (root === APP_ROOT || inOsReduce(r)),
       );
     expect(universal(OS_ROOT), 'OS reduced-motion net').toBe(true);
@@ -228,7 +250,12 @@ describe('motion audit', () => {
   it('zeroes stagger and spatial motion under both reduced-motion paths', () => {
     const tokens = sheets
       .find((s) => s.file.replace(/\\/g, '/') === 'styles/motion.css')!
-      .rules.filter((r) => /--stagger:\s*0ms/.test(r.body) && /--stagger-max:\s*0ms/.test(r.body) && /--motion-k:\s*0/.test(r.body));
+      .rules.filter(
+        (r) =>
+          /--stagger:\s*0ms/.test(r.body) &&
+          /--stagger-max:\s*0ms/.test(r.body) &&
+          /--motion-k:\s*0/.test(r.body),
+      );
     expect(tokens.some((r) => inOsReduce(r) && r.selectors.includes(OS_ROOT))).toBe(true);
     expect(tokens.some((r) => r.selectors.includes(APP_ROOT))).toBe(true);
   });

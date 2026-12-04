@@ -100,7 +100,9 @@ describe('AgentPresence', () => {
 
   it('stops orb animations under reduced motion and loops only for online/connecting', () => {
     const css = readFileSync(resolve(__dirname, 'AgentPresence.css'), 'utf8');
-    expect(css).toMatch(/:root\[data-motion='reduce'\] \.ui-presence__orb > span \{ animation: none !important; \}/);
+    expect(css).toMatch(
+      /:root\[data-motion='reduce'\] \.ui-presence__orb > span \{\s*animation: none !important;\s*\}/,
+    );
     const infiniteRules = css.split('}').filter((r) => r.includes('infinite'));
     expect(infiniteRules.length).toBeGreaterThan(0);
     for (const rule of infiniteRules) expect(rule).toMatch(/data-status='(online|connecting)'/);

@@ -98,13 +98,17 @@ vi.mock('playwright', () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { SandboxManager } from './manager.js';
@@ -229,7 +233,10 @@ describe('preservation: launch options and isolation', () => {
     await m.getOrCreate(sid('github'), {
       sessionId: 's1',
       service: 'github',
-      storageState: { cookies: [], origins: [{ origin, localStorage: [{ name: 'k', value: 'v' }] }] },
+      storageState: {
+        cookies: [],
+        origins: [{ origin, localStorage: [{ name: 'k', value: 'v' }] }],
+      },
       lastUrl: '',
     } as never);
     const ctx = state.contexts[0] as FakeContext;
@@ -237,7 +244,9 @@ describe('preservation: launch options and isolation', () => {
     const src = String(ctx.initScripts[0]);
     expect(src).toContain('localStorage.setItem');
     expect(src).toContain(JSON.stringify(origin));
-    expect(src).not.toMatch(/Navigator\.prototype|navigator\.|userAgent|platform|getParameter|UNMASKED_|defineProperty/);
+    expect(src).not.toMatch(
+      /Navigator\.prototype|navigator\.|userAgent|platform|getParameter|UNMASKED_|defineProperty/,
+    );
 
     // A storageState without localStorage entries adds no init script.
     await m.getOrCreate(sid('x'), {
@@ -305,8 +314,14 @@ describe('preservation: screencast and input CDP call sequence', () => {
         { format: 'jpeg', quality: 60, maxWidth: 1280, maxHeight: 800, everyNthFrame: 1 },
       ],
       ['Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 2, buttons: 0 }],
-      ['Input.dispatchMouseEvent', { type: 'mousePressed', x: 3, y: 4, button: 'left', buttons: 1, clickCount: 1 }],
-      ['Input.dispatchMouseEvent', { type: 'mouseReleased', x: 3, y: 4, button: 'left', buttons: 0, clickCount: 1 }],
+      [
+        'Input.dispatchMouseEvent',
+        { type: 'mousePressed', x: 3, y: 4, button: 'left', buttons: 1, clickCount: 1 },
+      ],
+      [
+        'Input.dispatchMouseEvent',
+        { type: 'mouseReleased', x: 3, y: 4, button: 'left', buttons: 0, clickCount: 1 },
+      ],
       ['Input.dispatchMouseEvent', { type: 'mouseWheel', x: 5, y: 6, deltaX: 0, deltaY: 100 }],
       [
         'Input.dispatchKeyEvent',
@@ -322,7 +337,14 @@ describe('preservation: screencast and input CDP call sequence', () => {
       ],
       [
         'Input.dispatchKeyEvent',
-        { type: 'keyUp', modifiers: 0, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 },
+        {
+          type: 'keyUp',
+          modifiers: 0,
+          key: 'Enter',
+          code: 'Enter',
+          windowsVirtualKeyCode: 13,
+          nativeVirtualKeyCode: 13,
+        },
       ],
       ['Input.insertText', { text: 'hi' }],
       ['Page.stopScreencast', undefined],
@@ -354,7 +376,9 @@ describe('preservation properties (fast-check)', () => {
 
           await m.dispose();
           expect(fakeChrome.spawns).toHaveLength(services.length);
-          expect(fakeChrome.spawns.every((s) => s.browserCloseCalls === 1 && s.hasExited())).toBe(true);
+          expect(fakeChrome.spawns.every((s) => s.browserCloseCalls === 1 && s.hasExited())).toBe(
+            true,
+          );
           expect(state.spawns).toHaveLength(1);
           expect(state.spawns[0]!.proc.kill).toHaveBeenCalledWith('SIGTERM');
         },
@@ -368,9 +392,13 @@ describe('preservation properties (fast-check)', () => {
       fc.asyncProperty(
         fc.stringMatching(/^\/[a-z0-9:/_-]{1,40}$/),
         fc.stringMatching(/^\/[a-z0-9/_-]{1,20}$/),
-        fc.dictionary(fc.stringMatching(/^PMH_PRES_[A-Z0-9]{1,8}$/), fc.stringMatching(/^[A-Za-z0-9_.:/-]{0,20}$/), {
-          maxKeys: 5,
-        }),
+        fc.dictionary(
+          fc.stringMatching(/^PMH_PRES_[A-Z0-9]{1,8}$/),
+          fc.stringMatching(/^[A-Za-z0-9_.:/-]{0,20}$/),
+          {
+            maxKeys: 5,
+          },
+        ),
         async (path, home, extra) => {
           const base: Record<string, string> = { PATH: path, HOME: home, ...extra };
           const prev: Record<string, string | undefined> = {};

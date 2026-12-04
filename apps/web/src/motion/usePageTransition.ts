@@ -4,12 +4,18 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import type { NavigateOptions } from 'react-router-dom';
 import { STAGES, matchesStage } from '../stages/stages';
 import { useMotion } from './MotionProvider';
-import { createPageTransitionController, decideTransition, supportsViewTransitions } from './pageTransition';
+import {
+  createPageTransitionController,
+  decideTransition,
+  supportsViewTransitions,
+} from './pageTransition';
 import type { PageTransitionController } from './pageTransition';
 import { isSandboxMounted } from './sandboxPresence';
 
 /** One controller for the whole app, so at most one transition is ever active. */
-export const pageTransitions: PageTransitionController = createPageTransitionController({ flush: flushSync });
+export const pageTransitions: PageTransitionController = createPageTransitionController({
+  flush: flushSync,
+});
 
 /** Stage index for a route path, or -1 when no stage matches. */
 export function stageIndexOf(path: string): number {

@@ -117,8 +117,13 @@ describe('PreparationPage', () => {
     fireEvent.click(continueBtn());
 
     const alert = screen.getByRole('alert');
-    const items = within(alert).getAllByRole('listitem').map((li) => li.textContent?.trim());
-    expect(items).toEqual(['A brand name (or first name) is required.', 'Birth date is required (YYYY-MM-DD).']);
+    const items = within(alert)
+      .getAllByRole('listitem')
+      .map((li) => li.textContent?.trim());
+    expect(items).toEqual([
+      'A brand name (or first name) is required.',
+      'Birth date is required (YYYY-MM-DD).',
+    ]);
     expect(screen.getByLabelText(/Phone/)).toHaveValue('+1 555');
   });
 
@@ -128,7 +133,9 @@ describe('PreparationPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Connect existing email' }));
     expect(cauldron()).toHaveAttribute('aria-valuenow', '67');
     expect(continueBtn()).toHaveAttribute('aria-disabled', 'true');
-    fireEvent.change(screen.getByLabelText('Existing email'), { target: { value: 'me@example.com' } });
+    fireEvent.change(screen.getByLabelText('Existing email'), {
+      target: { value: 'me@example.com' },
+    });
     expect(continueBtn()).not.toHaveAttribute('aria-disabled');
   });
 

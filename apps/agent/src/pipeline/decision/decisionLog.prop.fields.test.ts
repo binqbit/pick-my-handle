@@ -28,8 +28,19 @@ function fakeTrace(): { trace: TraceLogger; calls: Captured[] } {
 
 const text = fc.stringMatching(/^[a-zA-Z0-9 .,_-]{0,24}$/);
 const idText = fc.stringMatching(/^[a-zA-Z0-9_-]{1,16}$/);
-const blockerType = fc.constantFrom<BlockerType>('captcha', 'code', 'deviceVerification', 'payment');
-const ladderStep = fc.constantFrom<LadderStep>('click', 'scroll', 'wait', 'tryAnotherPath', 'useAnotherOption');
+const blockerType = fc.constantFrom<BlockerType>(
+  'captcha',
+  'code',
+  'deviceVerification',
+  'payment',
+);
+const ladderStep = fc.constantFrom<LadderStep>(
+  'click',
+  'scroll',
+  'wait',
+  'tryAnotherPath',
+  'useAnotherOption',
+);
 const facts: fc.Arbitrary<VisibilityFacts> = fc.record({
   rendered: fc.boolean(),
   visible: fc.boolean(),
@@ -40,10 +51,9 @@ const facts: fc.Arbitrary<VisibilityFacts> = fc.record({
 });
 const plannerOutput: fc.Arbitrary<PlannerOutput> = fc.record(
   {
-    actions: fc.array(
-      fc.record({ type: fc.constant('click'), ref: idText }),
-      { maxLength: 4 },
-    ) as unknown as fc.Arbitrary<PlannerOutput['actions']>,
+    actions: fc.array(fc.record({ type: fc.constant('click'), ref: idText }), {
+      maxLength: 4,
+    }) as unknown as fc.Arbitrary<PlannerOutput['actions']>,
     note: text,
     say: text,
     done: fc.boolean(),
@@ -63,20 +73,27 @@ describe('**Feature: agent-decision-rework, Property 19: Every decision-pipeline
   it('plannerDecision logs turn, nodeId, actions, ladderStep, url and reason as plan-decision', async () => {
     // **Validates: Requirements 8.1**
     await fc.assert(
-      fc.asyncProperty(fc.nat(1000), idText, plannerOutput, ladderStep, idText, async (turn, nodeId, out, step, url) => {
-        const { trace, calls } = fakeTrace();
-        await createDecisionLogger(trace).plannerDecision(turn, nodeId, out, step, url);
-        expect(calls).toHaveLength(1);
-        const c = calls[0]!;
-        expect(c.kind).toBe('plan-decision');
-        expect(c.detail.turn).toBe(turn);
-        expect(c.detail.nodeId).toBe(nodeId);
-        expect(c.detail.actions).toEqual(out.actions);
-        expect(c.detail.ladderStep).toBe(step);
-        expect(c.detail.url).toBe(url);
-        expect(c.detail).toHaveProperty('reason');
-        expect(c.detail.reason).toBe(out.note ?? out.say ?? '');
-      }),
+      fc.asyncProperty(
+        fc.nat(1000),
+        idText,
+        plannerOutput,
+        ladderStep,
+        idText,
+        async (turn, nodeId, out, step, url) => {
+          const { trace, calls } = fakeTrace();
+          await createDecisionLogger(trace).plannerDecision(turn, nodeId, out, step, url);
+          expect(calls).toHaveLength(1);
+          const c = calls[0]!;
+          expect(c.kind).toBe('plan-decision');
+          expect(c.detail.turn).toBe(turn);
+          expect(c.detail.nodeId).toBe(nodeId);
+          expect(c.detail.actions).toEqual(out.actions);
+          expect(c.detail.ladderStep).toBe(step);
+          expect(c.detail.url).toBe(url);
+          expect(c.detail).toHaveProperty('reason');
+          expect(c.detail.reason).toBe(out.note ?? out.say ?? '');
+        },
+      ),
       opts,
     );
   });

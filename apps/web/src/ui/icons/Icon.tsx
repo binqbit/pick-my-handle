@@ -1,8 +1,10 @@
 import type { SVGProps } from 'react';
 import { SIGIL_PATHS, type SigilId } from './sigils';
 
-export interface IconProps
-  extends Omit<SVGProps<SVGSVGElement>, 'children' | 'role' | 'aria-label' | 'aria-hidden'> {
+export interface IconProps extends Omit<
+  SVGProps<SVGSVGElement>,
+  'children' | 'role' | 'aria-label' | 'aria-hidden'
+> {
   name: SigilId;
   /** Rendered width and height. Defaults to 24 (the design grid). */
   size?: number | string;

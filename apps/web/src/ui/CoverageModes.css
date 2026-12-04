@@ -42,13 +42,30 @@
     transition: opacity var(--d-fast) var(--ease-out);
   }
 
-  .ui-mode:hover { transform: translateY(-2px); }
-  .ui-mode:active { transform: scale(0.98); transition-duration: var(--d-instant); }
-  .ui-mode.is-checked::after { opacity: 1; }
+  .ui-mode:hover {
+    transform: translateY(-2px);
+  }
+  .ui-mode:active {
+    transform: scale(0.98);
+    transition-duration: var(--d-instant);
+  }
+  .ui-mode.is-checked::after {
+    opacity: 1;
+  }
 
-  .ui-mode__top { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); }
-  .ui-mode__name { font-weight: 700; }
-  .ui-mode__desc { color: var(--ink-300); font-size: var(--fs-small); }
+  .ui-mode__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-2);
+  }
+  .ui-mode__name {
+    font-weight: 700;
+  }
+  .ui-mode__desc {
+    color: var(--ink-300);
+    font-size: var(--fs-small);
+  }
   .ui-mode__count {
     align-self: flex-start;
     padding: 2px 8px;
@@ -81,20 +98,37 @@
       opacity var(--d-fast) var(--ease-out),
       transform var(--d-fast) var(--ease-spring);
   }
-  .ui-mode.is-checked .ui-mode__radio { border-color: hsl(var(--stage-hue) 92% 64%); }
-  .ui-mode.is-checked .ui-mode__radio::after { opacity: 1; transform: none; }
+  .ui-mode.is-checked .ui-mode__radio {
+    border-color: hsl(var(--stage-hue) 92% 64%);
+  }
+  .ui-mode.is-checked .ui-mode__radio::after {
+    opacity: 1;
+    transform: none;
+  }
 
   @media (prefers-reduced-motion: reduce) {
     :root:not([data-motion='full']) .ui-mode,
-    :root:not([data-motion='full']) .ui-mode__radio::after { transform: none !important; }
+    :root:not([data-motion='full']) .ui-mode__radio::after {
+      transform: none !important;
+    }
   }
   :root[data-motion='reduce'] .ui-mode,
-  :root[data-motion='reduce'] .ui-mode__radio::after { transform: none !important; }
+  :root[data-motion='reduce'] .ui-mode__radio::after {
+    transform: none !important;
+  }
 
   @media (forced-colors: active) {
-    .ui-mode { border-color: CanvasText; }
-    .ui-mode.is-checked { border-color: Highlight; }
-    .ui-mode::after { display: none; }
-    .ui-mode__radio::after { background: Highlight; }
+    .ui-mode {
+      border-color: CanvasText;
+    }
+    .ui-mode.is-checked {
+      border-color: Highlight;
+    }
+    .ui-mode::after {
+      display: none;
+    }
+    .ui-mode__radio::after {
+      background: Highlight;
+    }
   }
 }

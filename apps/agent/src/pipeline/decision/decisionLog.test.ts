@@ -47,40 +47,81 @@ describe('createDecisionLogger', () => {
     const r = trace.getRecords()[0]!;
     expect(r.kind).toBe('plan-decision');
     const d = r.detail!;
-    for (const k of ['turn', 'nodeId', 'actions', 'blockerClaim', 'credentialsRequest', 'done', 'ladderStep', 'url', 'reason']) {
+    for (const k of [
+      'turn',
+      'nodeId',
+      'actions',
+      'blockerClaim',
+      'credentialsRequest',
+      'done',
+      'ladderStep',
+      'url',
+      'reason',
+    ]) {
       expect(d).toHaveProperty(k);
     }
-    expect(d).toMatchObject({ turn: 3, nodeId: 'node1', ladderStep: 'scroll', url: 'https://x.test/', reason: 'because' });
+    expect(d).toMatchObject({
+      turn: 3,
+      nodeId: 'node1',
+      ladderStep: 'scroll',
+      url: 'https://x.test/',
+      reason: 'because',
+    });
     expect(JSON.stringify(d)).not.toContain('hunter2');
   });
 
   it('blockerClaimed writes all required fields', async () => {
-    await createDecisionLogger(trace).blockerClaimed('n', { type: 'code', evidenceRef: 'r1' }, facts);
+    await createDecisionLogger(trace).blockerClaimed(
+      'n',
+      { type: 'code', evidenceRef: 'r1' },
+      facts,
+    );
     const r = trace.getRecords()[0]!;
     expect(r.kind).toBe('blocker-claim');
     expect(r.detail).toMatchObject({ nodeId: 'n', type: 'code', evidenceRef: 'r1', facts });
   });
 
   it('verificationCompleted writes all required fields', async () => {
-    const res: VerifierResult = { verdict: 'confirmed', type: 'payment', whatIsVisible: 'form', reason: 'why' };
+    const res: VerifierResult = {
+      verdict: 'confirmed',
+      type: 'payment',
+      whatIsVisible: 'form',
+      reason: 'why',
+    };
     await createDecisionLogger(trace).verificationCompleted('n', res);
     const r = trace.getRecords()[0]!;
     expect(r.kind).toBe('verification');
-    expect(r.detail).toEqual({ nodeId: 'n', verdict: 'confirmed', reason: 'why', type: 'payment', whatIsVisible: 'form' });
+    expect(r.detail).toEqual({
+      nodeId: 'n',
+      verdict: 'confirmed',
+      reason: 'why',
+      type: 'payment',
+      whatIsVisible: 'form',
+    });
   });
 
   it('handoffRequested writes all required fields', async () => {
     await createDecisionLogger(trace).handoffRequested('n', 'deviceVerification', 'hello');
     const r = trace.getRecords()[0]!;
     expect(r.kind).toBe('handoff');
-    expect(r.detail).toEqual({ nodeId: 'n', verifiedBlocker: 'deviceVerification', message: 'hello' });
+    expect(r.detail).toEqual({
+      nodeId: 'n',
+      verifiedBlocker: 'deviceVerification',
+      message: 'hello',
+    });
   });
 
   it('ladderAdvanced writes all required fields', async () => {
     await createDecisionLogger(trace).ladderAdvanced('n', 'click', 'scroll', 'noProgress');
     const r = trace.getRecords()[0]!;
     expect(r.kind).toBe('ladder-advance');
-    expect(r.detail).toMatchObject({ nodeId: 'n', fromStep: 'click', step: 'scroll', toStep: 'scroll', cause: 'noProgress' });
+    expect(r.detail).toMatchObject({
+      nodeId: 'n',
+      fromStep: 'click',
+      step: 'scroll',
+      toStep: 'scroll',
+      cause: 'noProgress',
+    });
   });
 
   it('records land in the JSONL run file', async () => {

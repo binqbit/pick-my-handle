@@ -4,17 +4,17 @@
  * the production launch path.
  */
 
-export type ScenarioId = "A" | "B" | "C" | "D" | "E" | "F";
-export const SCENARIO_IDS: readonly ScenarioId[] = ["A", "B", "C", "D", "E", "F"];
+export type ScenarioId = 'A' | 'B' | 'C' | 'D' | 'E' | 'F';
+export const SCENARIO_IDS: readonly ScenarioId[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 
 /** The six factors of which exactly one may differ in a comparison (Req 11.11). */
 export const COMPARISON_FACTORS = [
-  "driver",
-  "engine",
-  "fingerprintInjector",
-  "egressIp",
-  "profile",
-  "inputMethod",
+  'driver',
+  'engine',
+  'fingerprintInjector',
+  'egressIp',
+  'profile',
+  'inputMethod',
 ] as const;
 export type ComparisonFactor = (typeof COMPARISON_FACTORS)[number];
 
@@ -27,61 +27,61 @@ export interface ScenarioDefinition {
 }
 
 /** Fixed value used for factors that do not apply (e.g. no driver in plain Chrome). */
-export const NONE = "none";
+export const NONE = 'none';
 
 const PROD_CONFIG: ScenarioConfig = {
-  driver: "playwright",
-  engine: "chrome-server",
+  driver: 'playwright',
+  engine: 'chrome-server',
   fingerprintInjector: NONE,
-  egressIp: "workspace-egress",
-  profile: "workspace-profile",
-  inputMethod: "screencast",
+  egressIp: 'workspace-egress',
+  profile: 'workspace-profile',
+  inputMethod: 'screencast',
 };
 
 export const SCENARIOS: Readonly<Record<ScenarioId, ScenarioDefinition>> = {
   A: {
-    id: "A",
+    id: 'A',
     description: "Local Chrome on the user's machine",
     config: {
       driver: NONE,
-      engine: "chrome-local",
+      engine: 'chrome-local',
       fingerprintInjector: NONE,
-      egressIp: "user-local",
-      profile: "local-profile",
-      inputMethod: "native",
+      egressIp: 'user-local',
+      profile: 'local-profile',
+      inputMethod: 'native',
     },
   },
   B: {
-    id: "B",
-    description: "Plain Chrome on the server via remote desktop, without Playwright",
+    id: 'B',
+    description: 'Plain Chrome on the server via remote desktop, without Playwright',
     config: {
       driver: NONE,
-      engine: "chrome-server",
+      engine: 'chrome-server',
       fingerprintInjector: NONE,
-      egressIp: "workspace-egress",
-      profile: "workspace-profile",
-      inputMethod: "remote-desktop",
+      egressIp: 'workspace-egress',
+      profile: 'workspace-profile',
+      inputMethod: 'remote-desktop',
     },
   },
   C: {
-    id: "C",
-    description: "Same Chrome as B with Playwright attached",
-    config: { ...PROD_CONFIG, inputMethod: "remote-desktop" },
+    id: 'C',
+    description: 'Same Chrome as B with Playwright attached',
+    config: { ...PROD_CONFIG, inputMethod: 'remote-desktop' },
   },
   D: {
-    id: "D",
-    description: "Current production configuration",
+    id: 'D',
+    description: 'Current production configuration',
     config: { ...PROD_CONFIG },
   },
   E: {
-    id: "E",
-    description: "D with Patchright as the driver",
-    config: { ...PROD_CONFIG, driver: "patchright" },
+    id: 'E',
+    description: 'D with Patchright as the driver',
+    config: { ...PROD_CONFIG, driver: 'patchright' },
   },
   F: {
-    id: "F",
-    description: "D with Rebrowser-Playwright as the driver",
-    config: { ...PROD_CONFIG, driver: "rebrowser-playwright" },
+    id: 'F',
+    description: 'D with Rebrowser-Playwright as the driver',
+    config: { ...PROD_CONFIG, driver: 'rebrowser-playwright' },
   },
 };
 
@@ -109,13 +109,13 @@ export function compareScenarios(a: ScenarioConfig, b: ScenarioConfig): CompareR
   if (diff.length === 0) {
     return {
       ok: false,
-      error: "Comparison rejected: scenarios are identical, exactly one factor must differ",
+      error: 'Comparison rejected: scenarios are identical, exactly one factor must differ',
       differingFactors: diff,
     };
   }
   return {
     ok: false,
-    error: `Comparison rejected: ${diff.length} factors differ (${diff.join(", ")}), exactly one must differ`,
+    error: `Comparison rejected: ${diff.length} factors differ (${diff.join(', ')}), exactly one must differ`,
     differingFactors: diff,
   };
 }
@@ -129,9 +129,9 @@ export function compareScenarioIds(a: ScenarioId, b: ScenarioId): CompareResult 
 // ---------------------------------------------------------------------------
 
 export const SUPPORTED_DRIVER_NAMES: readonly string[] = [
-  "playwright",
-  "patchright",
-  "rebrowser-playwright",
+  'playwright',
+  'patchright',
+  'rebrowser-playwright',
 ];
 
 export function isSupportedDriver(name: string): boolean {
@@ -142,16 +142,16 @@ export function isSupportedDriver(name: string): boolean {
 // Tests and results (Req 11.7, 11.13)
 // ---------------------------------------------------------------------------
 
-export type MatrixTestKind = "reconnect-without-restart" | "restart-with-persisted-profile";
+export type MatrixTestKind = 'reconnect-without-restart' | 'restart-with-persisted-profile';
 export const MATRIX_TEST_KINDS: readonly MatrixTestKind[] = [
-  "reconnect-without-restart",
-  "restart-with-persisted-profile",
+  'reconnect-without-restart',
+  'restart-with-persisted-profile',
 ];
 
-export type LoginSite = "gmail" | "instagram";
-export const LOGIN_SITES: readonly LoginSite[] = ["gmail", "instagram"];
+export type LoginSite = 'gmail' | 'instagram';
+export const LOGIN_SITES: readonly LoginSite[] = ['gmail', 'instagram'];
 
-export type TestOutcome = "pass" | "fail";
+export type TestOutcome = 'pass' | 'fail';
 
 export interface MatrixTestSpec {
   scenario: ScenarioId;
@@ -174,7 +174,7 @@ export interface MatrixTestResult extends MatrixTestSpec {
   outcome: TestOutcome;
 }
 
-export type DiagnosticTool = "creepjs" | "rebrowser-bot-detector";
+export type DiagnosticTool = 'creepjs' | 'rebrowser-bot-detector';
 
 /** Diagnostic-only tool result; never counts as a login pass. */
 export interface DiagnosticToolResult {
@@ -219,6 +219,6 @@ export function recordToolResult(report: MatrixReport, r: DiagnosticToolResult):
  */
 export function countLoginPasses(report: MatrixReport, scenario?: ScenarioId): number {
   return report.results.filter(
-    (r) => r.outcome === "pass" && (scenario === undefined || r.scenario === scenario),
+    (r) => r.outcome === 'pass' && (scenario === undefined || r.scenario === scenario),
   ).length;
 }

@@ -42,7 +42,13 @@ const challengeSrc = fc.constantFrom(
 );
 const containerClass = fc.constantFrom('g-recaptcha', 'h-captcha', 'cf-turnstile');
 const otpDescriptor = fc.constantFrom('otp', 'one-time-code', 'verification_code', 'one time');
-const paymentDescriptor = fc.constantFrom('cc-number', 'cc-csc', 'credit card', 'cvv', 'card number');
+const paymentDescriptor = fc.constantFrom(
+  'cc-number',
+  'cc-csc',
+  'credit card',
+  'cvv',
+  'card number',
+);
 const deviceText = fc.constantFrom(
   'Scan the QR code to continue',
   'Check your phone',
@@ -56,7 +62,13 @@ const hiddenIframe = fc
   .map(([src, facts]): RawElement => ({ ref: '', source: 'iframe', tag: 'iframe', src, facts }));
 const hiddenContainer = fc
   .tuple(containerClass, disqualified(captchaOnlyDisq))
-  .map(([className, facts]): RawElement => ({ ref: '', source: 'container', tag: 'div', className, facts }));
+  .map(([className, facts]): RawElement => ({
+    ref: '',
+    source: 'container',
+    tag: 'div',
+    className,
+    facts,
+  }));
 const hiddenOtp = fc
   .tuple(otpDescriptor, disqualified([]))
   .map(([descriptor, facts]): RawElement => ({
@@ -120,7 +132,14 @@ describe('Property 3: Hidden or title/URL-only blocker keywords never become can
       fc.property(fc.string(), fc.webUrl(), (title, url) => {
         const plain: RawElement[] = [
           { ref: 'a', source: 'interactable', tag: 'button', facts: VISIBLE },
-          { ref: 'b', source: 'input', tag: 'input', descriptor: 'username', inputType: 'text', facts: VISIBLE },
+          {
+            ref: 'b',
+            source: 'input',
+            tag: 'input',
+            descriptor: 'username',
+            inputType: 'text',
+            facts: VISIBLE,
+          },
         ];
         void title;
         void url;
@@ -132,19 +151,39 @@ describe('Property 3: Hidden or title/URL-only blocker keywords never become can
 
   it('converse sanity: fully visible challenge elements are candidates', () => {
     fc.assert(
-      fc.property(challengeSrc, otpDescriptor, paymentDescriptor, deviceText, (src, otp, pay, text) => {
-        const els: RawElement[] = [
-          { ref: 'f', source: 'iframe', tag: 'iframe', src, facts: VISIBLE },
-          { ref: 'o', source: 'input', tag: 'input', descriptor: otp, inputType: 'text', facts: VISIBLE },
-          { ref: 'p', source: 'input', tag: 'input', descriptor: pay, inputType: 'text', facts: VISIBLE },
-          { ref: 't', source: 'text', tag: 'p', text, facts: VISIBLE },
-        ];
-        const types = new Map(classifyBlockerCandidates(els).map((c) => [c.evidenceRef, c.type]));
-        expect(types.get('f')).toBe('captcha');
-        expect(types.get('o')).toBeDefined();
-        expect(types.get('p')).toBe('payment');
-        expect(types.get('t')).toBe('deviceVerification');
-      }),
+      fc.property(
+        challengeSrc,
+        otpDescriptor,
+        paymentDescriptor,
+        deviceText,
+        (src, otp, pay, text) => {
+          const els: RawElement[] = [
+            { ref: 'f', source: 'iframe', tag: 'iframe', src, facts: VISIBLE },
+            {
+              ref: 'o',
+              source: 'input',
+              tag: 'input',
+              descriptor: otp,
+              inputType: 'text',
+              facts: VISIBLE,
+            },
+            {
+              ref: 'p',
+              source: 'input',
+              tag: 'input',
+              descriptor: pay,
+              inputType: 'text',
+              facts: VISIBLE,
+            },
+            { ref: 't', source: 'text', tag: 'p', text, facts: VISIBLE },
+          ];
+          const types = new Map(classifyBlockerCandidates(els).map((c) => [c.evidenceRef, c.type]));
+          expect(types.get('f')).toBe('captcha');
+          expect(types.get('o')).toBeDefined();
+          expect(types.get('p')).toBe('payment');
+          expect(types.get('t')).toBe('deviceVerification');
+        },
+      ),
       { numRuns: 100 },
     );
   });

@@ -7,9 +7,9 @@
  * three packages interoperate without translation.
  */
 
-import type { CheckMethod, CheckProbe } from "./checks.js";
-import type { PreparationConfig, PipelineNodeView } from "./registration.js";
-import type { BrandSetupInput } from "./brand.js";
+import type { CheckMethod, CheckProbe } from './checks.js';
+import type { PreparationConfig, PipelineNodeView } from './registration.js';
+import type { BrandSetupInput } from './brand.js';
 
 // ---------------------------------------------------------------------------
 // Handle and Service
@@ -33,21 +33,15 @@ export interface NamingRule {
 
 /** Broad grouping for the UI's top-lists. */
 export type ServiceCategory =
-  | "social"
-  | "developer"
-  | "content"
-  | "gaming"
-  | "commerce"
-  | "professional"
-  | "messaging";
+  'social' | 'developer' | 'content' | 'gaming' | 'commerce' | 'professional' | 'messaging';
 
 export interface ServiceDescriptor {
   id: ServiceId;
   displayName: string;
-  tier: "mandatory" | "future" | "optional";
+  tier: 'mandatory' | 'future' | 'optional';
   /** manual-app => e.g. Telegram; never auto-driven. */
-  capability: "api" | "browser" | "manual-app";
-  mode: "live" | "test";
+  capability: 'api' | 'browser' | 'manual-app';
+  mode: 'live' | 'test';
   namingRules?: NamingRule[];
   /** Grouping for top-lists in the UI. */
   category?: ServiceCategory;
@@ -70,12 +64,12 @@ export interface ServiceDescriptor {
 // Availability (four states)
 // ---------------------------------------------------------------------------
 
-export type AvailabilityState = "available" | "taken" | "invalid" | "unverified";
+export type AvailabilityState = 'available' | 'taken' | 'invalid' | 'unverified';
 
 export type ResultSource =
-  | { kind: "platform"; via: "api" | "browser" }
-  | { kind: "manual" } // user asserted
-  | { kind: "test" }; // mock scenario, UI badges as TEST
+  | { kind: 'platform'; via: 'api' | 'browser' }
+  | { kind: 'manual' } // user asserted
+  | { kind: 'test' }; // mock scenario, UI badges as TEST
 
 export interface AvailabilityResult {
   service: ServiceId;
@@ -91,7 +85,7 @@ export interface AvailabilityResult {
 // Coverage and Plan
 // ---------------------------------------------------------------------------
 
-export type CoverageMode = "mandatoryOnly" | "mandatoryPlusFuture" | "all";
+export type CoverageMode = 'mandatoryOnly' | 'mandatoryPlusFuture' | 'all';
 
 export interface ServiceSelection {
   mandatory: ServiceId[];
@@ -116,13 +110,8 @@ export interface LaunchPlan {
 // AccountEntry and the three independent statuses
 // ---------------------------------------------------------------------------
 
-export type StatusKind = "registration" | "brandSetup" | "securitySetup";
-export type StatusValue =
-  | "notStarted"
-  | "inProgress"
-  | "needsHuman"
-  | "done"
-  | "failed";
+export type StatusKind = 'registration' | 'brandSetup' | 'securitySetup';
+export type StatusValue = 'notStarted' | 'inProgress' | 'needsHuman' | 'done' | 'failed';
 
 export interface StatusDetail {
   value: StatusValue;
@@ -168,19 +157,19 @@ export type TaskId = string;
 export type SessionId = string;
 
 export type HumanReason =
-  | "captcha"
-  | "challenge" // platform security check: bot-check, unusual activity, account lock
-  | "code"
-  | "phone" // phone number + SMS
-  | "deviceVerification"
-  | "payment"
-  | "consent" // accepting terms / creating the account is the user's decision
-  | "credentials"
-  | "noKey";
+  | 'captcha'
+  | 'challenge' // platform security check: bot-check, unusual activity, account lock
+  | 'code'
+  | 'phone' // phone number + SMS
+  | 'deviceVerification'
+  | 'payment'
+  | 'consent' // accepting terms / creating the account is the user's decision
+  | 'credentials'
+  | 'noKey';
 
 export interface AutomationStep {
   id: string;
-  kind: "fillNonSecret" | "navigate" | "submit" | "humanHandoff";
+  kind: 'fillNonSecret' | 'navigate' | 'submit' | 'humanHandoff';
   /** Present when kind === "humanHandoff". */
   humanReason?: HumanReason;
   completed: boolean;
@@ -205,7 +194,7 @@ export interface SessionState {
   taskCursor: number;
 }
 
-export type AutonomyLevel = "AUTO" | "USER_DECISION" | "USER_REQUIRED";
+export type AutonomyLevel = 'AUTO' | 'USER_DECISION' | 'USER_REQUIRED';
 
 export interface AutomationCheckpoint {
   taskId: TaskId;
@@ -226,36 +215,36 @@ export interface AutomationCheckpoint {
 // ---------------------------------------------------------------------------
 
 export type UserDecision =
-  | { kind: "pickHandle"; handle: Handle }
-  | { kind: "acceptTos"; accepted: boolean }
-  | { kind: "acceptAvatar"; accepted: boolean }
-  | { kind: "confirmCreate"; confirmed: boolean };
+  | { kind: 'pickHandle'; handle: Handle }
+  | { kind: 'acceptTos'; accepted: boolean }
+  | { kind: 'acceptAvatar'; accepted: boolean }
+  | { kind: 'confirmCreate'; confirmed: boolean };
 
 /**
  * A user input event forwarded into a backend sandbox for manual control.
  * Coordinates are in the frame's device pixels (the UI normalizes from the
  * rendered canvas before sending).
  */
-export type MouseButton = "left" | "right" | "middle";
+export type MouseButton = 'left' | 'right' | 'middle';
 
 export type SandboxInput =
-  | { kind: "mousemove"; x: number; y: number; buttons?: number }
-  | { kind: "mousedown"; x: number; y: number; button?: MouseButton; clickCount?: number }
-  | { kind: "mouseup"; x: number; y: number; button?: MouseButton; clickCount?: number }
-  | { kind: "click"; x: number; y: number; button?: MouseButton; clickCount?: number }
-  | { kind: "scroll"; x: number; y: number; deltaY: number; deltaX?: number }
+  | { kind: 'mousemove'; x: number; y: number; buttons?: number }
+  | { kind: 'mousedown'; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: 'mouseup'; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: 'click'; x: number; y: number; button?: MouseButton; clickCount?: number }
+  | { kind: 'scroll'; x: number; y: number; deltaY: number; deltaX?: number }
   /** A non-text key (Backspace, Enter, arrows, shortcuts). `modifiers` is a CDP bitmask. */
-  | { kind: "key"; key: string; modifiers?: number }
+  | { kind: 'key'; key: string; modifiers?: number }
   /** Printable text (inserted as-is). */
-  | { kind: "text"; text: string };
+  | { kind: 'text'; text: string };
 
 /** A browser-navigation command the UI sends for a Sandbox. */
 export type NavigationCommand =
-  | { kind: "back" }
-  | { kind: "forward" }
-  | { kind: "reload" }
+  | { kind: 'back' }
+  | { kind: 'forward' }
+  | { kind: 'reload' }
   /** `url` must be 1..2048 chars; validated by the agent. */
-  | { kind: "goto"; url: string };
+  | { kind: 'goto'; url: string };
 
 /** Live navigation state the agent reports for a Sandbox. */
 export interface NavigationState {
@@ -269,30 +258,30 @@ export interface NavigationState {
 
 /** UI -> Agent (commands). */
 export type UiToAgent =
-  | { type: "start"; taskId: TaskId; service: ServiceId; plan: LaunchPlan }
-  | { type: "resume"; sessionId: SessionId }
-  | { type: "abort"; taskId: TaskId }
-  | { type: "userCompleted"; taskId: TaskId }
-  | { type: "userDecision"; taskId: TaskId; decision: UserDecision }
+  | { type: 'start'; taskId: TaskId; service: ServiceId; plan: LaunchPlan }
+  | { type: 'resume'; sessionId: SessionId }
+  | { type: 'abort'; taskId: TaskId }
+  | { type: 'userCompleted'; taskId: TaskId }
+  | { type: 'userDecision'; taskId: TaskId; decision: UserDecision }
   /** Request an availability check for `name`; optional service id subset. */
-  | { type: "checkAvailability"; requestId: string; name: Handle; serviceIds?: ServiceId[] }
+  | { type: 'checkAvailability'; requestId: string; name: Handle; serviceIds?: ServiceId[] }
   /** Request handle suggestions from raw input (username / brand name / description). */
-  | { type: "suggestHandles"; requestId: string; input: string }
+  | { type: 'suggestHandles'; requestId: string; input: string }
   /** Rank services for a brand description (ordered + mandatory/future counts). */
-  | { type: "rankServices"; requestId: string; description: string }
+  | { type: 'rankServices'; requestId: string; description: string }
   /** Open a live screencast view of a backend sandbox session. */
-  | { type: "openSandboxView"; service: ServiceId }
+  | { type: 'openSandboxView'; service: ServiceId }
   /** Stop streaming a sandbox session. */
-  | { type: "closeSandboxView"; service: ServiceId }
+  | { type: 'closeSandboxView'; service: ServiceId }
   /** Forward a user input event into a backend sandbox (manual control). */
-  | { type: "sandboxInput"; service: ServiceId; input: SandboxInput }
+  | { type: 'sandboxInput'; service: ServiceId; input: SandboxInput }
   /**
    * Launch the full registration pipeline. The agent builds the foundation-first
    * order (email -> registrar -> services) and runs it sequentially, opening a
    * sandbox per node and keeping it open for live view/manual control.
    */
   | {
-      type: "launchPipeline";
+      type: 'launchPipeline';
       handle: Handle;
       preparation: PreparationConfig;
       /** Service ids to attempt, in priority order (from the confirmed plan). */
@@ -307,41 +296,41 @@ export type UiToAgent =
    *  - "letAgentDecide": the user did nothing and hands the choice back to the
    *    agent, which should pick the most likely option and proceed on its own.
    */
-  | { type: "pipelineUserCompleted"; nodeId: string; mode?: "didItMyself" | "letAgentDecide" }
+  | { type: 'pipelineUserCompleted'; nodeId: string; mode?: 'didItMyself' | 'letAgentDecide' }
   /**
    * A free-text message from the user to the agent (debug chat sidebar). The
    * agent interprets it as EITHER a question (answered with agentMessage) OR a
    * command that controls the current pipeline node: pause/stop, resume, a hint,
    * or an override like "log in with this login+password instead of registering".
    */
-  | { type: "agentChat"; requestId: string; text: string }
+  | { type: 'agentChat'; requestId: string; text: string }
   /** Re-send the current pipeline snapshot + credentials (e.g. after a UI reload). */
-  | { type: "pipelineSync" }
+  | { type: 'pipelineSync' }
   /**
    * Explicit run control for the whole pipeline. "stop" halts the agent as soon
    * as possible and waits; "resume" continues from where it stopped. These are
    * reliable buttons, independent of the free-text chat.
    */
-  | { type: "pipelineControl"; action: "stop" | "resume" }
+  | { type: 'pipelineControl'; action: 'stop' | 'resume' }
   /**
    * Reorder the PENDING (not-yet-started) nodes. `order` is the desired list of
    * nodeIds for the remaining queue; already-done / in-progress nodes keep their
    * place. Lets the user drag cards to change which service is tackled next.
    */
-  | { type: "pipelineReorder"; order: string[] }
+  | { type: 'pipelineReorder'; order: string[] }
   /** Jump the given node to the FRONT of the pending queue and run it next. */
-  | { type: "pipelineStartNode"; nodeId: string }
+  | { type: 'pipelineStartNode'; nodeId: string }
   /** Drive a sandbox's browser history/URL directly from the Navigation_Bar. */
-  | { type: "navigate"; service: ServiceId; command: NavigationCommand }
+  | { type: 'navigate'; service: ServiceId; command: NavigationCommand }
   /** Put a node under Manual_Control: the agent stops acting on it. */
-  | { type: "takeoverNode"; nodeId: string }
+  | { type: 'takeoverNode'; nodeId: string }
   /** Return a node from Manual_Control to the agent. */
-  | { type: "handBackNode"; nodeId: string }
+  | { type: 'handBackNode'; nodeId: string }
   /** The user's answer to `submitOutcomeUnknown`: did the last submission go through? */
-  | { type: "confirmSubmitOutcome"; service: ServiceId; outcome: "accepted" | "rejected" }
+  | { type: 'confirmSubmitOutcome'; service: ServiceId; outcome: 'accepted' | 'rejected' }
   /** Fill public profile fields (name, bio, links, avatar) of already registered accounts. */
   | {
-      type: "startBrandSetup";
+      type: 'startBrandSetup';
       handle: Handle;
       brand: BrandSetupInput;
       /** viewKeys of the accounts to process. Only nodes with registration done are handled. */
@@ -350,34 +339,34 @@ export type UiToAgent =
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =
-  | { type: "currentAction"; taskId: TaskId; service: ServiceId; description: string }
-  | { type: "needsHuman"; taskId: TaskId; reason: HumanReason; instructions: string }
+  | { type: 'currentAction'; taskId: TaskId; service: ServiceId; description: string }
+  | { type: 'needsHuman'; taskId: TaskId; reason: HumanReason; instructions: string }
   | {
-      type: "status";
+      type: 'status';
       service: ServiceId;
       kind: StatusKind;
       value: StatusValue;
       source: ResultSource;
     }
-  | { type: "checkpointed"; taskId: TaskId; cursor: number }
-  | { type: "error"; taskId: TaskId; reason: string }
-  | { type: "agentReady"; version: string }
+  | { type: 'checkpointed'; taskId: TaskId; cursor: number }
+  | { type: 'error'; taskId: TaskId; reason: string }
+  | { type: 'agentReady'; version: string }
   /** Streamed as each service resolves during a checkAvailability run. */
-  | { type: "availabilityResult"; requestId: string; result: AvailabilityResult }
+  | { type: 'availabilityResult'; requestId: string; result: AvailabilityResult }
   /** Emitted once a checkAvailability run completes. */
-  | { type: "availabilityDone"; requestId: string; name: Handle; reportPath?: string }
+  | { type: 'availabilityDone'; requestId: string; name: Handle; reportPath?: string }
   /** Handle suggestions in response to a suggestHandles request. */
   | {
-      type: "handleSuggestions";
+      type: 'handleSuggestions';
       requestId: string;
-      kind: "username" | "brandName" | "description";
+      kind: 'username' | 'brandName' | 'description';
       candidates: Handle[];
       /** True when an LLM enriched the list; false for the deterministic fallback. */
       enriched: boolean;
     }
   /** Brand-aware service ranking in response to a rankServices request. */
   | {
-      type: "serviceRanking";
+      type: 'serviceRanking';
       requestId: string;
       order: ServiceId[];
       mandatoryCount: number;
@@ -387,7 +376,7 @@ export type AgentToUi =
     }
   /** A live frame from a backend sandbox screencast (base64 JPEG). */
   | {
-      type: "screencastFrame";
+      type: 'screencastFrame';
       service: ServiceId;
       /** base64-encoded JPEG (no data: prefix). */
       data: string;
@@ -396,15 +385,15 @@ export type AgentToUi =
       height: number;
     }
   /** Confirms a sandbox view is now streaming (or reports it can't). */
-  | { type: "sandboxViewOpened"; service: ServiceId; ok: boolean; reason?: string }
+  | { type: 'sandboxViewOpened'; service: ServiceId; ok: boolean; reason?: string }
   /**
    * A user input event was rejected and nothing was sent to the page
    * (e.g. pasted text over the 10,000-character limit).
    */
   | {
-      type: "sandboxInputError";
+      type: 'sandboxInputError';
       service: ServiceId;
-      error: "text-too-long";
+      error: 'text-too-long';
       /** Human-readable message for the user. */
       message: string;
       length: number;
@@ -414,50 +403,56 @@ export type AgentToUi =
    * The frame stream of an open sandbox view stopped delivering frames. The
    * browser context stays open; the next `screencastFrame` means it resumed.
    */
-  | { type: "sandboxStreamInterrupted"; service: ServiceId; reason: string }
+  | { type: 'sandboxStreamInterrupted'; service: ServiceId; reason: string }
   /**
    * The Browser_Session was restarted from the Workspace profile (Restore).
    * `message` tells the user previous tabs/page state may not have been kept.
    * `service` is the view key when a view of this Workspace is open here.
    */
-  | { type: "sandboxSessionRestored"; workspaceId: string; service?: ServiceId; message: string }
+  | { type: 'sandboxSessionRestored'; workspaceId: string; service?: ServiceId; message: string }
   /**
    * Current page state of a sandbox (active tab URL and frame), reported on
    * Reconnect and before a repeated form submission. `submitState` is the
    * form-submit guard state of the node behind this view.
    */
   | {
-      type: "sandboxPageState";
+      type: 'sandboxPageState';
       service: ServiceId;
       url: string;
       frame: string;
-      submitState: "idle" | "pending" | "accepted" | "rejected" | "undetermined";
+      submitState: 'idle' | 'pending' | 'accepted' | 'rejected' | 'undetermined';
     }
   /**
    * The outcome of the last form submission is unknown (no result within 30 s).
    * The agent will not re-submit; the user confirms with `confirmSubmitOutcome`.
    */
-  | { type: "submitOutcomeUnknown"; service: ServiceId; message: string; url?: string; frame?: string }
+  | {
+      type: 'submitOutcomeUnknown';
+      service: ServiceId;
+      message: string;
+      url?: string;
+      frame?: string;
+    }
   /** Full pipeline snapshot: ordered nodes + their live session status. */
-  | { type: "pipeline"; nodes: PipelineNodeView[] }
+  | { type: 'pipeline'; nodes: PipelineNodeView[] }
   /** A single node's status changed. */
-  | { type: "pipelineNode"; node: PipelineNodeView }
+  | { type: 'pipelineNode'; node: PipelineNodeView }
   /** Live navigation state (url/history/loading) of a sandbox. */
-  | { type: "navigationState"; state: NavigationState }
+  | { type: 'navigationState'; state: NavigationState }
   /** A navigation command failed or was rejected. */
-  | { type: "navigationError"; service: ServiceId; reason: string }
+  | { type: 'navigationError'; service: ServiceId; reason: string }
   /** Whether a node is driven by the agent or by the user. */
-  | { type: "controlState"; nodeId: string; mode: "agent" | "manual" }
+  | { type: 'controlState'; nodeId: string; mode: 'agent' | 'manual' }
   /**
    * A chat message FROM the agent (debug chat sidebar). `role` distinguishes a
    * direct reply to the user from an unprompted status note the agent emits as
    * it works (e.g. "filling date of birth", "paused: CAPTCHA on Gmail").
    */
   | {
-      type: "agentMessage";
+      type: 'agentMessage';
       /** Echoes the agentChat requestId for a direct reply; absent for status notes. */
       requestId?: string;
-      role: "reply" | "status";
+      role: 'reply' | 'status';
       text: string;
       /** Optional node/service the message relates to. */
       viewKey?: string;
@@ -470,7 +465,7 @@ export type AgentToUi =
    * exports as plaintext beyond this live session hand-off.
    */
   | {
-      type: "pipelineCredential";
+      type: 'pipelineCredential';
       nodeId: string;
       viewKey: string;
       displayName: string;
@@ -483,7 +478,7 @@ export type AgentToUi =
 /** Typed bidirectional channel contract implemented by MockAgent (and later PlaywrightAgent). */
 export interface AgentControlChannel {
   send(msg: UiToAgent): void;
-  on<T extends AgentToUi["type"]>(
+  on<T extends AgentToUi['type']>(
     type: T,
     handler: (msg: Extract<AgentToUi, { type: T }>) => void,
   ): void;

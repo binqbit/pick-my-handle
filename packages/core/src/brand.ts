@@ -7,7 +7,7 @@ export const BRAND_DESCRIPTION_MAX = 500;
 export const BRAND_LINKS_MAX = 5;
 export const BRAND_LINK_MAX_LENGTH = 2048;
 export const AVATAR_MAX_BYTES = 512 * 1024;
-export const AVATAR_MIME_TYPES = ["image/png", "image/jpeg"] as const;
+export const AVATAR_MIME_TYPES = ['image/png', 'image/jpeg'] as const;
 
 /** How many leading characters of the description must be visible after saving. */
 const BRAND_VERIFY_PREFIX = 40;
@@ -19,7 +19,7 @@ export interface BrandAvatar {
   mime: AvatarMime;
   /** base64 without the data: prefix. Decoded size is at most AVATAR_MAX_BYTES. */
   dataBase64: string;
-  source: "generated" | "custom";
+  source: 'generated' | 'custom';
 }
 
 export interface BrandSetupInput {
@@ -35,15 +35,15 @@ export interface BrandSetupInput {
 
 /** Decoded byte size of a base64 string without decoding it. */
 export function base64DecodedSize(b64: string): number {
-  const clean = b64.replace(/\s/g, "");
+  const clean = b64.replace(/\s/g, '');
   if (clean.length === 0) return 0;
-  const pad = clean.endsWith("==") ? 2 : clean.endsWith("=") ? 1 : 0;
+  const pad = clean.endsWith('==') ? 2 : clean.endsWith('=') ? 1 : 0;
   return Math.floor(((clean.length - pad) * 3) / 4);
 }
 
 /** Accepts only http(s) URLs with a host and without credentials (user:pass@). */
 export function isAllowedLink(url: string): boolean {
-  if (typeof url !== "string") return false;
+  if (typeof url !== 'string') return false;
   if (url.length === 0 || url.length > BRAND_LINK_MAX_LENGTH) return false;
   let parsed: URL;
   try {
@@ -51,9 +51,9 @@ export function isAllowedLink(url: string): boolean {
   } catch {
     return false;
   }
-  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
   if (!parsed.hostname) return false;
-  if (parsed.username !== "" || parsed.password !== "") return false;
+  if (parsed.username !== '' || parsed.password !== '') return false;
   return true;
 }
 
@@ -74,7 +74,7 @@ export function normalizeLinks(raw: readonly string[]): string[] {
   const out: string[] = [];
   for (const item of raw) {
     const link = String(item).trim();
-    if (link === "") continue;
+    if (link === '') continue;
     const key = linkKey(link);
     if (seen.has(key)) continue;
     seen.add(key);
@@ -86,11 +86,11 @@ export function normalizeLinks(raw: readonly string[]): string[] {
 /** Returns a list of problems (empty = ok). */
 export function validateBrandInput(input: Partial<BrandSetupInput> | undefined): string[] {
   const problems: string[] = [];
-  if (!input) return ["brand: input is required"];
+  if (!input) return ['brand: input is required'];
 
-  const description = typeof input.description === "string" ? input.description.trim() : "";
+  const description = typeof input.description === 'string' ? input.description.trim() : '';
   if (description.length === 0) {
-    problems.push("description: must not be empty");
+    problems.push('description: must not be empty');
   } else if (description.length > BRAND_DESCRIPTION_MAX) {
     problems.push(`description: must be at most ${BRAND_DESCRIPTION_MAX} characters`);
   }
@@ -106,10 +106,10 @@ export function validateBrandInput(input: Partial<BrandSetupInput> | undefined):
   const avatar = input.avatar;
   if (avatar) {
     if (!(AVATAR_MIME_TYPES as readonly string[]).includes(avatar.mime)) {
-      problems.push("avatar: unsupported image type");
+      problems.push('avatar: unsupported image type');
     }
     if (base64DecodedSize(avatar.dataBase64) > AVATAR_MAX_BYTES) {
-      problems.push("avatar: image is too large");
+      problems.push('avatar: image is too large');
     }
   }
 
@@ -117,7 +117,7 @@ export function validateBrandInput(input: Partial<BrandSetupInput> | undefined):
 }
 
 function squash(text: string): string {
-  return text.replace(/\s+/g, " ").trim().toLowerCase();
+  return text.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 /**
@@ -127,7 +127,7 @@ function squash(text: string): string {
 export function brandApplied(visibleText: string, input: BrandSetupInput): boolean {
   const text = squash(visibleText);
   const needle = squash(input.description).slice(0, BRAND_VERIFY_PREFIX).trim();
-  if (needle !== "" && !text.includes(needle)) return false;
+  if (needle !== '' && !text.includes(needle)) return false;
   for (const link of normalizeLinks(input.links)) {
     let host: string;
     try {

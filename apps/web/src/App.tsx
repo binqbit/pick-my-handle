@@ -20,10 +20,18 @@ const PlanPage = lazy(() => import('./pages/PlanPage.js').then((m) => ({ default
 const PreparationPage = lazy(() =>
   import('./pages/PreparationPage.js').then((m) => ({ default: m.PreparationPage })),
 );
-const LaunchPage = lazy(() => import('./pages/LaunchPage.js').then((m) => ({ default: m.LaunchPage })));
-const BrandPage = lazy(() => import('./pages/BrandPage.js').then((m) => ({ default: m.BrandPage })));
-const SecurityPage = lazy(() => import('./pages/SecurityPage.js').then((m) => ({ default: m.SecurityPage })));
-const RegistryPage = lazy(() => import('./pages/RegistryPage.js').then((m) => ({ default: m.RegistryPage })));
+const LaunchPage = lazy(() =>
+  import('./pages/LaunchPage.js').then((m) => ({ default: m.LaunchPage })),
+);
+const BrandPage = lazy(() =>
+  import('./pages/BrandPage.js').then((m) => ({ default: m.BrandPage })),
+);
+const SecurityPage = lazy(() =>
+  import('./pages/SecurityPage.js').then((m) => ({ default: m.SecurityPage })),
+);
+const RegistryPage = lazy(() =>
+  import('./pages/RegistryPage.js').then((m) => ({ default: m.RegistryPage })),
+);
 
 /**
  * How long to wait for a lazily loaded page's `<h1>` before focusing `main`
@@ -54,7 +62,9 @@ function PageSkeleton() {
  * off the remount entrance; otherwise the `pageIn` fallback plays.
  */
 function PageFrame({ children }: { children: ReactNode }) {
-  const [viaTransition] = useState(() => typeof document !== 'undefined' && document.documentElement.dataset.dir !== undefined);
+  const [viaTransition] = useState(
+    () => typeof document !== 'undefined' && document.documentElement.dataset.dir !== undefined,
+  );
   return (
     <div className="pmh-page shell__page" data-vt={viaTransition || undefined}>
       {children}
@@ -73,7 +83,11 @@ function focusQuietly(el: HTMLElement) {
  * `<h1>` and announces "{Stage} stage". Lazy pages may render their heading
  * late, so the hook watches `main` briefly and falls back to `main` itself.
  */
-function useRouteFocus(pathname: string, mainRef: RefObject<HTMLElement>, announce: (text: string) => void) {
+function useRouteFocus(
+  pathname: string,
+  mainRef: RefObject<HTMLElement>,
+  announce: (text: string) => void,
+) {
   const prevPath = useRef(pathname);
 
   useEffect(() => {

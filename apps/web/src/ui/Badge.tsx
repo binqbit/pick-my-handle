@@ -26,7 +26,11 @@ const LEGACY: Record<BadgeKind, string | undefined> = {
 /** Small label. `live` adds a pulsing dot (the only looping badge, allowed for live indicators). */
 export function Badge({ kind, className, children, ...rest }: BadgeProps) {
   return (
-    <span {...rest} data-kind={kind} className={cx('ui-badge', `ui-badge--${kind}`, LEGACY[kind], className)}>
+    <span
+      {...rest}
+      data-kind={kind}
+      className={cx('ui-badge', `ui-badge--${kind}`, LEGACY[kind], className)}
+    >
       {kind === 'live' && <span className="ui-badge__dot" aria-hidden="true" />}
       {children ?? DEFAULT_TEXT[kind]}
     </span>

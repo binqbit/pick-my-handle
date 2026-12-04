@@ -37,9 +37,15 @@ function hasExitAnimation(el: Element): boolean {
  * - Showing again mid-exit cancels the exit. Unmounting the owner cancels the
  *   listener and timer, so no state is set after unmount.
  */
-export function usePresence<T extends Element = HTMLElement>(show: boolean, options: UsePresenceOptions = {}) {
+export function usePresence<T extends Element = HTMLElement>(
+  show: boolean,
+  options: UsePresenceOptions = {},
+) {
   const { reduced } = useMotion();
-  const timeoutMs = Math.min(options.timeoutMs ?? DEFAULT_TIMEOUT_MS, reduced ? REDUCED_TIMEOUT_MS : Infinity);
+  const timeoutMs = Math.min(
+    options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+    reduced ? REDUCED_TIMEOUT_MS : Infinity,
+  );
   const [mounted, setMounted] = useState(show);
   const ref = useRef<T | null>(null);
   const onExitedRef = useRef(options.onExited);

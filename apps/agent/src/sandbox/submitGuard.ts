@@ -10,9 +10,9 @@
  *   report of the current page state (active tab URL and frame) (Req 2.9).
  */
 
-export type SubmitOutcome = "accepted" | "rejected" | "undetermined";
+export type SubmitOutcome = 'accepted' | 'rejected' | 'undetermined';
 
-export type SubmitGuardState = "idle" | "pending" | SubmitOutcome;
+export type SubmitGuardState = 'idle' | 'pending' | SubmitOutcome;
 
 export const SUBMIT_RESULT_TIMEOUT_MS = 30_000;
 
@@ -27,7 +27,7 @@ export type SubmitDecision =
   | { allowed: true; pageState: PageState | null }
   | {
       allowed: false;
-      reason: "pending" | "undetermined";
+      reason: 'pending' | 'undetermined';
       /** Human readable message for the UI/agent. */
       message: string;
       /** True when the user must confirm the outcome before any new submit. */
@@ -57,7 +57,7 @@ const defaultTimer: SubmitGuardTimer = {
 };
 
 export class SubmitGuard {
-  private state: SubmitGuardState = "idle";
+  private state: SubmitGuardState = 'idle';
   private handle: unknown = null;
   private submitted = false;
   private readonly timeoutMs: number;
@@ -80,27 +80,27 @@ export class SubmitGuard {
     // Report page state before any repeated submit (including rejected ones).
     if (this.submitted) this.opts.onPageStateReport?.(pageState);
 
-    if (this.state === "pending") {
+    if (this.state === 'pending') {
       return {
         allowed: false,
-        reason: "pending",
-        message: "очікує результат попередньої дії",
+        reason: 'pending',
+        message: 'очікує результат попередньої дії',
         requiresUserConfirmation: false,
         pageState,
       };
     }
-    if (this.state === "undetermined") {
+    if (this.state === 'undetermined') {
       return {
         allowed: false,
-        reason: "undetermined",
-        message: "результат попередньої відправки невизначений; потрібне підтвердження користувача",
+        reason: 'undetermined',
+        message: 'результат попередньої відправки невизначений; потрібне підтвердження користувача',
         requiresUserConfirmation: true,
         pageState,
       };
     }
 
     this.submitted = true;
-    this.state = "pending";
+    this.state = 'pending';
     this.handle = this.timer.setTimeout(() => this.onTimeout(), this.timeoutMs);
     return { allowed: true, pageState };
   }
@@ -117,16 +117,16 @@ export class SubmitGuard {
 
   /** Record the result of the first submission. Ignored unless pending. */
   resolve(outcome: SubmitOutcome): boolean {
-    if (this.state !== "pending") return false;
+    if (this.state !== 'pending') return false;
     this.clear();
     this.state = outcome;
-    if (outcome === "undetermined") this.opts.onUndetermined?.(this.snapshot());
+    if (outcome === 'undetermined') this.opts.onUndetermined?.(this.snapshot());
     return true;
   }
 
   /** User confirmed the outcome after `undetermined`; unblocks the guard. */
-  confirmByUser(outcome: "accepted" | "rejected"): boolean {
-    if (this.state !== "undetermined") return false;
+  confirmByUser(outcome: 'accepted' | 'rejected'): boolean {
+    if (this.state !== 'undetermined') return false;
     this.state = outcome;
     return true;
   }
@@ -137,7 +137,7 @@ export class SubmitGuard {
 
   private onTimeout(): void {
     this.handle = null;
-    if (this.state === "pending") this.resolve("undetermined");
+    if (this.state === 'pending') this.resolve('undetermined');
   }
 
   private clear(): void {

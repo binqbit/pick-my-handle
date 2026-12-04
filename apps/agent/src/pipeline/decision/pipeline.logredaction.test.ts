@@ -15,7 +15,9 @@ import type { PlannerStep } from './pipeline.testkit.js';
 const PASSWORD = 'Zx9-secret-pw!';
 
 function build() {
-  return fakeSandbox({ interactables: [inputItem('pw', 'Password'), inputItem('nick', 'Nickname')] });
+  return fakeSandbox({
+    interactables: [inputItem('pw', 'Password'), inputItem('nick', 'Nickname')],
+  });
 }
 
 function fillThenDone(value: string): PlannerStep[] {
@@ -62,7 +64,10 @@ describe('Decision_Log password redaction', () => {
   it('keeps unrelated values readable in the log', async () => {
     const fake = build();
     const { agent, records } = makeAgent({
-      planner: [{ actions: [{ kind: 'fill', ref: 'nick', value: 'acme_handle' }] }, { actions: [], done: true }],
+      planner: [
+        { actions: [{ kind: 'fill', ref: 'nick', value: 'acme_handle' }] },
+        { actions: [], done: true },
+      ],
     });
     await agent.drive(fake.sandbox, brandProfile(), { password: PASSWORD, serviceName: 'Fake' }, 4);
     expect(loggedActions(records).find((a) => a.kind === 'fill')?.value).toBe('acme_handle');
@@ -112,7 +117,11 @@ describe('Decision_Log JSONL file', () => {
     });
     await agent.drive(fake.sandbox, brandProfile(), { password: PASSWORD, serviceName: 'Fake' }, 4);
     // API-key-looking value passed through facts.
-    await decisionLogger.blockerClaimed('n', { type: 'captcha', evidenceRef: 'e1' }, { apiKey, openAiApiKey: apiKey });
+    await decisionLogger.blockerClaimed(
+      'n',
+      { type: 'captcha', evidenceRef: 'e1' },
+      { apiKey, openAiApiKey: apiKey },
+    );
 
     const file = join(dir, 'debug', 'run_redact.jsonl');
     const text = await readFile(file, 'utf8');

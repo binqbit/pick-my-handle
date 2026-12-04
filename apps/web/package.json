@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "budget": "vite build && node scripts/check-budgets.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "prettier --check . --ignore-path ../../.prettierignore",
     "test": "vitest --run",
     "test:watch": "vitest"
   },

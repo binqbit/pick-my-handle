@@ -14,7 +14,12 @@ export type VerdictCounts = Record<AvailabilityState, number>;
 export type VerdictPattern = 'solid' | 'hatched' | 'dotted' | 'dashed';
 
 /** Display order for segments, chips, and headline parts. */
-export const VERDICT_STATES: readonly AvailabilityState[] = ['available', 'taken', 'invalid', 'unverified'];
+export const VERDICT_STATES: readonly AvailabilityState[] = [
+  'available',
+  'taken',
+  'invalid',
+  'unverified',
+];
 
 export interface VerdictStateMeta {
   /** Chip label. */

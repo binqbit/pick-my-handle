@@ -51,7 +51,17 @@ export interface SearchHeroProps {
  * atmosphere engine), so the field is focusable and accepts keystrokes right away.
  */
 export const SearchHero = forwardRef<HTMLInputElement, SearchHeroProps>(function SearchHero(
-  { mode, value, onValueChange, onSubmit, running, suggesting, interpretation, promptIndex, statusLine },
+  {
+    mode,
+    value,
+    onValueChange,
+    onSubmit,
+    running,
+    suggesting,
+    interpretation,
+    promptIndex,
+    statusLine,
+  },
   inputRef,
 ) {
   const onKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -63,7 +73,11 @@ export const SearchHero = forwardRef<HTMLInputElement, SearchHeroProps>(function
   const activeIndex = interpretation ? INTERPRETATION_ORDER.indexOf(interpretation) : -1;
 
   return (
-    <section className={cx('search-hero', `search-hero--${mode}`)} data-mode={mode} data-running={running || undefined}>
+    <section
+      className={cx('search-hero', `search-hero--${mode}`)}
+      data-mode={mode}
+      data-running={running || undefined}
+    >
       {mode === 'hero' && <Candle variant="lit" />}
 
       <div className="search-hero__head">
@@ -114,10 +128,18 @@ export const SearchHero = forwardRef<HTMLInputElement, SearchHeroProps>(function
           data-visible={interpretation != null || undefined}
           style={{ '--interp-i': activeIndex } as CSSProperties}
         >
-          <span className="search-hero__chip" data-kind={interpretation ?? undefined} aria-live="polite">
+          <span
+            className="search-hero__chip"
+            data-kind={interpretation ?? undefined}
+            aria-live="polite"
+          >
             {interpretation ? (
               <>
-                <Icon name={INTERPRETATION_META[interpretation].icon} size={16} className="search-hero__chip-icon" />
+                <Icon
+                  name={INTERPRETATION_META[interpretation].icon}
+                  size={16}
+                  className="search-hero__chip-icon"
+                />
                 <span className="search-hero__chip-label">
                   Looks like {INTERPRETATION_META[interpretation].label}
                 </span>

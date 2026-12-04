@@ -76,7 +76,9 @@ export async function probeAuthenticated(
   page: AuthProbeTarget,
   opts: { timeoutMs: number } = { timeoutMs: AUTH_PROBE_TIMEOUT_MS },
 ): Promise<AuthProbeResult> {
-  const timeoutMs = Number.isFinite(opts.timeoutMs) ? Math.max(0, opts.timeoutMs) : AUTH_PROBE_TIMEOUT_MS;
+  const timeoutMs = Number.isFinite(opts.timeoutMs)
+    ? Math.max(0, opts.timeoutMs)
+    : AUTH_PROBE_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<'timeout'>((resolve) => {
     timer = setTimeout(() => resolve('timeout'), timeoutMs);

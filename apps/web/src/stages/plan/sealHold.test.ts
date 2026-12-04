@@ -69,14 +69,21 @@ describe('sealHold reducer', () => {
   it('keyboardActivate confirms immediately, from idle or mid-hold', () => {
     expect(run([{ type: 'keyboardActivate' }]).confirms).toBe(1);
     expect(
-      run([{ type: 'pointerdown', now: 0 }, { type: 'tick', now: 100 }, { type: 'keyboardActivate' }]).confirms,
+      run([
+        { type: 'pointerdown', now: 0 },
+        { type: 'tick', now: 100 },
+        { type: 'keyboardActivate' },
+      ]).confirms,
     ).toBe(1);
   });
 
   it('ignores pointerdown while confirmed; reset allows a new gesture', () => {
     const sealed = run([{ type: 'keyboardActivate' }]).state;
     expect(sealStep(sealed, { type: 'pointerdown', now: 0 }).state).toBe(sealed);
-    const again = run([{ type: 'reset' }, { type: 'pointerdown', now: 0 }, { type: 'tick', now: 600 }], sealed);
+    const again = run(
+      [{ type: 'reset' }, { type: 'pointerdown', now: 0 }, { type: 'tick', now: 600 }],
+      sealed,
+    );
     expect(again.confirms).toBe(1);
   });
 });

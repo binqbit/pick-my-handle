@@ -7,7 +7,12 @@
  * stored `storageState` snapshot (Req 3.9). Safe to call fire-and-forget: the
  * returned promise always resolves and never rejects.
  */
-import { AUTH_PROBE_TIMEOUT_MS, probeAuthenticated, type AuthProbeOutcome, type SelectorSource } from './authProbe.js';
+import {
+  AUTH_PROBE_TIMEOUT_MS,
+  probeAuthenticated,
+  type AuthProbeOutcome,
+  type SelectorSource,
+} from './authProbe.js';
 import { diagField, diagLog, type DiagValue } from './diagLog.js';
 import { redactLaunchArgs } from './redactor.js';
 
@@ -58,7 +63,13 @@ export async function verifyAuthAfter(
     const step = info.step ?? kind;
     const timeoutMs = info.timeoutMs ?? AUTH_PROBE_TIMEOUT_MS;
     const { outcome, checkedAt } = await probeAuthenticated(sandbox, { timeoutMs });
-    const base = { sessionId: info.workspaceId, workspaceId: info.workspaceId, kind, step, checkedAt };
+    const base = {
+      sessionId: info.workspaceId,
+      workspaceId: info.workspaceId,
+      kind,
+      step,
+      checkedAt,
+    };
     if (outcome === 'preserved') {
       diagLog({ event: 'auth-preserved', ...base });
     } else if (outcome === 'lost') {

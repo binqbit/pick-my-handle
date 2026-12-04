@@ -60,7 +60,9 @@ export function VaultItem({ service, displayName, login, password, className }: 
     if (!revealed || keep) return;
     setSecondsLeft(VAULT_REVEAL_MS / 1000);
     const timer = setTimeout(() => setRevealed(false), VAULT_REVEAL_MS);
-    const tick = reduced ? setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000) : null;
+    const tick = reduced
+      ? setInterval(() => setSecondsLeft((s) => Math.max(0, s - 1)), 1000)
+      : null;
     return () => {
       clearTimeout(timer);
       if (tick) clearInterval(tick);
@@ -117,9 +119,7 @@ export function VaultItem({ service, displayName, login, password, className }: 
   };
 
   return (
-    <div
-      className={cx('ui-vault', revealed && 'is-open', reduced && 'is-reduced', className)}
-    >
+    <div className={cx('ui-vault', revealed && 'is-open', reduced && 'is-reduced', className)}>
       <div className="ui-vault__head">
         <svg
           className="ui-vault__lock"
@@ -136,7 +136,11 @@ export function VaultItem({ service, displayName, login, password, className }: 
         >
           <path className="ui-vault__shackle" d={SHACKLE} />
           {/* Static open shackle for reduced motion: cross-faded instead of swung. */}
-          <path className="ui-vault__shackle-open" d={SHACKLE} transform="translate(0 -2.5) rotate(-28 16 11)" />
+          <path
+            className="ui-vault__shackle-open"
+            d={SHACKLE}
+            transform="translate(0 -2.5) rotate(-28 16 11)"
+          />
           {LOCK_BODY.map((d) => (
             <path key={d} d={d} />
           ))}
@@ -177,7 +181,14 @@ export function VaultItem({ service, displayName, login, password, className }: 
               </span>
             )}
             {revealed && !keep && !reduced && (
-              <svg key={epoch} className="ui-vault__ring" viewBox="0 0 24 24" width={22} height={22} aria-hidden="true">
+              <svg
+                key={epoch}
+                className="ui-vault__ring"
+                viewBox="0 0 24 24"
+                width={22}
+                height={22}
+                aria-hidden="true"
+              >
                 <circle className="ui-vault__ring-track" cx="12" cy="12" r={RING_R} />
                 <circle
                   className="ui-vault__ring-fill"
@@ -220,7 +231,15 @@ export function VaultItem({ service, displayName, login, password, className }: 
   );
 }
 
-function CopyButton({ copied, label, onClick }: { copied: boolean; label: string; onClick: () => void }) {
+function CopyButton({
+  copied,
+  label,
+  onClick,
+}: {
+  copied: boolean;
+  label: string;
+  onClick: () => void;
+}) {
   return (
     <button
       type="button"

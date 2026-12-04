@@ -22,7 +22,10 @@ const vis: VisibilityFacts = {
   isInvisibleRecaptchaBadge: false,
 };
 
-function makeInput(over: Partial<DecisionTurnInput> = {}, shot: string | null = null): DecisionTurnInput {
+function makeInput(
+  over: Partial<DecisionTurnInput> = {},
+  shot: string | null = null,
+): DecisionTurnInput {
   return {
     env: {
       url: 'https://example.com/signup',

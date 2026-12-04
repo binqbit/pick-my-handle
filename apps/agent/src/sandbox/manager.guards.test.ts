@@ -43,14 +43,18 @@ vi.mock('playwright', async () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: vi.fn(async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
     ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { SandboxManager } from './manager.js';
@@ -94,7 +98,13 @@ afterEach(() => {
 });
 
 const newManager = (extra: Record<string, unknown> = {}) =>
-  new SandboxManager({ headed: true, dataDir: ROOT, disableXvfb: true, profileLocks: new ProfileLockRegistry(), ...extra });
+  new SandboxManager({
+    headed: true,
+    dataDir: ROOT,
+    disableXvfb: true,
+    profileLocks: new ProfileLockRegistry(),
+    ...extra,
+  });
 
 describe('launchProfile guards', () => {
   it('refuses to launch as root without launching Chrome or taking a lock', async () => {
@@ -116,8 +126,14 @@ describe('launchProfile guards', () => {
     expect(opts.timeout).toBeLessThanOrEqual(30_000);
     expect(opts.args).not.toContain('--no-sandbox');
     expect(existsSync(join(dir, PROFILE_LOCK_FILE))).toBe(true);
-    expect(lines.some((l) => l.includes('"event":"session-start"') && l.includes('"chromiumSandbox"'))).toBe(true);
-    expect(lines.some((l) => l.includes('"event":"interception-routes"') && l.includes('"registeredRoutes":0'))).toBe(true);
+    expect(
+      lines.some((l) => l.includes('"event":"session-start"') && l.includes('"chromiumSandbox"')),
+    ).toBe(true);
+    expect(
+      lines.some(
+        (l) => l.includes('"event":"interception-routes"') && l.includes('"registeredRoutes":0'),
+      ),
+    ).toBe(true);
 
     // A crash/exit is reported as a context 'close' event.
     (sb.getContext() as unknown as { emit: (e: string) => void }).emit('close');
@@ -173,8 +189,11 @@ describe('launchProfile guards', () => {
     expect(Number(port![1])).toBeGreaterThan(0);
     expect(s.args.at(-1)).toBe('about:blank');
     for (const a of s.args.slice(2, -1)) expect(ALLOWED_LAUNCH_ARGS).toContain(a);
-    for (const f of PLAYWRIGHT_DEFAULT_FLAGS) expect(s.args.some((a) => a === f || a.startsWith(`${f}=`))).toBe(false);
-    expect(s.args.some((a) => /swiftshader|use-angle|--lang|--user-agent|--proxy/.test(a))).toBe(false);
+    for (const f of PLAYWRIGHT_DEFAULT_FLAGS)
+      expect(s.args.some((a) => a === f || a.startsWith(`${f}=`))).toBe(false);
+    expect(s.args.some((a) => /swiftshader|use-angle|--lang|--user-agent|--proxy/.test(a))).toBe(
+      false,
+    );
     expect(s.wsEndpoint.startsWith('ws://127.0.0.1:')).toBe(true);
     // The session-start record carries the real args and pid of that process.
     const start = lines.map((l) => JSON.parse(l)).find((l) => l.event === 'session-start');
@@ -233,7 +252,9 @@ describe('launchProfile guards', () => {
     const locks = new ProfileLockRegistry();
     const m = newManager({ profileLocks: locks });
     fakeChrome.spawnFailNext = new Error('Chrome did not start within 30000 ms');
-    await expect(m.getOrCreate('ws-timeout' as never)).rejects.toThrow(/ws-timeout.*did not start within 30000 ms/);
+    await expect(m.getOrCreate('ws-timeout' as never)).rejects.toThrow(
+      /ws-timeout.*did not start within 30000 ms/,
+    );
     expect(locks.isLocked('ws-timeout')).toBe(false);
     await m.dispose();
   });
@@ -243,7 +264,9 @@ describe('launchProfile guards', () => {
     const m1 = newManager({ profileLocks: locks });
     const m2 = newManager({ profileLocks: locks });
     await m1.getOrCreate('ws-b' as never);
-    await expect(m2.getOrCreate('ws-b' as never)).rejects.toThrow(/ws-b.*in use|profile in use.*ws-b/);
+    await expect(m2.getOrCreate('ws-b' as never)).rejects.toThrow(
+      /ws-b.*in use|profile in use.*ws-b/,
+    );
     expect(state.launches).toHaveLength(1);
     expect(locks.isLocked('ws-b')).toBe(true);
     await m1.dispose();
@@ -266,8 +289,14 @@ describe('launchProfile guards', () => {
     const m = newManager();
     const sb = await m.getOrCreate('ws-d' as never);
     await sb.getContext()!.route('**/*', () => undefined);
-    expect(warnSpy.mock.calls.some((c) => /interception route registered.*ws-d/.test(String(c[0])))).toBe(true);
-    expect(lines.some((l) => l.includes('interception-route-registered') && l.includes('"level":"warn"'))).toBe(true);
+    expect(
+      warnSpy.mock.calls.some((c) => /interception route registered.*ws-d/.test(String(c[0]))),
+    ).toBe(true);
+    expect(
+      lines.some(
+        (l) => l.includes('interception-route-registered') && l.includes('"level":"warn"'),
+      ),
+    ).toBe(true);
     await m.dispose();
   });
 });

@@ -8,7 +8,10 @@ import { EMBER_SPARK_COUNT, EMBER_SPARK_MS, SPIRIT_STATES, entranceDelay } from 
 
 const STATES: AvailabilityState[] = ['available', 'taken', 'invalid', 'unverified'];
 
-function result(state: AvailabilityState, extra: Partial<AvailabilityResult> = {}): AvailabilityResult {
+function result(
+  state: AvailabilityState,
+  extra: Partial<AvailabilityResult> = {},
+): AvailabilityResult {
   return {
     service: 'github',
     name: 'pmh',
@@ -21,22 +24,25 @@ function result(state: AvailabilityState, extra: Partial<AvailabilityResult> = {
 }
 
 describe('SpiritCard', () => {
-  it.each(STATES)('%s renders its own label, glyph, and class and none of the other states', (state) => {
-    const { container } = render(<SpiritCard result={result(state)} displayName="GitHub" />);
-    const card = screen.getByRole('article', { name: `GitHub: ${SPIRIT_STATES[state].label}` });
-    expect(card).toHaveAttribute('data-state', state);
-    expect(card).toHaveClass(`ui-spirit--${state}`);
-    expect(card).toHaveTextContent(SPIRIT_STATES[state].label);
+  it.each(STATES)(
+    '%s renders its own label, glyph, and class and none of the other states',
+    (state) => {
+      const { container } = render(<SpiritCard result={result(state)} displayName="GitHub" />);
+      const card = screen.getByRole('article', { name: `GitHub: ${SPIRIT_STATES[state].label}` });
+      expect(card).toHaveAttribute('data-state', state);
+      expect(card).toHaveClass(`ui-spirit--${state}`);
+      expect(card).toHaveTextContent(SPIRIT_STATES[state].label);
 
-    const html = container.innerHTML;
-    for (const other of STATES.filter((s) => s !== state)) {
-      expect(card).not.toHaveClass(`ui-spirit--${other}`);
-      expect(html).not.toContain(`ui-spirit--${other}`);
-      expect(html).not.toContain(`data-state="${other}"`);
-      expect(card.textContent).not.toContain(SPIRIT_STATES[other].label);
-      expect(card.textContent).not.toContain(SPIRIT_STATES[other].emoji);
-    }
-  });
+      const html = container.innerHTML;
+      for (const other of STATES.filter((s) => s !== state)) {
+        expect(card).not.toHaveClass(`ui-spirit--${other}`);
+        expect(html).not.toContain(`ui-spirit--${other}`);
+        expect(html).not.toContain(`data-state="${other}"`);
+        expect(card.textContent).not.toContain(SPIRIT_STATES[other].label);
+        expect(card.textContent).not.toContain(SPIRIT_STATES[other].emoji);
+      }
+    },
+  );
 
   it('only available gets ember sparks; non-available never shows the available glyph or Claim', () => {
     for (const state of STATES) {

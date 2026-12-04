@@ -51,7 +51,8 @@ export function humanCardText(reason: HumanReason): string {
 
 const HANDOFF_ACTION: Record<AllowedBlockerType, string> = {
   captcha: 'Could you solve it in the live view, then confirm?',
-  challenge: "I won't try to get past it myself. Could you handle it in the live view, then confirm?",
+  challenge:
+    "I won't try to get past it myself. Could you handle it in the live view, then confirm?",
   code: 'Could you enter the code you received in the live view, then confirm?',
   phone: 'Could you enter your phone number (and any SMS code) in the live view, then confirm?',
   deviceVerification:

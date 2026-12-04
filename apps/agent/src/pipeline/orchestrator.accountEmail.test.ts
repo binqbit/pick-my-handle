@@ -11,26 +11,39 @@ import type { SandboxManager } from '../sandbox/manager.js';
 import { PipelineOrchestrator, resolveAccountEmail } from './orchestrator.js';
 import { brandProfile } from './decision/pipeline.testkit.js';
 
-const base = (p: Partial<PreparationConfig>): PreparationConfig => ({ email: 'gmail', profile: brandProfile(), ...p });
+const base = (p: Partial<PreparationConfig>): PreparationConfig => ({
+  email: 'gmail',
+  profile: brandProfile(),
+  ...p,
+});
 
 describe('resolveAccountEmail', () => {
   it('prefers existingEmail (custom)', () => {
     expect(
-      resolveAccountEmail(base({ email: 'custom', existingEmail: 'me@corp.io', emailLogin: 'other' }), { login: 'x@y.z' }),
+      resolveAccountEmail(
+        base({ email: 'custom', existingEmail: 'me@corp.io', emailLogin: 'other' }),
+        { login: 'x@y.z' },
+      ),
     ).toBe('me@corp.io');
   });
 
   it('appends the provider domain to a gmail login without @', () => {
-    expect(resolveAccountEmail(base({ emailLogin: 'kiroweentest' }))).toBe('kiroweentest@gmail.com');
+    expect(resolveAccountEmail(base({ emailLogin: 'kiroweentest' }))).toBe(
+      'kiroweentest@gmail.com',
+    );
   });
 
   it('appends the matching domain for the other providers', () => {
-    expect(resolveAccountEmail(base({ email: 'microsoft', emailLogin: 'bob' }))).toBe('bob@outlook.com');
+    expect(resolveAccountEmail(base({ email: 'microsoft', emailLogin: 'bob' }))).toBe(
+      'bob@outlook.com',
+    );
     expect(resolveAccountEmail(base({ email: 'proton', emailLogin: 'bob' }))).toBe('bob@proton.me');
   });
 
   it('keeps a login that already is an address', () => {
-    expect(resolveAccountEmail(base({ emailLogin: 'Alice@googlemail.com' }))).toBe('Alice@googlemail.com');
+    expect(resolveAccountEmail(base({ emailLogin: 'Alice@googlemail.com' }))).toBe(
+      'Alice@googlemail.com',
+    );
   });
 
   it('falls back to the email node credential', () => {
@@ -69,7 +82,12 @@ describe('service node drive context', () => {
         return '';
       },
       async snapshot() {
-        return { sessionId: 's', service: 'x', storageState: { cookies: [], origins: [] }, lastUrl: 'about:blank' };
+        return {
+          sessionId: 's',
+          service: 'x',
+          storageState: { cookies: [], origins: [] },
+          lastUrl: 'about:blank',
+        };
       },
     };
     const manager = {
@@ -79,7 +97,12 @@ describe('service node drive context', () => {
       get: () => sandbox,
     } as unknown as SandboxManager;
     const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-email-'));
-    const orch = new PipelineOrchestrator(manager, () => undefined, { openAiApiKey: null, openAiModel: 'test' }, dataDir);
+    const orch = new PipelineOrchestrator(
+      manager,
+      () => undefined,
+      { openAiApiKey: null, openAiModel: 'test' },
+      dataDir,
+    );
 
     const extras = new Map<string, Record<string, unknown>>();
     const stub = (id: string) => ({
@@ -92,7 +115,13 @@ describe('service node drive context', () => {
     const internals = orch as unknown as {
       agents: Map<string, unknown>;
       nodes: PipelineNode[];
-      advanceNode: (n: PipelineNode, viewKey: string, handle: string, prep: PreparationConfig, sb: unknown) => Promise<boolean>;
+      advanceNode: (
+        n: PipelineNode,
+        viewKey: string,
+        handle: string,
+        prep: PreparationConfig,
+        sb: unknown,
+      ) => Promise<boolean>;
     };
     internals.agents.set('foundation:email', stub('foundation:email'));
     internals.agents.set('service:instagram', stub('service:instagram'));
@@ -102,7 +131,9 @@ describe('service node drive context', () => {
     await orch.launch('kiroween_test', prep, ['instagram'], []).catch(() => undefined);
 
     const ig = internals.nodes.find((n) => n.kind === 'service')!;
-    await internals.advanceNode.call(orch, ig, 'instagram', 'kiroween_test', prep, sandbox).catch(() => undefined);
+    await internals.advanceNode
+      .call(orch, ig, 'instagram', 'kiroween_test', prep, sandbox)
+      .catch(() => undefined);
 
     expect(extras.get(ig.id)?.email).toBe('kiroweentest@gmail.com');
     // The email node signs in with its own identifier, not a derived address.
@@ -115,6 +146,8 @@ describe('planner prompt', () => {
   it('offers facts.email for combined contact fields', async () => {
     const { PLANNER_SYSTEM_PROMPT } = await import('./decision/planner.js');
     expect(PLANNER_SYSTEM_PROMPT).toContain('"Mobile number or email"');
-    expect(PLANNER_SYSTEM_PROMPT).toContain('Never say no email was provided when facts.email exists');
+    expect(PLANNER_SYSTEM_PROMPT).toContain(
+      'Never say no email was provided when facts.email exists',
+    );
   });
 });

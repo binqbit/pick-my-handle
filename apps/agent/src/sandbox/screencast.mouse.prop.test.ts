@@ -27,7 +27,9 @@ function makeFake(): { sandbox: BrowserSandbox; calls: Call[] } {
 }
 
 const coord = fc.integer({ min: -100_000, max: 100_000 });
-const button = fc.option(fc.constantFrom('left' as const, 'right' as const, 'middle' as const), { nil: undefined });
+const button = fc.option(fc.constantFrom('left' as const, 'right' as const, 'middle' as const), {
+  nil: undefined,
+});
 const clickCount = fc.option(fc.integer({ min: 1, max: 3 }), { nil: undefined });
 
 const mouseEvent: fc.Arbitrary<SandboxInput> = fc.oneof(

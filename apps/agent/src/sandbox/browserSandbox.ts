@@ -1,9 +1,11 @@
 import type { BrowserContext, Page, Response } from 'playwright';
-import { mkdirSync } from 'node:fs';
-import { rm, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
-import type { BrandAvatar, NavigationCommand, NavigationState, ServiceId, SessionId } from '@pmh/core';
+import type {
+  BrandAvatar,
+  NavigationCommand,
+  NavigationState,
+  ServiceId,
+  SessionId,
+} from '@pmh/core';
 import { isClickAllowedForGoal, isConsentLabel } from '../pipeline/decision/consent.js';
 import type {
   NavInfo,
@@ -13,118 +15,24 @@ import type {
   SandboxSnapshot,
 } from './types.js';
 
+import { errorMessage } from '../shared/errors.js';
 import { decideRestore, readProfileMeta, writeProfileMeta } from './profileMeta.js';
+import {
+  NAVIGATE_TIMEOUT_MS,
+  isValidGotoUrl,
+  newSessionId,
+  parseStorageState,
+  uploadAvatarFile,
+  type FormActionCmd,
+  type Interactable,
+  type InteractableSnapshot,
+  type NavResult,
+  type StorageStateLike,
+} from './browserSandboxTypes.js';
 
-type StorageStateLike = {
-  cookies?: Parameters<BrowserContext['addCookies']>[0];
-  origins?: Array<{ origin: string; localStorage: Array<{ name: string; value: string }> }>;
-};
-
-/** Validate a saved storageState (object or JSON string). Never throws; keeps cookies + localStorage only. */
-export function parseStorageState(
-  raw: unknown,
-): { ok: true; state: StorageStateLike } | { ok: false; error: string } {
-  try {
-    const v = typeof raw === 'string' ? JSON.parse(raw) : raw;
-    if (!v || typeof v !== 'object' || Array.isArray(v)) return { ok: false, error: 'storageState is not an object' };
-    const o = v as { cookies?: unknown; origins?: unknown };
-    if (o.cookies !== undefined && !Array.isArray(o.cookies)) return { ok: false, error: 'storageState.cookies is not an array' };
-    if (o.origins !== undefined && !Array.isArray(o.origins)) return { ok: false, error: 'storageState.origins is not an array' };
-    const origins = ((o.origins ?? []) as Array<{ origin?: unknown; localStorage?: unknown }>).map((x) => {
-      if (!x || typeof x.origin !== 'string') throw new Error('storageState origin entry is malformed');
-      return { origin: x.origin, localStorage: Array.isArray(x.localStorage) ? x.localStorage : [] };
-    });
-    return { ok: true, state: { cookies: (o.cookies ?? []) as StorageStateLike['cookies'], origins } };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
-  }
-}
-
-/**
- * Write the avatar to a temp file under `dir`, hand its path to `setFiles`,
- * and always delete the file afterwards (success or failure).
- */
-export async function uploadAvatarFile(
-  setFiles: (path: string) => Promise<unknown>,
-  avatar: BrandAvatar,
-  dir: string,
-): Promise<{ ok: boolean; message?: string }> {
-  const ext = avatar.mime === 'image/png' ? 'png' : 'jpg';
-  const tmpDir = join(dir, 'tmp');
-  const file = join(tmpDir, `avatar-${randomUUID()}.${ext}`);
-  try {
-    mkdirSync(tmpDir, { recursive: true });
-    await writeFile(file, Buffer.from(avatar.dataBase64, 'base64'));
-    await setFiles(file);
-    return { ok: true };
-  } catch (e) {
-    return { ok: false, message: e instanceof Error ? e.message : String(e) };
-  } finally {
-    await rm(file, { force: true }).catch(() => undefined);
-  }
-}
-
-let sessionCounter = 0;
-function newSessionId(service: ServiceId): SessionId {
-  sessionCounter += 1;
-  return `sess_${service}_${Date.now()}_${sessionCounter}`;
-}
-
-/** Result of a user navigation command. */
-export interface NavResult {
-  ok: boolean;
-  error?: string;
-  state: NavigationState;
-}
-
-const NAVIGATE_TIMEOUT_MS = 30_000;
-
-/** http/https (case-insensitive), 1 to 2048 chars, parseable by `URL`. */
-export function isValidGotoUrl(url: string): boolean {
-  if (url.length < 1 || url.length > 2048) return false;
-  if (!/^https?:\/\//i.test(url)) return false;
-  try {
-    const u = new URL(url);
-    return u.protocol === 'http:' || u.protocol === 'https:';
-  } catch {
-    return false;
-  }
-}
-
-/** One interactable element the LLM planner can reason about and target. */
-export interface Interactable {
-  /** Stable handle (data-pmh-ref) used to target the element in an action. */
-  ref: string;
-  kind: 'input' | 'textarea' | 'select' | 'button';
-  /** Best human-readable label (aria-label / placeholder / name / text). */
-  label: string;
-  inputType?: string;
-  value?: string;
-  /** For <select>: the visible option texts. */
-  options?: string[];
-  isPassword?: boolean;
-  isOtp?: boolean;
-  disabled?: boolean;
-}
-
-export interface InteractableSnapshot {
-  url: string;
-  title: string;
-  items: Interactable[];
-}
-
-/** A single action the planner wants to perform on the page. */
-export interface FormActionCmd {
-  kind: 'fill' | 'select' | 'click' | 'scroll' | 'upload';
-  /** Target element ref (required for fill/select/click/upload). */
-  ref?: string;
-  /** Which attached file to upload (upload only). */
-  file?: 'avatar';
-  /** Value for fill/select. */
-  value?: string;
-  /** Scroll delta in px (scroll only; default 600). */
-  dy?: number;
-}
+// Re-exported so existing importers keep working.
+export { isValidGotoUrl, parseStorageState, uploadAvatarFile };
+export type { FormActionCmd, Interactable, InteractableSnapshot, NavResult };
 
 /**
  * One ISOLATED browser session for a single service.
@@ -204,17 +112,23 @@ export class BrowserSandbox {
       if (
         doRestore &&
         !opts.forceRestore &&
-        (decision.reason === 'profile-has-no-timestamp' || decision.reason === 'snapshot-legacy-no-timestamp')
+        (decision.reason === 'profile-has-no-timestamp' ||
+          decision.reason === 'snapshot-legacy-no-timestamp')
       ) {
         // Legacy behaviour: without a timestamp to compare, only fill an empty profile.
         if ((await context.cookies().catch(() => [])).length > 0) {
           doRestore = false;
-          reason = decision.reason === 'profile-has-no-timestamp' ? 'profile-has-cookies-no-timestamp' : 'profile-has-cookies-legacy-snapshot';
+          reason =
+            decision.reason === 'profile-has-no-timestamp'
+              ? 'profile-has-cookies-no-timestamp'
+              : 'profile-has-cookies-legacy-snapshot';
         }
       }
       const stamps = `snapshotCapturedAt=${restoreFrom.capturedAt ?? 'unknown'} profileUpdatedAt=${meta?.lastSessionUpdateAt ?? 'unknown'}`;
       if (!parsed.ok) {
-        console.warn(`[sandbox] ${this.service} storageState not restored: ${parsed.error}; profile unchanged (${stamps})`);
+        console.warn(
+          `[sandbox] ${this.service} storageState not restored: ${parsed.error}; profile unchanged (${stamps})`,
+        );
       } else {
         console.log(
           `[sandbox] ${this.service} storageState ${doRestore ? 'restore' : 'skip'} reason=${reason} ${stamps} forceRestore=${!!opts.forceRestore} decidedInMs=${Date.now() - t0}`,
@@ -224,7 +138,13 @@ export class BrowserSandbox {
       else doRestore = false;
     }
     if (state && doRestore) {
-      if (state.cookies?.length) await context.addCookies(state.cookies).catch(() => undefined);
+      if (state.cookies?.length) {
+        await context.addCookies(state.cookies).catch((e: unknown) => {
+          console.warn(
+            `[sandbox] ${this.service} storageState cookies not restored: ${errorMessage(e)}`,
+          );
+        });
+      }
       for (const o of state.origins ?? []) {
         if (!o.localStorage?.length) continue;
         // Set localStorage entries the first time a document of that origin loads.
@@ -233,7 +153,11 @@ export class BrowserSandbox {
           .addInitScript(
             `(() => { try { if (location.origin === ${JSON.stringify(o.origin)}) { for (const e of ${entries}) if (localStorage.getItem(e.name) === null) localStorage.setItem(e.name, e.value); } } catch (e) {} })();`,
           )
-          .catch(() => undefined);
+          .catch((e: unknown) => {
+            console.warn(
+              `[sandbox] ${this.service} localStorage restore script not installed for ${o.origin}: ${errorMessage(e)}`,
+            );
+          });
       }
     }
 
@@ -243,8 +167,11 @@ export class BrowserSandbox {
       // Re-navigate so the user resumes on the same page (best effort).
       try {
         await this.page.goto(restoreFrom.lastUrl, { waitUntil: 'domcontentloaded' });
-      } catch {
-        // Ignore navigation failure on resume; the task loop will re-drive.
+      } catch (e) {
+        // Navigation failure on resume is non-fatal (the task loop will re-drive), but log it.
+        console.warn(
+          `[sandbox] ${this.service} resume navigation to last url failed: ${errorMessage(e)}`,
+        );
       }
     }
   }
@@ -306,7 +233,8 @@ export class BrowserSandbox {
   /** Current navigation state for the Sandbox_View (Requirement 5.2). */
   navigationState(service: ServiceId = this.service): NavigationState {
     const live = this.page?.url();
-    const url = (live && live !== 'about:blank' ? live : this.historyStack[this.historyCursor]) ?? live ?? '';
+    const url =
+      (live && live !== 'about:blank' ? live : this.historyStack[this.historyCursor]) ?? live ?? '';
     return {
       service,
       url: url.slice(0, 2048),
@@ -323,7 +251,11 @@ export class BrowserSandbox {
    * never touched.
    */
   async navigate(service: ServiceId, cmd: NavigationCommand): Promise<NavResult> {
-    const fail = (error: string): NavResult => ({ ok: false, error, state: this.navigationState(service) });
+    const fail = (error: string): NavResult => ({
+      ok: false,
+      error,
+      state: this.navigationState(service),
+    });
     const page = this.page;
     if (!page) return fail(`Sandbox unavailable for ${service}`);
     const opts = { waitUntil: 'domcontentloaded' as const, timeout: NAVIGATE_TIMEOUT_MS };
@@ -331,7 +263,8 @@ export class BrowserSandbox {
       switch (cmd.kind) {
         case 'goto': {
           const url = typeof cmd.url === 'string' ? cmd.url : '';
-          if (!isValidGotoUrl(url)) return fail('Invalid URL: enter an http or https address (up to 2048 characters).');
+          if (!isValidGotoUrl(url))
+            return fail('Invalid URL: enter an http or https address (up to 2048 characters).');
           await page.goto(url, opts);
           break;
         }
@@ -365,7 +298,7 @@ export class BrowserSandbox {
       }
       return { ok: true, state: this.navigationState(service) };
     } catch (e) {
-      return fail(e instanceof Error ? e.message : String(e));
+      return fail(errorMessage(e));
     }
   }
 
@@ -395,7 +328,10 @@ export class BrowserSandbox {
     try {
       switch (action.kind) {
         case 'navigate':
-          await page.goto(action.url, { waitUntil: 'domcontentloaded', timeout: NAVIGATE_TIMEOUT_MS });
+          await page.goto(action.url, {
+            waitUntil: 'domcontentloaded',
+            timeout: NAVIGATE_TIMEOUT_MS,
+          });
           break;
         case 'fillNonSecret':
           await page.fill(action.field.selector, action.field.value);
@@ -431,7 +367,9 @@ export class BrowserSandbox {
    * NEVER fills password, one-time-code, or payment fields — those remain for
    * the human (design Property 9).
    */
-  async autofillNonSecret(values: Array<{ selectors: string[]; value: string; label: string }>): Promise<string[]> {
+  async autofillNonSecret(
+    values: Array<{ selectors: string[]; value: string; label: string }>,
+  ): Promise<string[]> {
     const page = this.requirePage();
     const filled: string[] = [];
     for (const field of values) {
@@ -445,8 +383,14 @@ export class BrowserSandbox {
           // Safety: never type into a password / OTP field.
           const type = (await loc.getAttribute('type').catch(() => '')) ?? '';
           const name = ((await loc.getAttribute('name').catch(() => '')) ?? '').toLowerCase();
-          const auto = ((await loc.getAttribute('autocomplete').catch(() => '')) ?? '').toLowerCase();
-          if (type === 'password' || auto.includes('one-time-code') || /otp|code|password|cvc|card/.test(name)) {
+          const auto = (
+            (await loc.getAttribute('autocomplete').catch(() => '')) ?? ''
+          ).toLowerCase();
+          if (
+            type === 'password' ||
+            auto.includes('one-time-code') ||
+            /otp|code|password|cvc|card/.test(name)
+          ) {
             continue;
           }
           const existing = (await loc.inputValue().catch(() => '')) || '';
@@ -485,11 +429,14 @@ export class BrowserSandbox {
         if ((await loc.count()) === 0) continue;
         if (!(await loc.isEnabled().catch(() => false))) continue;
         const text =
-          (await loc.innerText().catch(() => '')) || (await loc.getAttribute('value').catch(() => '')) || '';
+          (await loc.innerText().catch(() => '')) ||
+          (await loc.getAttribute('value').catch(() => '')) ||
+          '';
         if (isConsentLabel(text)) continue;
         if (!isClickAllowedForGoal(text, goal)) continue;
         const label = text.toLowerCase();
-        if (/cancel|back|log ?in|sign ?in|google|apple|facebook|github|forgot/.test(label)) continue;
+        if (/cancel|back|log ?in|sign ?in|google|apple|facebook|github|forgot/.test(label))
+          continue;
         await loc.click({ timeout: 4000 });
         await page.waitForLoadState('domcontentloaded', { timeout: 6000 }).catch(() => undefined);
         return true;
@@ -541,12 +488,21 @@ export class BrowserSandbox {
   async waitReady(timeoutMs = 12_000): Promise<boolean> {
     const page = this.requirePage();
     const settle = async () => {
-      await page.waitForLoadState('domcontentloaded', { timeout: timeoutMs }).catch(() => undefined);
+      await page
+        .waitForLoadState('domcontentloaded', { timeout: timeoutMs })
+        .catch(() => undefined);
       // Consider "ready" when there's visible text or any form control.
       try {
         await page.waitForFunction(
           () => {
-            const d = (globalThis as { document?: { body?: { innerText?: string }; querySelector?: (s: string) => unknown } }).document;
+            const d = (
+              globalThis as {
+                document?: {
+                  body?: { innerText?: string };
+                  querySelector?: (s: string) => unknown;
+                };
+              }
+            ).document;
             if (!d?.body) return false;
             const hasText = ((d.body.innerText as string) || '').trim().length > 20;
             const hasControl = !!d.querySelector?.('input, button, select, textarea, a');
@@ -592,23 +548,42 @@ export class BrowserSandbox {
         await d.fill(iso);
         return true;
       }
-    } catch { /* continue */ }
+    } catch {
+      /* continue */
+    }
 
     // 2) select dropdowns (year/month/day) by common name/id hints
     const trySelect = async (hints: string[], values: string[]): Promise<boolean> => {
       for (const h of hints) {
-        const sel = page.locator(`select[name*='${h}' i], select[id*='${h}' i], select[aria-label*='${h}' i]`).first();
+        const sel = page
+          .locator(`select[name*='${h}' i], select[id*='${h}' i], select[aria-label*='${h}' i]`)
+          .first();
         if ((await sel.count()) === 0) continue;
         for (const v of values) {
           try {
             await sel.selectOption(v, { timeout: 1500 });
             return true;
-          } catch { /* try next value form */ }
+          } catch {
+            /* try next value form */
+          }
         }
       }
       return false;
     };
-    const monthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+    const monthNames = [
+      'January',
+      'February',
+      'March',
+      'April',
+      'May',
+      'June',
+      'July',
+      'August',
+      'September',
+      'October',
+      'November',
+      'December',
+    ];
     const monthName = monthNames[Number(mm) - 1] ?? month;
     const y = await trySelect(['year', 'yyyy', 'birth_year', 'dob_year'], [yyyy]);
     const mo = await trySelect(['month', 'mm', 'birth_month', 'dob_month'], [month, mm, monthName]);
@@ -618,10 +593,19 @@ export class BrowserSandbox {
     // 3) segmented/plain inputs by hint
     const tryInput = async (hints: string[], value: string): Promise<boolean> => {
       for (const h of hints) {
-        const inp = page.locator(`input[name*='${h}' i], input[id*='${h}' i], input[aria-label*='${h}' i], input[placeholder*='${h}' i]`).first();
+        const inp = page
+          .locator(
+            `input[name*='${h}' i], input[id*='${h}' i], input[aria-label*='${h}' i], input[placeholder*='${h}' i]`,
+          )
+          .first();
         if ((await inp.count()) === 0) continue;
         if (!(await inp.isVisible().catch(() => false))) continue;
-        try { await inp.fill(value); return true; } catch { /* next */ }
+        try {
+          await inp.fill(value);
+          return true;
+        } catch {
+          /* next */
+        }
       }
       return false;
     };
@@ -691,7 +675,11 @@ export class BrowserSandbox {
       // so refs are stable whichever JS world the evaluation runs in.
       let counter = 0;
       for (const e of Array.from(doc.querySelectorAll('[data-pmh-ref]'))) {
-        const m = /^pmh(\d+)$/.exec((e as unknown as { getAttribute: (a: string) => string | null }).getAttribute('data-pmh-ref') || '');
+        const m = /^pmh(\d+)$/.exec(
+          (e as unknown as { getAttribute: (a: string) => string | null }).getAttribute(
+            'data-pmh-ref',
+          ) || '',
+        );
         if (m && Number(m[1]) >= counter) counter = Number(m[1]) + 1;
       }
 
@@ -734,10 +722,20 @@ export class BrowserSandbox {
         let labelledBy = '';
         const lbId = (el.getAttribute('aria-labelledby') || '').split(' ')[0];
         if (lbId) {
-          const lbEl = (doc as unknown as { getElementById?: (i: string) => { innerText?: string } | null }).getElementById?.(lbId);
+          const lbEl = (
+            doc as unknown as { getElementById?: (i: string) => { innerText?: string } | null }
+          ).getElementById?.(lbId);
           labelledBy = (lbEl?.innerText || '').trim();
         }
-        let label = ariaLabel || placeholder || titleAttr || labelledBy || el.getAttribute('name') || '' || el.getAttribute('id') || '';
+        let label =
+          ariaLabel ||
+          placeholder ||
+          titleAttr ||
+          labelledBy ||
+          el.getAttribute('name') ||
+          '' ||
+          el.getAttribute('id') ||
+          '';
         if (!label && el.labels && el.labels.length) label = el.labels[0]?.innerText || '';
         const innerTextTrim = (el.innerText || '').trim();
         if (!label) label = innerTextTrim.split('\n')[0]?.slice(0, 40) || '';
@@ -748,7 +746,11 @@ export class BrowserSandbox {
         // Treat it as a SELECT so the planner opens it and chooses an option,
         // rather than treating it as a plain click target.
         const isAriaDropdown =
-          role === 'combobox' || role === 'listbox' || hasPopup === 'listbox' || hasPopup === 'menu' || hasPopup === 'true';
+          role === 'combobox' ||
+          role === 'listbox' ||
+          hasPopup === 'listbox' ||
+          hasPopup === 'menu' ||
+          hasPopup === 'true';
         const isField = tagName === 'input' || tagName === 'textarea' || tagName === 'select';
         const kind =
           tagName === 'select' || isAriaDropdown
@@ -775,7 +777,11 @@ export class BrowserSandbox {
         const isPassword = type === 'password';
         const isOtp = auto.indexOf('one-time-code') >= 0 || /\botp\b|verif|one.?time/.test(name);
         const options =
-          tagName === 'select' && el.options ? Array.from(el.options).map((o) => o.text).filter(Boolean) : null;
+          tagName === 'select' && el.options
+            ? Array.from(el.options)
+                .map((o) => o.text)
+                .filter(Boolean)
+            : null;
 
         // Current value/selection. For a custom ARIA dropdown (rendered as a
         // button/div) the chosen value usually becomes visible inner text that
@@ -789,8 +795,12 @@ export class BrowserSandbox {
           const sel = idx >= 0 ? el.options[idx] : undefined;
           const txt = (sel?.text || '').trim();
           const isPlaceholder =
-            !sel || !(sel.value || '').trim() || sel.disabled || sel.hidden ||
-            txt.toLowerCase() === label.toLowerCase() || /^(select|choose|--)/i.test(txt);
+            !sel ||
+            !(sel.value || '').trim() ||
+            sel.disabled ||
+            sel.hidden ||
+            txt.toLowerCase() === label.toLowerCase() ||
+            /^(select|choose|--)/i.test(txt);
           value = isPlaceholder ? '' : el.value || txt;
         } else if (isField) {
           value = el.value || '';
@@ -803,7 +813,13 @@ export class BrowserSandbox {
           const lines = shown
             .split('\n')
             .map((s) => s.trim())
-            .filter((s) => s && s.toLowerCase() !== labelLower && s.toLowerCase() !== ariaLabel.toLowerCase() && s.toLowerCase() !== placeholder.toLowerCase());
+            .filter(
+              (s) =>
+                s &&
+                s.toLowerCase() !== labelLower &&
+                s.toLowerCase() !== ariaLabel.toLowerCase() &&
+                s.toLowerCase() !== placeholder.toLowerCase(),
+            );
           shown = lines.join(' ');
           value = shown;
         }
@@ -872,10 +888,12 @@ export class BrowserSandbox {
         return { ok: true };
       }
       if (action.kind === 'upload') {
-        if (action.file !== 'avatar' || !action.ref) return { ok: false, message: 'upload needs ref and file=avatar' };
+        if (action.file !== 'avatar' || !action.ref)
+          return { ok: false, message: 'upload needs ref and file=avatar' };
         if (!this.avatarAttachment) return { ok: false, message: 'no avatar attached' };
         const target = page.locator(`[data-pmh-ref='${action.ref}']`).first();
-        if ((await target.count()) === 0) return { ok: false, message: `ref ${action.ref} not found` };
+        if ((await target.count()) === 0)
+          return { ok: false, message: `ref ${action.ref} not found` };
         return await uploadAvatarFile(
           (path) => target.setInputFiles(path),
           this.avatarAttachment.avatar,
@@ -883,7 +901,8 @@ export class BrowserSandbox {
         );
       }
       const loc = action.ref ? page.locator(`[data-pmh-ref='${action.ref}']`).first() : null;
-      if (!loc || (await loc.count()) === 0) return { ok: false, message: `ref ${action.ref} not found` };
+      if (!loc || (await loc.count()) === 0)
+        return { ok: false, message: `ref ${action.ref} not found` };
       await loc.scrollIntoViewIfNeeded().catch(() => undefined);
 
       switch (action.kind) {
@@ -895,19 +914,27 @@ export class BrowserSandbox {
           if (!want) return { ok: false, message: 'empty select value' };
 
           // 1) Native <select>: try by label, then value, then partial label.
-          const tagName = await loc.evaluate((e: unknown) => (e as { tagName: string }).tagName.toLowerCase()).catch(() => '');
+          const tagName = await loc
+            .evaluate((e: unknown) => (e as { tagName: string }).tagName.toLowerCase())
+            .catch(() => '');
           if (tagName === 'select') {
             try {
               await loc.selectOption({ label: want }, { timeout: 1500 });
               return { ok: true };
-            } catch { /* try value */ }
+            } catch {
+              /* try value */
+            }
             try {
               await loc.selectOption(want, { timeout: 1500 });
               return { ok: true };
-            } catch { /* try a contains match on option text */ }
+            } catch {
+              /* try a contains match on option text */
+            }
             const matched = await loc
               .evaluate((el: unknown, text: string) => {
-                const sel = el as { options: ArrayLike<{ text: string; value: string; selected: boolean }>; };
+                const sel = el as {
+                  options: ArrayLike<{ text: string; value: string; selected: boolean }>;
+                };
                 const lower = text.toLowerCase();
                 for (const o of Array.from(sel.options)) {
                   if (o.text.toLowerCase().indexOf(lower) >= 0) {
@@ -935,13 +962,28 @@ export class BrowserSandbox {
           // Give the popup a moment to render.
           await page.waitForTimeout(250);
 
-          const wantRe = new RegExp(`^\\s*${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i');
+          const wantRe = new RegExp(
+            `^\\s*${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`,
+            'i',
+          );
           // (a) Exact accessible-name match via role=option.
           const byRole = page.getByRole('option', { name: wantRe });
           if ((await byRole.count().catch(() => 0)) > 0) {
             const first = byRole.first();
-            if (await first.click({ timeout: 1500 }).then(() => true).catch(() => false)) return { ok: true };
-            if (await first.click({ timeout: 1500, force: true }).then(() => true).catch(() => false)) return { ok: true };
+            if (
+              await first
+                .click({ timeout: 1500 })
+                .then(() => true)
+                .catch(() => false)
+            )
+              return { ok: true };
+            if (
+              await first
+                .click({ timeout: 1500, force: true })
+                .then(() => true)
+                .catch(() => false)
+            )
+              return { ok: true };
           }
           // (b) Any option whose text contains the wanted value (visible first).
           const opt = page
@@ -951,8 +993,20 @@ export class BrowserSandbox {
           for (let i = 0; i < oc; i++) {
             const o = opt.nth(i);
             if (!(await o.isVisible().catch(() => false))) continue;
-            if (await o.click({ timeout: 1500 }).then(() => true).catch(() => false)) return { ok: true };
-            if (await o.click({ timeout: 1500, force: true }).then(() => true).catch(() => false)) return { ok: true };
+            if (
+              await o
+                .click({ timeout: 1500 })
+                .then(() => true)
+                .catch(() => false)
+            )
+              return { ok: true };
+            if (
+              await o
+                .click({ timeout: 1500, force: true })
+                .then(() => true)
+                .catch(() => false)
+            )
+              return { ok: true };
           }
           // (c) Keyboard fallback: type the value and press Enter (many ARIA
           //     comboboxes support type-ahead selection).
@@ -974,7 +1028,7 @@ export class BrowserSandbox {
           return { ok: false, message: 'unknown action' };
       }
     } catch (e) {
-      return { ok: false, message: e instanceof Error ? e.message : String(e) };
+      return { ok: false, message: errorMessage(e) };
     }
   }
 
@@ -1019,7 +1073,10 @@ export class BrowserSandbox {
         // Pull a short human message around the match.
         const m = head.match(hit);
         const idx = m ? head.indexOf(m[0]) : 0;
-        const snippet = head.slice(Math.max(0, idx - 10), idx + 80).replace(/\s+/g, ' ').trim();
+        const snippet = head
+          .slice(Math.max(0, idx - 10), idx + 80)
+          .replace(/\s+/g, ' ')
+          .trim();
         return { error: true, message: snippet };
       });
     } catch {
@@ -1036,7 +1093,9 @@ export class BrowserSandbox {
     if (!this.page) return '';
     try {
       const text = await this.page.evaluate(
-        () => ((globalThis as { document?: { body?: { innerText?: string } } }).document?.body?.innerText || ''),
+        () =>
+          (globalThis as { document?: { body?: { innerText?: string } } }).document?.body
+            ?.innerText || '',
       );
       return text.slice(0, limit);
     } catch {
@@ -1049,11 +1108,19 @@ export class BrowserSandbox {
     const page = this.requirePage();
     try {
       return await page.evaluate(() => {
-        const doc = (globalThis as { document?: { title?: string; querySelector?: (s: string) => { innerText?: string } | null } }).document;
+        const doc = (
+          globalThis as {
+            document?: {
+              title?: string;
+              querySelector?: (s: string) => { innerText?: string } | null;
+            };
+          }
+        ).document;
         const title = (doc?.title || '').trim();
         const h = doc?.querySelector?.('h1, h2');
         const heading = (h?.innerText || '').trim().slice(0, 80);
-        if (heading && heading.toLowerCase() !== title.toLowerCase()) return `${title} — “${heading}”`;
+        if (heading && heading.toLowerCase() !== title.toLowerCase())
+          return `${title} — “${heading}”`;
         return title || heading || 'the current page';
       });
     } catch {

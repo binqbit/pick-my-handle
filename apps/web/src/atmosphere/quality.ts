@@ -48,7 +48,11 @@ export interface DeviceHints {
 }
 
 /** Starting tier: 1 on low-core or data-saving devices, else 0. */
-export function initialTier({ hardwareConcurrency, reducedData, saveData }: DeviceHints): QualityTier {
+export function initialTier({
+  hardwareConcurrency,
+  reducedData,
+  saveData,
+}: DeviceHints): QualityTier {
   const lowCores = typeof hardwareConcurrency === 'number' && hardwareConcurrency <= 4;
   return lowCores || reducedData === true || saveData === true ? 1 : 0;
 }

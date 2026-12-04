@@ -9,7 +9,14 @@ import {
 import type { BlockerType, VerifierResult } from './types.js';
 
 const TYPES: BlockerType[] = ['captcha', 'code', 'deviceVerification', 'payment'];
-const REASONS: HumanReason[] = ['captcha', 'code', 'deviceVerification', 'payment', 'credentials', 'noKey'];
+const REASONS: HumanReason[] = [
+  'captcha',
+  'code',
+  'deviceVerification',
+  'payment',
+  'credentials',
+  'noKey',
+];
 
 const confirmed = (type: BlockerType): VerifierResult => ({
   verdict: 'confirmed',

@@ -81,11 +81,16 @@ export function prepareRequiredFields(state: Pick<PrepareFormState, 'email'>): P
 export const validatePrepareFields: FieldValidator<PrepareFormState, PrepareField> = (state) => {
   const out: Partial<Record<PrepareField, string>> = {};
   const p = state.profile;
-  const [nameError] = validateProfile({ brandName: p.brandName, firstName: p.firstName, birthDate: VALID_BIRTH_DATE });
+  const [nameError] = validateProfile({
+    brandName: p.brandName,
+    firstName: p.firstName,
+    birthDate: VALID_BIRTH_DATE,
+  });
   if (nameError) out.name = nameError;
   const [dateError] = validateProfile({ brandName: VALID_NAME, birthDate: p.birthDate ?? '' });
   if (dateError) out.birthDate = dateError;
-  if (state.email === 'custom' && !state.existingEmail.trim()) out.existingEmail = EXISTING_EMAIL_ERROR;
+  if (state.email === 'custom' && !state.existingEmail.trim())
+    out.existingEmail = EXISTING_EMAIL_ERROR;
   return out;
 };
 

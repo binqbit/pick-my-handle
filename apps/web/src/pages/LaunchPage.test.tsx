@@ -1,7 +1,13 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AgentToUi, LaunchPlan, PipelineNodeView, PreparationConfig, UiToAgent } from '@pmh/core';
+import type {
+  AgentToUi,
+  LaunchPlan,
+  PipelineNodeView,
+  PreparationConfig,
+  UiToAgent,
+} from '@pmh/core';
 import { AgentProvider } from '../agent/AgentProvider';
 import { MotionProvider } from '../motion/MotionProvider';
 import { LaunchProvider } from '../state/LaunchContext';
@@ -42,9 +48,16 @@ const PLAN: LaunchPlan = {
   ],
   confirmed: true,
 };
-const PREP: PreparationConfig = { email: 'gmail', profile: { brandName: 'nightowl', birthDate: '2000-01-01' } };
+const PREP: PreparationConfig = {
+  email: 'gmail',
+  profile: { brandName: 'nightowl', birthDate: '2000-01-01' },
+};
 
-function node(nodeId: string, displayName: string, status: PipelineNodeView['status']): PipelineNodeView {
+function node(
+  nodeId: string,
+  displayName: string,
+  status: PipelineNodeView['status'],
+): PipelineNodeView {
   return { nodeId, kind: 'service', displayName, viewKey: nodeId, status, detail: '' };
 }
 
@@ -60,7 +73,13 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(
     'pmh.launch.v1',
-    JSON.stringify({ handle: 'nightowl', description: '', results: {}, plan: PLAN, preparation: PREP }),
+    JSON.stringify({
+      handle: 'nightowl',
+      description: '',
+      results: {},
+      plan: PLAN,
+      preparation: PREP,
+    }),
   );
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
 });
@@ -108,7 +127,12 @@ describe('LaunchPage', () => {
     const socket = await setup();
     socket.emit({ type: 'pipeline', nodes: NODES } as AgentToUi);
     const cards = document.querySelectorAll('[data-node-id]');
-    expect(Array.from(cards, (c) => c.getAttribute('data-node-id'))).toEqual(['email', 'github', 'npm', 'x']);
+    expect(Array.from(cards, (c) => c.getAttribute('data-node-id'))).toEqual([
+      'email',
+      'github',
+      'npm',
+      'x',
+    ]);
     expect(screen.getByRole('article', { name: /GitHub/ })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Pipeline progress' })).toHaveTextContent('/ 4 done');
   });
@@ -118,7 +142,10 @@ describe('LaunchPage', () => {
     socket.emit({ type: 'pipeline', nodes: NODES } as AgentToUi);
     expect(screen.queryByRole('region', { name: 'Needs attention' })).toBeNull();
 
-    socket.emit({ type: 'pipelineNode', node: node('github', 'GitHub', 'needsHuman') } as AgentToUi);
+    socket.emit({
+      type: 'pipelineNode',
+      node: node('github', 'GitHub', 'needsHuman'),
+    } as AgentToUi);
     const banner = screen.getByRole('region', { name: 'Needs attention' });
     expect(banner).toHaveTextContent('GitHub needs you');
     expect(within(banner).getByRole('button', { name: 'Take me there' })).toBeInTheDocument();
@@ -138,12 +165,11 @@ describe('LaunchPage', () => {
     expect(sent).toHaveLength(1);
     const expected = mouseDrop(NODES, 'github', 2).payload;
     expect(sent[0]).toEqual({ type: 'pipelineReorder', order: expected });
-    expect(Array.from(document.querySelectorAll('[data-node-id]'), (c) => c.getAttribute('data-node-id'))).toEqual([
-      'email',
-      'npm',
-      'github',
-      'x',
-    ]);
+    expect(
+      Array.from(document.querySelectorAll('[data-node-id]'), (c) =>
+        c.getAttribute('data-node-id'),
+      ),
+    ).toEqual(['email', 'npm', 'github', 'x']);
   });
 
   it('Esc cancels a keyboard reorder, restores the order, and sends nothing', async () => {
@@ -155,12 +181,11 @@ describe('LaunchPage', () => {
     fireEvent.keyDown(grip(), { key: 'Escape' });
 
     expect(reorders(socket)).toHaveLength(0);
-    expect(Array.from(document.querySelectorAll('[data-node-id]'), (c) => c.getAttribute('data-node-id'))).toEqual([
-      'email',
-      'github',
-      'npm',
-      'x',
-    ]);
+    expect(
+      Array.from(document.querySelectorAll('[data-node-id]'), (c) =>
+        c.getAttribute('data-node-id'),
+      ),
+    ).toEqual(['email', 'github', 'npm', 'x']);
   });
 
   it('shows the completion CTA when all nodes are done and navigates to /brand', async () => {

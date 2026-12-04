@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { errorMessage } from '../shared/errors.js';
 
 /** Marker for diagnostic fields that could not be read (never a documented default). */
 export const UNAVAILABLE = 'unavailable' as const;
@@ -18,7 +19,16 @@ export const XVFB_SCREEN = { width: 1280, height: 800, depth: 24, dpi: 96 } as c
 /** Xvfb arguments for `display` (screen 0 matches the Chrome window size). */
 export function buildXvfbArgs(display: string): string[] {
   const s = XVFB_SCREEN;
-  return [display, '-screen', '0', `${s.width}x${s.height}x${s.depth}`, '-dpi', String(s.dpi), '-nolisten', 'tcp'];
+  return [
+    display,
+    '-screen',
+    '0',
+    `${s.width}x${s.height}x${s.depth}`,
+    '-dpi',
+    String(s.dpi),
+    '-nolisten',
+    'tcp',
+  ];
 }
 
 const WINDOW_SIZE_ARG = `--window-size=${XVFB_SCREEN.width},${XVFB_SCREEN.height}`;
@@ -81,7 +91,11 @@ export function buildSpawnArgs(mode: LaunchMode, input: SpawnArgsInput): string[
   if (!Number.isInteger(input.debugPort) || input.debugPort <= 0 || input.debugPort > 65535) {
     throw new Error(`invalid DevTools port ${input.debugPort}`);
   }
-  const args = [`--user-data-dir=${input.userDataDir}`, `--remote-debugging-port=${input.debugPort}`, ...buildLaunchArgs(mode)];
+  const args = [
+    `--user-data-dir=${input.userDataDir}`,
+    `--remote-debugging-port=${input.debugPort}`,
+    ...buildLaunchArgs(mode),
+  ];
   if (input.proxy) {
     args.push(`--proxy-server=${input.proxy.server}`);
     if (input.proxy.bypass) args.push(`--proxy-bypass-list=${input.proxy.bypass}`);
@@ -92,7 +106,10 @@ export function buildSpawnArgs(mode: LaunchMode, input: SpawnArgsInput): string[
 }
 
 /** True when `arg` may appear in a spawned Chrome's arguments for this launch. */
-export function isAllowedSpawnArg(arg: string, opts: { proxy?: boolean; locale?: boolean } = {}): boolean {
+export function isAllowedSpawnArg(
+  arg: string,
+  opts: { proxy?: boolean; locale?: boolean } = {},
+): boolean {
   if (arg === START_URL || ALLOWED_LAUNCH_ARGS.includes(arg)) return true;
   const prefixes: string[] = [...CONTROL_ARG_PREFIXES.always];
   if (opts.proxy) prefixes.push(...CONTROL_ARG_PREFIXES.proxy);
@@ -144,7 +161,7 @@ export interface ReadItem<T> {
 }
 
 function unavailable<T>(item: string, why: unknown): ReadItem<T> {
-  const msg = why instanceof Error ? why.message : String(why);
+  const msg = errorMessage(why);
   return { value: UNAVAILABLE, error: `${item} unavailable: ${msg}` };
 }
 

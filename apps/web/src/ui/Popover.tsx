@@ -16,7 +16,8 @@ import { Presence } from '../motion/primitives/Presence';
 import { cx } from './cx';
 import './Popover.css';
 
-export type PopoverPlacement = 'bottom-start' | 'bottom-end' | 'bottom' | 'top-start' | 'top-end' | 'top';
+export type PopoverPlacement =
+  'bottom-start' | 'bottom-end' | 'bottom' | 'top-start' | 'top-end' | 'top';
 
 export interface PopoverProps {
   /** A single button element that toggles the popover. */
@@ -131,7 +132,12 @@ export function Popover({
   } as TriggerProps);
 
   return (
-    <span ref={rootRef} className={cx('ui-pop-anchor', className)} onKeyDown={onKeyDown} onBlur={onBlur}>
+    <span
+      ref={rootRef}
+      className={cx('ui-pop-anchor', className)}
+      onKeyDown={onKeyDown}
+      onBlur={onBlur}
+    >
       {triggerNode}
       <Presence
         show={open}

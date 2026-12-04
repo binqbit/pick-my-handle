@@ -83,14 +83,19 @@ describe('VaultItem', () => {
     const { container } = renderVault();
     fireEvent.click(revealBtn());
     fireEvent.click(screen.getByRole('button', { name: 'Keep visible' }));
-    expect(screen.getByRole('button', { name: 'Keep visible' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Keep visible' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(container.querySelector('.ui-vault__ring')).toBeNull();
     act(() => vi.advanceTimersByTime(VAULT_REVEAL_MS * 3));
     expect(screen.getByText(SECRET)).toBeInTheDocument();
   });
 
   it('never puts the secret in attributes, localStorage, or the console', async () => {
-    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) => vi.spyOn(console, m));
+    const logs = (['log', 'info', 'warn', 'error', 'debug'] as const).map((m) =>
+      vi.spyOn(console, m),
+    );
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
     const { container } = renderVault();
 
@@ -176,7 +181,9 @@ describe('VaultItem', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Copy password for GitHub' }));
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Copy blocked by the browser. Select and copy manually.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Copy blocked by the browser. Select and copy manually.',
+    );
     expect(screen.getByText(MASKED_AT_TEXT)).toBeInTheDocument();
     expect(revealBtn()).toHaveAttribute('aria-pressed', 'false');
 

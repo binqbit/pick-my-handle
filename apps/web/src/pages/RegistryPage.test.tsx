@@ -87,7 +87,9 @@ describe('RegistryPage', () => {
     seed(null);
     renderRegistry();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Accounts registry');
-    const empty = screen.getByRole('heading', { level: 2, name: 'Nothing to export yet' }).closest('section')!;
+    const empty = screen
+      .getByRole('heading', { level: 2, name: 'Nothing to export yet' })
+      .closest('section')!;
     expect(empty).toHaveAttribute('data-variant', 'empty');
     expect(screen.getByText(/Confirm a plan and run the Register step/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /export registry/i })).toBeNull();
@@ -122,6 +124,29 @@ describe('RegistryPage', () => {
     });
     expect(screen.queryByTestId('vault-shut')).toBeNull();
     expect(VAULT_SHUT_MS).toBeLessThanOrEqual(2000);
+  });
+
+  it('clears the pending shut timer on unmount so the deferred setShut never runs', () => {
+    seed(PLAN);
+    vi.useFakeTimers();
+    const { unmount } = renderRegistry();
+    fireEvent.click(screen.getByRole('button', { name: /export registry \(safe\)/i }));
+    expect(screen.getAllByTestId('vault-shut')).toHaveLength(1);
+    const pendingBefore = vi.getTimerCount();
+    expect(pendingBefore).toBeGreaterThan(0);
+
+    const clearSpy = vi.spyOn(globalThis, 'clearTimeout');
+    unmount();
+    expect(clearSpy).toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBeLessThan(pendingBefore);
+
+    // Firing the remaining time must not throw or touch the unmounted component.
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    act(() => {
+      vi.advanceTimersByTime(VAULT_SHUT_MS * 2);
+    });
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('shows an error toast and no animation when the export fails', () => {

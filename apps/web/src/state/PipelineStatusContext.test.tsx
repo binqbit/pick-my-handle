@@ -25,7 +25,10 @@ describe('applyPipelineEvent', () => {
       ['a', 'queued'],
       ['b', 'working'],
     ]);
-    const appended = applyPipelineEvent(updated, { type: 'pipelineNode', node: node('c', 'opening') });
+    const appended = applyPipelineEvent(updated, {
+      type: 'pipelineNode',
+      node: node('c', 'opening'),
+    });
     expect(appended.map((n) => n.nodeId)).toEqual(['a', 'b', 'c']);
     expect(start[1]!.status).toBe('queued');
   });

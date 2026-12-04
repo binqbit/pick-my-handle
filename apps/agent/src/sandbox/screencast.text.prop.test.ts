@@ -43,7 +43,10 @@ const textArb: fc.Arbitrary<string> = fc
       fc.integer({ min: MAX_INSERT_TEXT_LENGTH - 10, max: MAX_INSERT_TEXT_LENGTH + 10 }),
       fc.constantFrom(0, 1, MAX_INSERT_TEXT_LENGTH, MAX_INSERT_TEXT_LENGTH + 1, 10_050),
     ),
-    fc.array(fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }), { minLength: 1, maxLength: 64 }),
+    fc.array(fc.string({ unit: 'binary', minLength: 1, maxLength: 1 }), {
+      minLength: 1,
+      maxLength: 64,
+    }),
   )
   .map(([len, pattern]) => {
     let out = '';

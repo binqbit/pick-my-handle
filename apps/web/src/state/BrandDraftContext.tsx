@@ -60,7 +60,9 @@ export function deserializeBrandDraft(raw: string | null): BrandDraft {
     return {
       displayName: typeof p.displayName === 'string' ? p.displayName : '',
       description: typeof p.description === 'string' ? p.description : '',
-      links: Array.isArray(p.links) ? p.links.filter((l): l is string => typeof l === 'string') : [],
+      links: Array.isArray(p.links)
+        ? p.links.filter((l): l is string => typeof l === 'string')
+        : [],
       avatar,
       avatarAccepted: p.avatarAccepted === true,
     };

@@ -75,13 +75,17 @@ vi.mock('playwright', () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { SandboxManager } from './manager.js';
@@ -101,7 +105,6 @@ const MANAGED_ENV = [
 
 let savedEnv: Record<string, string | undefined>;
 let warnSpy: ReturnType<typeof vi.spyOn>;
-let logSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   savedEnv = {};
@@ -115,7 +118,7 @@ beforeEach(() => {
   state.existing.clear();
   state.xvfbMode = 'live';
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
 
 afterEach(() => {
@@ -154,7 +157,12 @@ async function runLaunch(
   }
 }
 
-const SESSION_VARS = ['WAYLAND_DISPLAY', 'XAUTHORITY', 'NIXOS_OZONE_WL', 'XDG_SESSION_TYPE'] as const;
+const SESSION_VARS = [
+  'WAYLAND_DISPLAY',
+  'XAUTHORITY',
+  'NIXOS_OZONE_WL',
+  'XDG_SESSION_TYPE',
+] as const;
 
 describe('bug condition exploration (EXPECTED TO FAIL on unfixed code)', () => {
   it('case 1: env leak - session variables never reach chromium.launch env', async () => {
@@ -239,7 +247,9 @@ describe('case 6: headless fallback has no evasion measures', () => {
     expect(launch!.headless).toBe(true);
     expect('userAgent' in launch!).toBe(false);
     expect(launch!.ignoreDefaultArgs).toBeUndefined();
-    expect((launch!.args as string[]) ?? []).not.toContain('--disable-blink-features=AutomationControlled');
+    expect((launch!.args as string[]) ?? []).not.toContain(
+      '--disable-blink-features=AutomationControlled',
+    );
     expect(state.initScripts).toHaveLength(0);
   });
 });

@@ -6,6 +6,7 @@ import {
 } from '@pmh/core';
 import { HttpCheckProvider } from './httpProvider.js';
 import { checkDomain, domainDescriptor } from './domainChecker.js';
+import { delay } from '../shared/timing.js';
 
 export interface CheckRunOptions {
   /** Max concurrent probes. */
@@ -88,8 +89,7 @@ const CATEGORY_PRIORITY: Record<string, number> = {
 
 /** A unit of work in the priority queue: a catalog service OR a domain TLD. */
 type CheckTask =
-  | { kind: 'service'; descriptor: ServiceDescriptor }
-  | { kind: 'domain'; tld: string };
+  { kind: 'service'; descriptor: ServiceDescriptor } | { kind: 'domain'; tld: string };
 
 export async function runAvailabilityCheck(
   name: Handle,
@@ -185,8 +185,4 @@ function summarize(
     }
   }
   return { available, taken, invalid, unverified, skippedAuthRequired, skippedManual };
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }

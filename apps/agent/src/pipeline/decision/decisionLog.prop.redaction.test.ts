@@ -13,10 +13,25 @@ const PLAIN_RE = /plain_[A-Za-z0-9]{4,}/g;
 
 const secretKey = fc
   .tuple(
-    fc.constantFrom('apiKey', 'password', 'openAiApiKey', 'token', 'secret', 'userPassword', 'clientSecret'),
+    fc.constantFrom(
+      'apiKey',
+      'password',
+      'openAiApiKey',
+      'token',
+      'secret',
+      'userPassword',
+      'clientSecret',
+    ),
     fc.boolean(),
   )
-  .chain(([k, upper]) => fc.constantFrom(k, k.toLowerCase(), k.toUpperCase(), upper ? k : k[0]!.toUpperCase() + k.slice(1)));
+  .chain(([k, upper]) =>
+    fc.constantFrom(
+      k,
+      k.toLowerCase(),
+      k.toUpperCase(),
+      upper ? k : k[0]!.toUpperCase() + k.slice(1),
+    ),
+  );
 
 const plainKey = alnum(1, 8)
   .map((s) => `f_${s}`)
@@ -28,7 +43,11 @@ const imageValue = alnum(24, 60).map((s) => `data:image/jpeg;base64,IMGB64${s}`)
 
 const secretEntry = fc.tuple(
   secretKey,
-  fc.oneof(secretValue, secretValue.map((s) => ({ nested: s })), secretValue.map((s) => [s])),
+  fc.oneof(
+    secretValue,
+    secretValue.map((s) => ({ nested: s })),
+    secretValue.map((s) => [s]),
+  ),
 );
 
 const tree: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
@@ -39,7 +58,10 @@ const tree: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
     fc.integer(),
     fc.array(tie('node'), { maxLength: 3 }),
     fc
-      .tuple(fc.array(fc.tuple(plainKey, tie('node')), { maxLength: 3 }), fc.array(secretEntry, { maxLength: 2 }))
+      .tuple(
+        fc.array(fc.tuple(plainKey, tie('node')), { maxLength: 3 }),
+        fc.array(secretEntry, { maxLength: 2 }),
+      )
       .map(([plain, secrets]) => Object.fromEntries([...plain, ...secrets])),
   ),
 })).node;
@@ -47,7 +69,12 @@ const tree: fc.Arbitrary<unknown> = fc.letrec((tie) => ({
 // Always contains at least one secret entry and one image at the top.
 const input = fc
   .tuple(tree, fc.array(secretEntry, { minLength: 1, maxLength: 3 }), imageValue, plainValue)
-  .map(([t, secrets, img, plain]) => ({ tree: t, shot: img, label: plain, ...Object.fromEntries(secrets) }));
+  .map(([t, secrets, img, plain]) => ({
+    tree: t,
+    shot: img,
+    label: plain,
+    ...Object.fromEntries(secrets),
+  }));
 
 function collect(json: string, re: RegExp): string[] {
   return [...new Set(json.match(re) ?? [])];
@@ -91,28 +118,34 @@ describe('decisionLog redaction properties', () => {
   it('**Feature: agent-decision-rework, Property 20: Decision_Log never contains keys, credentials, or raw image bytes** (logger)', async () => {
     // **Validates: Requirements 8.7**
     await fc.assert(
-      fc.asyncProperty(secretValue, secretValue, imageValue, plainValue, async (pw, key, img, plain) => {
-        const { trace, calls } = fakeTrace();
-        const log = createDecisionLogger(trace);
-        const facts = { username: plain, password: pw, openAiApiKey: key, shot: img };
-        const out: PlannerOutput = {
-          actions: [],
-          note: plain,
-          blockerClaim: { type: 'captcha', evidenceRef: 'r1' },
-          // extra field a careless caller might attach; must never leak even if logged
-          ...({ facts } as object),
-        } as PlannerOutput;
+      fc.asyncProperty(
+        secretValue,
+        secretValue,
+        imageValue,
+        plainValue,
+        async (pw, key, img, plain) => {
+          const { trace, calls } = fakeTrace();
+          const log = createDecisionLogger(trace);
+          const facts = { username: plain, password: pw, openAiApiKey: key, shot: img };
+          const out: PlannerOutput = {
+            actions: [],
+            note: plain,
+            blockerClaim: { type: 'captcha', evidenceRef: 'r1' },
+            // extra field a careless caller might attach; must never leak even if logged
+            ...({ facts } as object),
+          } as PlannerOutput;
 
-        await log.plannerDecision(1, 'n1', out, 'primary' as never, 'https://example.com');
-        await log.blockerClaimed('n1', { type: 'captcha', evidenceRef: 'r1' }, facts);
+          await log.plannerDecision(1, 'n1', out, 'primary' as never, 'https://example.com');
+          await log.blockerClaimed('n1', { type: 'captcha', evidenceRef: 'r1' }, facts);
 
-        expect(calls.length).toBe(2);
-        const dump = JSON.stringify(calls);
-        expect(dump).not.toContain(pw);
-        expect(dump).not.toContain(key);
-        expect(dump).not.toContain(img.slice(img.indexOf(',') + 1));
-        expect(dump).toContain(plain);
-      }),
+          expect(calls.length).toBe(2);
+          const dump = JSON.stringify(calls);
+          expect(dump).not.toContain(pw);
+          expect(dump).not.toContain(key);
+          expect(dump).not.toContain(img.slice(img.indexOf(',') + 1));
+          expect(dump).toContain(plain);
+        },
+      ),
       { numRuns: 100 },
     );
   });

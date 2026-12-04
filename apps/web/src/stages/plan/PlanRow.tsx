@@ -22,7 +22,14 @@ export interface PlanRowProps {
  * and label, name, and a skip note. Skipped rows dim and a strike line draws
  * across the name. Rows slide in when they enter the plan (mount).
  */
-export function PlanRow({ p, label, onToggle, takenNote = 'already taken', index = 0, sealed = false }: PlanRowProps) {
+export function PlanRow({
+  p,
+  label,
+  onToggle,
+  takenNote = 'already taken',
+  index = 0,
+  sealed = false,
+}: PlanRowProps) {
   const state = SPIRIT_STATES[p.availability];
   const skippable = p.availability === 'taken' || p.availability === 'invalid';
   const skipped = !p.willAttempt;

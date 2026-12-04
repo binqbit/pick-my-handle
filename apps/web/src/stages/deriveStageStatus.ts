@@ -5,7 +5,12 @@
  * `LaunchContext` and the pipeline nodes cached from the agent's `pipeline` /
  * `pipelineNode` events. Identical inputs always produce identical output.
  */
-import type { AvailabilityResult, LaunchPlan, PipelineNodeView, PreparationConfig } from '@pmh/core';
+import type {
+  AvailabilityResult,
+  LaunchPlan,
+  PipelineNodeView,
+  PreparationConfig,
+} from '@pmh/core';
 import { STAGES } from './stages.js';
 import type { StageId } from './stages.js';
 
@@ -108,7 +113,9 @@ export function unmetPrerequisite(
     case 'prepare':
       return 'Confirm your plan first.';
     case 'launch':
-      return p.planDone ? 'Finish preparation first.' : 'Confirm your plan and finish preparation first.';
+      return p.planDone
+        ? 'Finish preparation first.'
+        : 'Confirm your plan and finish preparation first.';
     case 'brand':
     case 'security':
     case 'registry':

@@ -18,7 +18,14 @@ export interface StageHeaderProps extends Omit<HTMLAttributes<HTMLElement>, 'tit
  * shell can move focus to it after navigation, and carries
  * `view-transition-name: page-title` for page transitions.
  */
-export function StageHeader({ stage, title, subtitle, aside, className, ...rest }: StageHeaderProps) {
+export function StageHeader({
+  stage,
+  title,
+  subtitle,
+  aside,
+  className,
+  ...rest
+}: StageHeaderProps) {
   const def = STAGES.find((s) => s.id === stage) ?? STAGES[0]!;
   return (
     <header

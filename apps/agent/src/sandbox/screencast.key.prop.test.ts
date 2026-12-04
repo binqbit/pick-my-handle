@@ -27,10 +27,29 @@ function makeFake(): { sandbox: BrowserSandbox; calls: Call[] } {
 
 // Keys present in screencast.ts KEY_MAP (not exported, mirrored here).
 const KNOWN_KEYS = [
-  'Backspace', 'Tab', 'Enter', 'Escape', 'Delete',
-  'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown',
-  'Home', 'End', 'PageUp', 'PageDown',
-  'Control', 'Shift', 'Alt', 'Meta', ' ', 'a', 'c', 'v', 'x', 'z',
+  'Backspace',
+  'Tab',
+  'Enter',
+  'Escape',
+  'Delete',
+  'ArrowLeft',
+  'ArrowUp',
+  'ArrowRight',
+  'ArrowDown',
+  'Home',
+  'End',
+  'PageUp',
+  'PageDown',
+  'Control',
+  'Shift',
+  'Alt',
+  'Meta',
+  ' ',
+  'a',
+  'c',
+  'v',
+  'x',
+  'z',
 ];
 
 const keyArb = fc.oneof(
@@ -60,7 +79,13 @@ describe('Screencast keyboard forwarding', () => {
           const [down = {}, up = {}] = calls.map((c) => c.params ?? {});
           expect(down.type).toBe('rawKeyDown');
           expect(up.type).toBe('keyUp');
-          for (const field of ['key', 'code', 'windowsVirtualKeyCode', 'nativeVirtualKeyCode', 'modifiers']) {
+          for (const field of [
+            'key',
+            'code',
+            'windowsVirtualKeyCode',
+            'nativeVirtualKeyCode',
+            'modifiers',
+          ]) {
             expect(down[field]).toEqual(up[field]);
           }
           expect(down.key).toBe(key);

@@ -144,7 +144,10 @@ function isSpace(key: string): boolean {
 }
 
 /** Put `nodes` back in `order`; nodes that appeared meanwhile keep their relative order at the end. */
-function restoreOrder(nodes: readonly PipelineNodeView[], order: readonly string[]): PipelineNodeView[] {
+function restoreOrder(
+  nodes: readonly PipelineNodeView[],
+  order: readonly string[],
+): PipelineNodeView[] {
   const byId = new Map(nodes.map((n) => [n.nodeId, n] as const));
   const restored = order.flatMap((id) => {
     const n = byId.get(id);

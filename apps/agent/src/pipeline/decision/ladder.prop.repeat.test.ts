@@ -18,7 +18,9 @@ const text = fc.string({ minLength: 1, maxLength: 12 });
 
 const actionArb: fc.Arbitrary<FormActionCmd> = fc.record(
   {
-    kind: fc.constantFrom('fill', 'select', 'click', 'scroll') as fc.Arbitrary<FormActionCmd['kind']>,
+    kind: fc.constantFrom('fill', 'select', 'click', 'scroll') as fc.Arbitrary<
+      FormActionCmd['kind']
+    >,
     ref: text,
     value: text,
     dy: fc.integer({ min: -2000, max: 2000 }),

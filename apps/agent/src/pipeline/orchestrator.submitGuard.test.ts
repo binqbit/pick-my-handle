@@ -15,7 +15,14 @@ import { sandboxPageState, type SubmitGuardTimer } from '../sandbox/submitGuard.
 import { handleConfirmSubmit, reconnectReport } from '../server.js';
 import { PipelineOrchestrator } from './orchestrator.js';
 import { SUBMIT_UNKNOWN_NOTE, type SubmitGate } from './decision/pipeline.js';
-import { DRIVE_EXTRA, brandProfile, buttonItem, fakeSandbox, inputItem, makeAgent } from './decision/pipeline.testkit.js';
+import {
+  DRIVE_EXTRA,
+  brandProfile,
+  buttonItem,
+  fakeSandbox,
+  inputItem,
+  makeAgent,
+} from './decision/pipeline.testkit.js';
 
 /** Manual timer: `fire()` runs every pending callback. */
 function manualTimer(): SubmitGuardTimer & { fire(): void } {
@@ -35,7 +42,9 @@ function manualTimer(): SubmitGuardTimer & { fire(): void } {
   };
 }
 
-function recordingGate(verdicts: Array<'allowed' | 'wait' | 'blocked'>): SubmitGate & { resolved: string[]; asked: number } {
+function recordingGate(
+  verdicts: Array<'allowed' | 'wait' | 'blocked'>,
+): SubmitGate & { resolved: string[]; asked: number } {
   const gate = {
     resolved: [] as string[],
     asked: 0,
@@ -52,7 +61,9 @@ describe('decision pipeline: submit gate', () => {
       effects: { 'click:pmh2': (s) => void (s.url = 'https://example.test/step2') },
     });
   const clickNextOnce = (call: { index: number }) =>
-    call.index === 0 ? { actions: [{ kind: 'click' as const, ref: 'pmh2' }] } : { actions: [], done: true };
+    call.index === 0
+      ? { actions: [{ kind: 'click' as const, ref: 'pmh2' }] }
+      : { actions: [], done: true };
 
   it('asks the gate before a submit click and resolves accepted when the page moves on', async () => {
     const fake = page();
@@ -127,12 +138,19 @@ function harness() {
       return false;
     },
     currentUrl: () => 'https://mail.test/signup/step2',
-    getPage: () => ({ mainFrame: () => ({ name: () => '', url: () => 'https://mail.test/signup/step2' }) }),
+    getPage: () => ({
+      mainFrame: () => ({ name: () => '', url: () => 'https://mail.test/signup/step2' }),
+    }),
     async visibleText() {
       return '';
     },
     async snapshot() {
-      return { sessionId: 's', service: 'email', storageState: { cookies: [], origins: [] }, lastUrl: 'about:blank' };
+      return {
+        sessionId: 's',
+        service: 'email',
+        storageState: { cookies: [], origins: [] },
+        lastUrl: 'about:blank',
+      };
     },
   };
   const manager = {
@@ -142,7 +160,12 @@ function harness() {
     get: () => sandbox,
   } as unknown as SandboxManager;
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-guard-'));
-  const orch = new PipelineOrchestrator(manager, (e) => events.push(e), { openAiApiKey: null, openAiModel: 'test' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    (e) => events.push(e),
+    { openAiApiKey: null, openAiModel: 'test' },
+    dataDir,
+  );
   const timer = manualTimer();
   orch.submitGuardTimer = timer;
   const drives: unknown[] = [];
@@ -159,7 +182,8 @@ function harness() {
     },
     getLastHandoff: () => undefined,
   });
-  const gate = () => internals.submitGateFor(internals.nodes.find((n) => n.id === 'foundation:email'));
+  const gate = () =>
+    internals.submitGateFor(internals.nodes.find((n) => n.id === 'foundation:email'));
   return { orch, events, timer, gate, drives };
 }
 
@@ -172,7 +196,9 @@ describe('orchestrator + server: guard wiring', () => {
     await h.orch.launch('acme', PREP, [], []).catch(() => undefined);
 
     // Node paused for the user's confirmation.
-    expect(h.events.some((e) => e.type === 'submitOutcomeUnknown' && e.service === VIEW)).toBe(true);
+    expect(h.events.some((e) => e.type === 'submitOutcomeUnknown' && e.service === VIEW)).toBe(
+      true,
+    );
 
     // A submit goes through the node's guard; no result within 30 s.
     expect(h.gate().allow()).toBe('allowed');
@@ -204,16 +230,25 @@ describe('orchestrator + server: guard wiring', () => {
 
     const sent: AgentToUi[] = [];
     const driver = {
-      confirmSubmitOutcome: (v: string, o: 'accepted' | 'rejected') => h.orch.confirmSubmitOutcome(v, o, 'acme', PREP),
+      confirmSubmitOutcome: (v: string, o: 'accepted' | 'rejected') =>
+        h.orch.confirmSubmitOutcome(v, o, 'acme', PREP),
     };
-    await handleConfirmSubmit(driver, { type: 'confirmSubmitOutcome', service: VIEW, outcome: 'accepted' }, sent.push.bind(sent));
+    await handleConfirmSubmit(
+      driver,
+      { type: 'confirmSubmitOutcome', service: VIEW, outcome: 'accepted' },
+      sent.push.bind(sent),
+    );
     expect(sent).toEqual([]);
     expect(h.orch.reconnectView(VIEW)?.submitState).toBe('accepted');
     await new Promise((r) => setTimeout(r, 20));
     expect(h.drives.length).toBe(2); // resumed once
 
     // A second confirmation has nothing to confirm.
-    await handleConfirmSubmit(driver, { type: 'confirmSubmitOutcome', service: VIEW, outcome: 'rejected' }, sent.push.bind(sent));
+    await handleConfirmSubmit(
+      driver,
+      { type: 'confirmSubmitOutcome', service: VIEW, outcome: 'rejected' },
+      sent.push.bind(sent),
+    );
     expect(sent[0]).toMatchObject({ type: 'navigationError', service: VIEW });
   });
 
@@ -227,7 +262,11 @@ describe('orchestrator + server: guard wiring', () => {
     const h = harness();
     await h.orch.launch('acme', PREP, [], []).catch(() => undefined);
     h.gate().allow();
-    const internals = h.orch as unknown as { submitGuards: Map<string, unknown>; setStatus(n: unknown, s: string, d: string): void; nodes: Array<{ id: string }> };
+    const internals = h.orch as unknown as {
+      submitGuards: Map<string, unknown>;
+      setStatus(n: unknown, s: string, d: string): void;
+      nodes: Array<{ id: string }>;
+    };
     internals.setStatus(internals.nodes[0], 'done', 'ok');
     expect(internals.submitGuards.has('foundation:email')).toBe(false);
     expect(h.orch.reconnectView(VIEW)?.submitState).toBe('idle');

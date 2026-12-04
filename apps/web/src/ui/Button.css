@@ -16,7 +16,8 @@
     --btn-fg: #1a0d04;
     --btn-edge: rgb(255 214 170 / 0.55);
     --btn-glow: rgb(255 122 26 / 0.55);
-    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
+    --btn-shadow:
+      0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
       0 6px 18px -6px rgb(255 122 26 / 0.55);
 
     position: relative;
@@ -58,9 +59,15 @@
     border-radius: inherit;
     pointer-events: none;
     background:
-      radial-gradient(120px circle at var(--mx, 50%) var(--my, 0%), rgb(255 255 255 / 0.28), transparent 60%),
+      radial-gradient(
+        120px circle at var(--mx, 50%) var(--my, 0%),
+        rgb(255 255 255 / 0.28),
+        transparent 60%
+      ),
       var(--grain);
-    background-size: auto, 160px 160px;
+    background-size:
+      auto,
+      160px 160px;
     mix-blend-mode: overlay;
     opacity: 0.35;
     transition: opacity var(--d-fast) var(--ease-out);
@@ -86,8 +93,12 @@
     transform: translate3d(0, calc(-1px * var(--motion-k)), 0);
     filter: none;
   }
-  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::after { opacity: 1; }
-  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::before { opacity: 0.7; }
+  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::after {
+    opacity: 1;
+  }
+  .ui-btn[data-variant].pmh-btn:hover:not([aria-disabled='true'], :disabled)::before {
+    opacity: 0.7;
+  }
 
   /* Press feedback stays under reduced motion: it is feedback, not decoration. */
   .ui-btn[data-variant].pmh-btn:active:not([aria-disabled='true'], :disabled) {
@@ -95,7 +106,9 @@
     transition-duration: var(--d-instant);
   }
 
-  .ui-btn[data-variant].pmh-btn:focus-visible::after { opacity: 0.8; }
+  .ui-btn[data-variant].pmh-btn:focus-visible::after {
+    opacity: 0.8;
+  }
 
   /* ── Variants ───────────────────────────────────────────────────────── */
   .ui-btn.ui-btn--secondary.pmh-btn {
@@ -103,7 +116,8 @@
     --btn-fg: #14061f;
     --btn-edge: rgb(236 200 255 / 0.55);
     --btn-glow: rgb(180 92 255 / 0.55);
-    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
+    --btn-shadow:
+      0 1px 0 rgb(255 255 255 / 0.25) inset, 0 -2px 0 rgb(0 0 0 / 0.22) inset,
       0 6px 18px -6px rgb(180 92 255 / 0.55);
   }
 
@@ -115,15 +129,21 @@
     --btn-shadow: none;
     border-color: var(--void-400);
   }
-  .ui-btn.ui-btn--ghost.pmh-btn::before { mix-blend-mode: normal; opacity: 0; }
-  .ui-btn.ui-btn--ghost.pmh-btn:hover:not([aria-disabled='true'], :disabled)::before { opacity: 0.25; }
+  .ui-btn.ui-btn--ghost.pmh-btn::before {
+    mix-blend-mode: normal;
+    opacity: 0;
+  }
+  .ui-btn.ui-btn--ghost.pmh-btn:hover:not([aria-disabled='true'], :disabled)::before {
+    opacity: 0.25;
+  }
 
   .ui-btn.ui-btn--danger.pmh-btn {
     --btn-bg: linear-gradient(135deg, #ff7a86, var(--state-taken) 55%, #b3122a);
     --btn-fg: #1f0307;
     --btn-edge: rgb(255 190 196 / 0.6);
     --btn-glow: rgb(255 77 94 / 0.55);
-    --btn-shadow: 0 1px 0 rgb(255 255 255 / 0.22) inset, 0 -2px 0 rgb(0 0 0 / 0.25) inset,
+    --btn-shadow:
+      0 1px 0 rgb(255 255 255 / 0.22) inset, 0 -2px 0 rgb(0 0 0 / 0.25) inset,
       0 6px 18px -6px rgb(255 77 94 / 0.5);
   }
 
@@ -150,7 +170,9 @@
     gap: inherit;
     transition: opacity var(--d-fast) var(--ease-out);
   }
-  .ui-btn[data-variant].pmh-btn .ui-btn__icon { flex: none; }
+  .ui-btn[data-variant].pmh-btn .ui-btn__icon {
+    flex: none;
+  }
 
   /* Loading: the label stays (accessible name, width) but is not painted. */
   .ui-btn.is-loading[data-variant].pmh-btn {
@@ -158,8 +180,12 @@
     transform: none;
     filter: none;
   }
-  .ui-btn.is-loading[data-variant].pmh-btn::after { opacity: 0.6; }
-  .ui-btn.is-loading.pmh-btn .ui-btn__label { opacity: 0; }
+  .ui-btn.is-loading[data-variant].pmh-btn::after {
+    opacity: 0.6;
+  }
+  .ui-btn.is-loading.pmh-btn .ui-btn__label {
+    opacity: 0;
+  }
   .ui-btn[data-variant].pmh-btn .ui-btn__spinner {
     position: absolute;
     inset: 0;
@@ -183,6 +209,8 @@
       color: ButtonText;
     }
     .ui-btn[data-variant].pmh-btn::before,
-    .ui-btn[data-variant].pmh-btn::after { display: none; }
+    .ui-btn[data-variant].pmh-btn::after {
+      display: none;
+    }
   }
 }

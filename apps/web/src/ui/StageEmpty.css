@@ -43,7 +43,9 @@
     border-radius: 50%;
     border: var(--border-w) solid rgb(255 255 255 / 0.08);
     background: radial-gradient(circle, rgb(255 255 255 / 0.07) 0%, transparent 68%);
-    box-shadow: 0 0 36px -8px var(--stage-glow), inset 0 0 20px -10px var(--stage-glow);
+    box-shadow:
+      0 0 36px -8px var(--stage-glow),
+      inset 0 0 20px -10px var(--stage-glow);
     /* A few breaths after the sigil draws on, then still (not a live indicator). */
     animation: m-breathe 4.8s var(--ease-inout) var(--d-slow) 3;
   }
@@ -59,7 +61,9 @@
   }
 
   /* Locked: muted ember glow, and the padlock shakes once after drawing on. */
-  .ui-stage-empty--locked .ui-stage-empty__sigil { color: var(--pumpkin-300); }
+  .ui-stage-empty--locked .ui-stage-empty__sigil {
+    color: var(--pumpkin-300);
+  }
   .ui-stage-empty--locked .ui-stage-empty__icon {
     animation: m-shake var(--d-base) var(--ease-out) calc(var(--d-ritual) + 120ms) 1 both;
   }
@@ -95,25 +99,45 @@
     line-height: var(--lh-body);
     color: var(--ink-300);
   }
-  .ui-stage-empty__text > p { margin: 0; }
+  .ui-stage-empty__text > p {
+    margin: 0;
+  }
 
-  .ui-stage-empty__action { margin-block-start: var(--s-3); }
+  .ui-stage-empty__action {
+    margin-block-start: var(--s-3);
+  }
 
   /* Reduced motion: fade only; no rise, draw-on, shake, or breathing. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-stage-empty { animation-name: m-fade-in; }
+    :root:not([data-motion='full']) .ui-stage-empty {
+      animation-name: m-fade-in;
+    }
     :root:not([data-motion='full']) .ui-stage-empty__halo,
     :root:not([data-motion='full']) .ui-stage-empty__icon,
-    :root:not([data-motion='full']) .ui-stage-empty__icon path { animation: none; }
+    :root:not([data-motion='full']) .ui-stage-empty__icon path {
+      animation: none;
+    }
   }
-  :root[data-motion='reduce'] .ui-stage-empty { animation-name: m-fade-in; }
+  :root[data-motion='reduce'] .ui-stage-empty {
+    animation-name: m-fade-in;
+  }
   :root[data-motion='reduce'] .ui-stage-empty__halo,
   :root[data-motion='reduce'] .ui-stage-empty__icon,
-  :root[data-motion='reduce'] .ui-stage-empty__icon path { animation: none; }
+  :root[data-motion='reduce'] .ui-stage-empty__icon path {
+    animation: none;
+  }
 
   @media (forced-colors: active) {
-    .ui-stage-empty { border-color: CanvasText; box-shadow: none; }
-    .ui-stage-empty__title { color: CanvasText; background: none; }
-    .ui-stage-empty__icon { filter: none; }
+    .ui-stage-empty {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    .ui-stage-empty__title {
+      color: CanvasText;
+      background: none;
+    }
+    .ui-stage-empty__icon {
+      filter: none;
+    }
   }
 }

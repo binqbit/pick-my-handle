@@ -93,9 +93,12 @@ const urlArb = fc.constantFrom(
   'https://example.test/verify?x=1',
   'about:blank',
 );
-const probeArb = fc.option(fc.constantFrom('https://example.test/settings', 'https://example.test/me'), {
-  nil: null,
-});
+const probeArb = fc.option(
+  fc.constantFrom('https://example.test/settings', 'https://example.test/me'),
+  {
+    nil: null,
+  },
+);
 const scenarioArb: fc.Arbitrary<Scenario> = fc.record({
   url: urlArb,
   blocker: fc.boolean(),
@@ -111,7 +114,10 @@ describe('Property 18: completion check precedes with fresh analysis and verific
     await fc.assert(
       fc.asyncProperty(scenarioArb, async (sc) => {
         const env = makeEnv(sc);
-        const res = await checkAccountUsable(env.sandbox, { probeUrl: sc.probeUrl, looksSignedIn: env.looksSignedIn });
+        const res = await checkAccountUsable(env.sandbox, {
+          probeUrl: sc.probeUrl,
+          looksSignedIn: env.looksSignedIn,
+        });
         if (res.ok) {
           const d = env.events.indexOf('describe');
           const c = env.events.indexOf('collect');
@@ -131,7 +137,10 @@ describe('Property 18: completion check precedes with fresh analysis and verific
     await fc.assert(
       fc.asyncProperty(scenarioArb, async (sc) => {
         const env = makeEnv(sc);
-        const res = await checkAccountUsable(env.sandbox, { probeUrl: sc.probeUrl, looksSignedIn: env.looksSignedIn });
+        const res = await checkAccountUsable(env.sandbox, {
+          probeUrl: sc.probeUrl,
+          looksSignedIn: env.looksSignedIn,
+        });
         if (sc.blocker || sc.error || !sc.signedIn) expect(res.ok).toBe(false);
         if (sc.blocker || sc.error) expect(env.events).not.toContain('looksSignedIn');
         else expect(env.events).toContain('looksSignedIn');
@@ -144,7 +153,10 @@ describe('Property 18: completion check precedes with fresh analysis and verific
     await fc.assert(
       fc.asyncProperty(scenarioArb, async (sc) => {
         const env = makeEnv(sc);
-        await checkAccountUsable(env.sandbox, { probeUrl: sc.probeUrl, looksSignedIn: env.looksSignedIn });
+        await checkAccountUsable(env.sandbox, {
+          probeUrl: sc.probeUrl,
+          looksSignedIn: env.looksSignedIn,
+        });
         if (env.navigations.length > 0) {
           expect(sc.probeUrl).not.toBeNull();
           expect(sc.error).toBe(false);

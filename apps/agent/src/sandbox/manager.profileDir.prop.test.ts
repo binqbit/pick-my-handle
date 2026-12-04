@@ -18,7 +18,9 @@ const workspaceIdArb = fc.oneof(
   fc.string({ maxLength: 40 }),
   fc.stringMatching(/^[A-Za-z0-9._-]{0,20}$/),
   fc
-    .array(fc.constantFrom('a', 'Z', '0', '.', '-', '_', '/', ' ', 'ї', '..', '\\', ':'), { maxLength: 12 })
+    .array(fc.constantFrom('a', 'Z', '0', '.', '-', '_', '/', ' ', 'ї', '..', '\\', ':'), {
+      maxLength: 12,
+    })
     .map((parts) => parts.join('')),
 );
 

@@ -1,9 +1,9 @@
-import { describe, expect, it } from "vitest";
-import fc from "fast-check";
-import { generatePassword } from "./password.js";
+import { describe, expect, it } from 'vitest';
+import fc from 'fast-check';
+import { generatePassword } from './password.js';
 
-describe("generatePassword", () => {
-  it("honours the requested length with a floor of 12", () => {
+describe('generatePassword', () => {
+  it('honours the requested length with a floor of 12', () => {
     fc.assert(
       fc.property(fc.integer({ min: -5, max: 64 }), (len) => {
         const pw = generatePassword(len);
@@ -12,7 +12,7 @@ describe("generatePassword", () => {
     );
   });
 
-  it("always contains at least one lower, upper, digit, and symbol", () => {
+  it('always contains at least one lower, upper, digit, and symbol', () => {
     fc.assert(
       fc.property(fc.integer({ min: 12, max: 48 }), (len) => {
         const pw = generatePassword(len);
@@ -24,7 +24,7 @@ describe("generatePassword", () => {
     );
   });
 
-  it("avoids ambiguous characters (0/1/l/o/I/O)", () => {
+  it('avoids ambiguous characters (0/1/l/o/I/O)', () => {
     fc.assert(
       fc.property(fc.integer({ min: 12, max: 48 }), (len) => {
         const pw = generatePassword(len);
@@ -33,7 +33,7 @@ describe("generatePassword", () => {
     );
   });
 
-  it("produces distinct values across calls (effectively unique)", () => {
+  it('produces distinct values across calls (effectively unique)', () => {
     const seen = new Set<string>();
     for (let i = 0; i < 200; i++) seen.add(generatePassword(20));
     expect(seen.size).toBe(200);

@@ -67,7 +67,8 @@ describe('launchConfig Launch_Args', () => {
   });
 
   it('no GPU/ANGLE backend override is in the closed set (WebGL stays native)', () => {
-    for (const a of ALLOWED_LAUNCH_ARGS) expect(a).not.toMatch(/swiftshader|--use-angle|--use-gl|--disable-gpu|--ignore-gpu/);
+    for (const a of ALLOWED_LAUNCH_ARGS)
+      expect(a).not.toMatch(/swiftshader|--use-angle|--use-gl|--disable-gpu|--ignore-gpu/);
   });
 
   it('the Chrome window fits inside the Xvfb screen at device scale 1', () => {
@@ -77,7 +78,12 @@ describe('launchConfig Launch_Args', () => {
     expect(h).toBeLessThanOrEqual(XVFB_SCREEN.height);
     expect(ALLOWED_LAUNCH_ARGS).toContain('--window-position=0,0');
     const xargs = buildXvfbArgs(':123');
-    expect(xargs.slice(0, 4)).toEqual([':123', '-screen', '0', `${XVFB_SCREEN.width}x${XVFB_SCREEN.height}x24`]);
+    expect(xargs.slice(0, 4)).toEqual([
+      ':123',
+      '-screen',
+      '0',
+      `${XVFB_SCREEN.width}x${XVFB_SCREEN.height}x24`,
+    ]);
     // 96 DPI → devicePixelRatio 1, so screen.width/height equal the Xvfb size.
     expect(xargs[xargs.indexOf('-dpi') + 1]).toBe('96');
     expect(xargs).toContain('-nolisten');
@@ -108,7 +114,12 @@ describe('launchConfig Launch_Args', () => {
           expect(args.slice(2, 2 + buildLaunchArgs(mode).length)).toEqual(buildLaunchArgs(mode));
           for (const a of args) {
             expect(isAllowedSpawnArg(a, { proxy: !!proxy, locale: !!lang })).toBe(true);
-            expect(['--no-sandbox', '--disable-setuid-sandbox', '--user-agent', '--remote-debugging-pipe']).not.toContain(flagName(a));
+            expect([
+              '--no-sandbox',
+              '--disable-setuid-sandbox',
+              '--user-agent',
+              '--remote-debugging-pipe',
+            ]).not.toContain(flagName(a));
           }
           expect(args.some((a) => a.startsWith('--proxy-server='))).toBe(!!proxy);
           expect(args.some((a) => a.startsWith('--lang='))).toBe(!!lang);

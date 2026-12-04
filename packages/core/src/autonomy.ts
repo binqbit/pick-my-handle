@@ -1,14 +1,14 @@
-import type { AutomationStep, AutonomyLevel, HumanReason } from "./types.js";
+import type { AutomationStep, AutonomyLevel, HumanReason } from './types.js';
 
 /**
  * Secret-bearing human reasons. A step tied to any of these is NEVER automated:
  * the human performs it in the visible browser. (Properties 9 & 10)
  */
 const SECRET_REASONS: ReadonlySet<HumanReason> = new Set<HumanReason>([
-  "credentials", // username / password entry
-  "code", // OTP / 2FA / verification code
-  "payment", // card details
-  "captcha", // bot-check solving
+  'credentials', // username / password entry
+  'code', // OTP / 2FA / verification code
+  'payment', // card details
+  'captcha', // bot-check solving
 ]);
 
 /**
@@ -19,7 +19,7 @@ const SECRET_REASONS: ReadonlySet<HumanReason> = new Set<HumanReason>([
  */
 export function isSecretStep(step: AutomationStep): boolean {
   return (
-    step.kind === "humanHandoff" &&
+    step.kind === 'humanHandoff' &&
     step.humanReason !== undefined &&
     SECRET_REASONS.has(step.humanReason)
   );
@@ -34,12 +34,12 @@ export function isSecretStep(step: AutomationStep): boolean {
  *   - everything else (navigate/fillNonSecret/submit)   => "AUTO"
  */
 export function classifyAutonomy(step: AutomationStep): AutonomyLevel {
-  if (step.kind === "humanHandoff") {
-    if (isSecretStep(step)) return "USER_REQUIRED";
+  if (step.kind === 'humanHandoff') {
+    if (isSecretStep(step)) return 'USER_REQUIRED';
     // Any non-secret handoff (e.g. deviceVerification, noKey) still needs the human.
-    return "USER_DECISION";
+    return 'USER_DECISION';
   }
-  return "AUTO";
+  return 'AUTO';
 }
 
 /**
@@ -48,5 +48,5 @@ export function classifyAutonomy(step: AutomationStep): AutonomyLevel {
  * @postcondition true iff classifyAutonomy(step) === "AUTO". (Property 10)
  */
 export function mayAutoExecute(step: AutomationStep): boolean {
-  return classifyAutonomy(step) === "AUTO";
+  return classifyAutonomy(step) === 'AUTO';
 }

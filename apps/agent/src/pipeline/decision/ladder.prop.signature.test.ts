@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { LADDER_ORDER, advance, initLadder, isExhausted, restart, type LadderState } from './ladder.js';
+import {
+  LADDER_ORDER,
+  advance,
+  initLadder,
+  isExhausted,
+  restart,
+  type LadderState,
+} from './ladder.js';
 import type { FormActionCmd } from './types.js';
 
 const EXHAUSTED = LADDER_ORDER.length;

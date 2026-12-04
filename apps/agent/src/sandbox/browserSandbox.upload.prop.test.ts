@@ -17,7 +17,9 @@ afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const avatarArb: fc.Arbitrary<BrandAvatar> = fc.record({
   mime: fc.constantFrom('image/png' as const, 'image/jpeg' as const),
-  dataBase64: fc.uint8Array({ minLength: 1, maxLength: 256 }).map((b) => Buffer.from(b).toString('base64')),
+  dataBase64: fc
+    .uint8Array({ minLength: 1, maxLength: 256 })
+    .map((b) => Buffer.from(b).toString('base64')),
   source: fc.constantFrom('generated' as const, 'custom' as const),
 });
 

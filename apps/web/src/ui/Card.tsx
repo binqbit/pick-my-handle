@@ -20,7 +20,15 @@ export interface CardProps extends HTMLAttributes<HTMLElement> {
 
 /** Surface container. Keeps the legacy `.pmh-card` alias for flat/raised cards. */
 export const Card = forwardRef<HTMLElement, CardProps>(function Card(
-  { surface = 'raised', interactive = false, spotlight = false, as: Tag = 'div', className, children, ...rest },
+  {
+    surface = 'raised',
+    interactive = false,
+    spotlight = false,
+    as: Tag = 'div',
+    className,
+    children,
+    ...rest
+  },
   ref,
 ) {
   return (

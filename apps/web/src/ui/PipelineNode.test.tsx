@@ -5,7 +5,12 @@ import type { PipelineNodeView } from '@pmh/core';
 import { describe, expect, it, vi } from 'vitest';
 import { isMovable } from '../stages/launch/reorder';
 import { PipelineNode } from './PipelineNode';
-import { PIPELINE_STATES, PIPELINE_STATUSES, REORDER_INSTRUCTIONS, type PipelineStatus } from './pipelineStates';
+import {
+  PIPELINE_STATES,
+  PIPELINE_STATUSES,
+  REORDER_INSTRUCTIONS,
+  type PipelineStatus,
+} from './pipelineStates';
 
 function node(status: PipelineStatus, extra: Partial<PipelineNodeView> = {}): PipelineNodeView {
   return {
@@ -19,7 +24,10 @@ function node(status: PipelineStatus, extra: Partial<PipelineNodeView> = {}): Pi
   } as PipelineNodeView;
 }
 
-function renderNode(status: PipelineStatus, props: Partial<Parameters<typeof PipelineNode>[0]> = {}) {
+function renderNode(
+  status: PipelineStatus,
+  props: Partial<Parameters<typeof PipelineNode>[0]> = {},
+) {
   return render(
     <PipelineNode node={node(status)} viewing={false} movable={isMovable(status)} {...props} />,
   );
@@ -65,10 +73,14 @@ describe('PipelineNode', () => {
   it('only live statuses loop', () => {
     const looping = PIPELINE_STATUSES.filter((s) => PIPELINE_STATES[s].loop);
     expect(looping).toEqual(['working', 'waitingForAgent', 'needsHuman']);
-    const css = readFileSync(resolve(__dirname, 'PipelineNode.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const css = readFileSync(resolve(__dirname, 'PipelineNode.css'), 'utf8').replace(
+      /\/\*[\s\S]*?\*\//g,
+      '',
+    );
     const infiniteRules = css.split('}').filter((r) => r.includes('infinite'));
     expect(infiniteRules.length).toBeGreaterThan(0);
-    for (const rule of infiniteRules) expect(rule).toMatch(/data-status='(working|waitingForAgent|needsHuman)'/);
+    for (const rule of infiniteRules)
+      expect(rule).toMatch(/data-status='(working|waitingForAgent|needsHuman)'/);
     expect(css).toMatch(/:root\[data-motion='reduce'\] \.ui-pipe \* ?,/);
   });
 
@@ -85,8 +97,20 @@ describe('PipelineNode', () => {
     expect(onGripKeyDown).toHaveBeenCalledTimes(2);
     expect(onGripKeyDown.mock.calls[1]![0].key).toBe('ArrowDown');
 
-    rerender(<PipelineNode node={node('queued')} viewing={false} movable grabbed dropTarget handlers={{ onGripKeyDown }} />);
-    expect(screen.getByRole('button', { name: 'Reorder GitHub' })).toHaveAttribute('aria-pressed', 'true');
+    rerender(
+      <PipelineNode
+        node={node('queued')}
+        viewing={false}
+        movable
+        grabbed
+        dropTarget
+        handlers={{ onGripKeyDown }}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Reorder GitHub' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
     expect(screen.getByRole('article')).toHaveClass('is-grabbed', 'is-drop-target');
   });
 
@@ -130,7 +154,13 @@ describe('PipelineNode', () => {
   });
 
   it('wires actions to handlers and respects stopped / online / viewing', () => {
-    const h = { onView: vi.fn(), onStop: vi.fn(), onContinue: vi.fn(), onResume: vi.fn(), onStart: vi.fn() };
+    const h = {
+      onView: vi.fn(),
+      onStop: vi.fn(),
+      onContinue: vi.fn(),
+      onResume: vi.fn(),
+      onStart: vi.fn(),
+    };
     const { rerender } = render(
       <PipelineNode node={node('needsHuman')} viewing={false} movable handlers={h} />,
     );
@@ -154,7 +184,9 @@ describe('PipelineNode', () => {
     expect(screen.getByText('live view')).toBeInTheDocument();
     expect(screen.getByRole('article')).toHaveClass('is-viewing');
 
-    rerender(<PipelineNode node={node('queued')} viewing={false} movable online={false} handlers={h} />);
+    rerender(
+      <PipelineNode node={node('queued')} viewing={false} movable online={false} handlers={h} />,
+    );
     expect(screen.getByRole('button', { name: 'Start next' })).toBeDisabled();
   });
 });

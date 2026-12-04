@@ -9,6 +9,7 @@ import {
   type UiToAgent,
 } from '@pmh/core';
 import type { AgentDriver } from './types.js';
+import { errorMessage } from '../shared/errors.js';
 import { SandboxManager } from '../sandbox/manager.js';
 import { CheckpointStore } from '../sandbox/checkpointStore.js';
 import { TraceLogger } from '../debug/trace.js';
@@ -58,7 +59,12 @@ export class DebugAgentDriver implements AgentDriver {
   private pipeline: PipelineOrchestrator | null = null;
   private pipelineCtx: { handle: Handle; prep: PreparationConfig } | null = null;
 
-  private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string; vision?: boolean };
+  private readonly llm: {
+    openAiApiKey: string | null;
+    openAiModel: string;
+    reasoningEffort?: string;
+    vision?: boolean;
+  };
   private readonly dataDir: string;
 
   constructor(opts: {
@@ -110,7 +116,13 @@ export class DebugAgentDriver implements AgentDriver {
         await this.onUserCompleted(msg.taskId, send);
         break;
       case 'launchPipeline':
-        await this.launchPipeline(msg.handle, msg.preparation, msg.services, msg.domains ?? [], send);
+        await this.launchPipeline(
+          msg.handle,
+          msg.preparation,
+          msg.services,
+          msg.domains ?? [],
+          send,
+        );
         break;
       case 'pipelineUserCompleted':
         if (this.pipeline && this.pipelineCtx) {
@@ -118,7 +130,12 @@ export class DebugAgentDriver implements AgentDriver {
           await this.trace.log('user-action', `pipeline node resumed (${mode}): ${msg.nodeId}`, {
             detail: { nodeId: msg.nodeId, mode },
           });
-          await this.pipeline.userCompleted(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep, mode);
+          await this.pipeline.userCompleted(
+            msg.nodeId,
+            this.pipelineCtx.handle,
+            this.pipelineCtx.prep,
+            mode,
+          );
         }
         break;
       case 'pipelineSync':
@@ -128,7 +145,13 @@ export class DebugAgentDriver implements AgentDriver {
         // the live one has no nodes (a launch that errored early).
         if (!this.pipeline || this.pipeline.current().length === 0) {
           try {
-            const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir, this.trace);
+            const p = new PipelineOrchestrator(
+              this.manager,
+              send,
+              this.llm,
+              this.dataDir,
+              this.trace,
+            );
             const ctx = await p.rebuildFromDisk();
             if (ctx) {
               this.pipeline = p;
@@ -136,7 +159,7 @@ export class DebugAgentDriver implements AgentDriver {
               await this.trace.log('reconcile', `rebuilt pipeline from disk for "${ctx.handle}"`);
             }
           } catch (err) {
-            await this.trace.log('error', `pipeline rebuild failed: ${err instanceof Error ? err.message : String(err)}`);
+            await this.trace.log('error', `pipeline rebuild failed: ${errorMessage(err)}`);
           }
         }
         if (this.pipeline && this.pipelineCtx) {
@@ -151,17 +174,26 @@ export class DebugAgentDriver implements AgentDriver {
         break;
       case 'pipelineReorder':
         if (this.pipeline && this.pipelineCtx) {
-          await this.pipeline.reorderPending(msg.order, this.pipelineCtx.handle, this.pipelineCtx.prep);
+          await this.pipeline.reorderPending(
+            msg.order,
+            this.pipelineCtx.handle,
+            this.pipelineCtx.prep,
+          );
         }
         break;
       case 'pipelineStartNode':
         if (this.pipeline && this.pipelineCtx) {
-          await this.pipeline.startNodeNext(msg.nodeId, this.pipelineCtx.handle, this.pipelineCtx.prep);
+          await this.pipeline.startNodeNext(
+            msg.nodeId,
+            this.pipelineCtx.handle,
+            this.pipelineCtx.prep,
+          );
         }
         break;
       case 'resume':
         send({ type: 'agentReady', version: 'pmh-agent/debug' });
-        if (this.pipeline && this.pipelineCtx) await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
+        if (this.pipeline && this.pipelineCtx)
+          await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
         break;
       case 'abort':
         if (isBrandTaskId(msg.taskId)) {
@@ -202,7 +234,11 @@ export class DebugAgentDriver implements AgentDriver {
       }
     }
     if (!this.pipeline || !this.pipelineCtx) {
-      send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'No registered accounts to set up a brand on' });
+      send({
+        type: 'error',
+        taskId: BRAND_RUN_TASK_ID,
+        reason: 'No registered accounts to set up a brand on',
+      });
       return;
     }
     await this.trace.log('user-action', 'brand setup started', {
@@ -219,9 +255,20 @@ export class DebugAgentDriver implements AgentDriver {
     send: (e: AgentToUi) => void,
   ): Promise<void> {
     await this.trace.log('run-start', `pipeline launch for "${handle}"`, {
-      detail: { email: prep.email, registrar: prep.registrar, services: services.length, domains: domains.length },
+      detail: {
+        email: prep.email,
+        registrar: prep.registrar,
+        services: services.length,
+        domains: domains.length,
+      },
     });
-    this.pipeline = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir, this.trace);
+    this.pipeline = new PipelineOrchestrator(
+      this.manager,
+      send,
+      this.llm,
+      this.dataDir,
+      this.trace,
+    );
     this.pipelineCtx = { handle, prep };
     await this.pipeline.launch(handle, prep, services, domains);
   }
@@ -278,14 +325,30 @@ export class DebugAgentDriver implements AgentDriver {
       service,
       taskId,
     );
-    send({ type: 'status', service, kind: 'registration', value: 'inProgress', source: { kind: 'platform', via: 'browser' } });
+    send({
+      type: 'status',
+      service,
+      kind: 'registration',
+      value: 'inProgress',
+      source: { kind: 'platform', via: 'browser' },
+    });
 
     // 1) Restore any prior checkpoint (resume the SAME session).
     const saved = await this.checkpoints.load(service, task.idempotencyKey);
     if (saved) {
-      await this.trace.observe('found a saved checkpoint; will resume the session', { cursor: saved.cursor }, service, taskId);
+      await this.trace.observe(
+        'found a saved checkpoint; will resume the session',
+        { cursor: saved.cursor },
+        service,
+        taskId,
+      );
     }
-    send({ type: 'currentAction', taskId, service, description: saved ? 'Resuming saved session…' : `Opening ${descriptor.displayName}…` });
+    send({
+      type: 'currentAction',
+      taskId,
+      service,
+      description: saved ? 'Resuming saved session…' : `Opening ${descriptor.displayName}…`,
+    });
     const sandbox = await this.manager.getOrCreate(service, saved?.sessionState as never);
 
     // 2) Open the base/profile URL (non-secret, platform-allowed).
@@ -293,7 +356,12 @@ export class DebugAgentDriver implements AgentDriver {
     if (baseUrl.startsWith('http')) {
       await this.trace.act(`navigate to ${baseUrl}`, { url: baseUrl }, service, taskId);
       const res = await sandbox.run({ kind: 'navigate', url: baseUrl });
-      await this.trace.observe(`navigation ${res.ok ? 'ok' : 'failed'}`, { url: res.url, error: res.error }, service, taskId);
+      await this.trace.observe(
+        `navigation ${res.ok ? 'ok' : 'failed'}`,
+        { url: res.url, error: res.error },
+        service,
+        taskId,
+      );
     }
 
     // 3) Reconcile the TRUE account state (recovers missed saves; no duplicates).
@@ -312,11 +380,25 @@ export class DebugAgentDriver implements AgentDriver {
 
     if (rec.accountExists) {
       // Registration already done elsewhere/earlier -> mark done, advance stage.
-      send({ type: 'status', service, kind: 'registration', value: 'done', source: { kind: 'platform', via: 'browser' } });
-      await this.trace.log('state-change', 'registration => done (account already exists)', { taskId, service });
+      send({
+        type: 'status',
+        service,
+        kind: 'registration',
+        value: 'done',
+        source: { kind: 'platform', via: 'browser' },
+      });
+      await this.trace.log('state-change', 'registration => done (account already exists)', {
+        taskId,
+        service,
+      });
     }
     task.stage = rec.resumeStage;
-    await this.trace.think(`resume at stage "${task.stage}" (index ${stageIndex(task.stage)} of ${STAGES.length})`, undefined, service, taskId);
+    await this.trace.think(
+      `resume at stage "${task.stage}" (index ${stageIndex(task.stage)} of ${STAGES.length})`,
+      undefined,
+      service,
+      taskId,
+    );
 
     // 4) Checkpoint current progress (storageState persisted for resume).
     await this.checkpoint(task, sandbox);
@@ -333,16 +415,29 @@ export class DebugAgentDriver implements AgentDriver {
       task.service,
       task.taskId,
     );
-    await this.trace.log('task-end', `task complete for ${task.service}`, { taskId: task.taskId, service: task.service });
-    send({ type: 'currentAction', taskId: task.taskId, service: task.service, description: `Debug: reached stage "${task.stage}". Ready for per-service steps.` });
+    await this.trace.log('task-end', `task complete for ${task.service}`, {
+      taskId: task.taskId,
+      service: task.service,
+    });
+    send({
+      type: 'currentAction',
+      taskId: task.taskId,
+      service: task.service,
+      description: `Debug: reached stage "${task.stage}". Ready for per-service steps.`,
+    });
   }
 
   private async onUserCompleted(taskId: TaskId, send: (e: AgentToUi) => void): Promise<void> {
     const task = this.tasks.get(taskId);
     if (!task) return;
-    await this.trace.log('user-action', 'user clicked "I\'m done"', { taskId, service: task.service });
+    await this.trace.log('user-action', 'user clicked "I\'m done"', {
+      taskId,
+      service: task.service,
+    });
 
-    const sandbox = this.manager.has(task.service) ? await this.manager.getOrCreate(task.service) : null;
+    const sandbox = this.manager.has(task.service)
+      ? await this.manager.getOrCreate(task.service)
+      : null;
     if (sandbox) {
       // Re-reconcile: the user may have just created the account.
       const rec = await reconcileAccount(task.handle, task.service, { sandbox });
@@ -352,12 +447,24 @@ export class DebugAgentDriver implements AgentDriver {
         detail: { accountExists: rec.accountExists, resumeStage: rec.resumeStage },
       });
       if (rec.accountExists) {
-        send({ type: 'status', service: task.service, kind: 'registration', value: 'done', source: { kind: 'platform', via: 'browser' } });
-        await this.trace.log('state-change', 'registration => done (confirmed after user action)', { taskId, service: task.service });
+        send({
+          type: 'status',
+          service: task.service,
+          kind: 'registration',
+          value: 'done',
+          source: { kind: 'platform', via: 'browser' },
+        });
+        await this.trace.log('state-change', 'registration => done (confirmed after user action)', {
+          taskId,
+          service: task.service,
+        });
       }
       task.stage = rec.resumeStage;
       await this.checkpoint(task, sandbox);
-      await this.trace.log('checkpoint', 'progress persisted after handoff', { taskId, service: task.service });
+      await this.trace.log('checkpoint', 'progress persisted after handoff', {
+        taskId,
+        service: task.service,
+      });
     }
 
     await this.finishTask(task, send);
@@ -429,12 +536,21 @@ export class DebugAgentDriver implements AgentDriver {
     outcome: 'accepted' | 'rejected',
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!this.pipeline || !this.pipelineCtx) return { ok: false, error: 'No active pipeline' };
-    return this.pipeline.confirmSubmitOutcome(viewKey, outcome, this.pipelineCtx.handle, this.pipelineCtx.prep);
+    return this.pipeline.confirmSubmitOutcome(
+      viewKey,
+      outcome,
+      this.pipelineCtx.handle,
+      this.pipelineCtx.prep,
+    );
   }
 
   async handleChatCommand(text: string): Promise<string | null> {
     if (!this.pipeline || !this.pipelineCtx) return null;
-    const res = await this.pipeline.applyChatCommand(text, this.pipelineCtx.handle, this.pipelineCtx.prep);
+    const res = await this.pipeline.applyChatCommand(
+      text,
+      this.pipelineCtx.handle,
+      this.pipelineCtx.prep,
+    );
     return res.handled ? res.reply : null;
   }
 

@@ -75,8 +75,16 @@ describe('runVerificationPass parsing', () => {
     ['malformed JSON', 200, completion('{not json}')],
     ['no JSON object', 200, completion('I think so')],
     ['non-JSON body', 200, 'garbage'],
-    ['missing reason', 200, completion(JSON.stringify({ verdict: 'confirmed', type: 'captcha', whatIsVisible: 'x' }))],
-    ['missing whatIsVisible', 200, completion(JSON.stringify({ verdict: 'confirmed', type: 'captcha', reason: 'x' }))],
+    [
+      'missing reason',
+      200,
+      completion(JSON.stringify({ verdict: 'confirmed', type: 'captcha', whatIsVisible: 'x' })),
+    ],
+    [
+      'missing whatIsVisible',
+      200,
+      completion(JSON.stringify({ verdict: 'confirmed', type: 'captcha', reason: 'x' })),
+    ],
     ['invalid verdict', 200, completion(verdictJson({ verdict: 'maybe' }))],
     ['invalid type', 200, completion(verdictJson({ type: 'puzzle' }))],
     ['non-2xx status', 500, completion(verdictJson())],
@@ -85,7 +93,10 @@ describe('runVerificationPass parsing', () => {
   ];
   it.each(failCases)('%s => not_confirmed, warns, does not throw', async (_n, status, body) => {
     const { llm } = fakeLlm(status, body);
-    const r = await runVerificationPass(makeReq({ blockerClaim: { type: 'payment', evidenceRef: 'e1' } }), llm);
+    const r = await runVerificationPass(
+      makeReq({ blockerClaim: { type: 'payment', evidenceRef: 'e1' } }),
+      llm,
+    );
     expect(r.verdict).toBe('not_confirmed');
     expect(r.type).toBe('payment');
     expect(warn).toHaveBeenCalledTimes(1);
@@ -109,7 +120,9 @@ describe('runVerificationPass parsing', () => {
         throw 'boom';
       },
     };
-    await expect(runVerificationPass(makeReq(), llm)).resolves.toMatchObject({ verdict: 'not_confirmed' });
+    await expect(runVerificationPass(makeReq(), llm)).resolves.toMatchObject({
+      verdict: 'not_confirmed',
+    });
   });
 
   it('thrown object with a throwing toString does not escape', async () => {

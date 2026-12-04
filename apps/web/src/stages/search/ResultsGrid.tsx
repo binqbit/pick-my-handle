@@ -1,16 +1,26 @@
-import { useEffect, useRef, type CSSProperties, type MutableRefObject, type ReactNode } from 'react';
 import {
-  SERVICE_CATALOG,
-  type AvailabilityResult,
-  type ServiceCategory,
-} from '@pmh/core';
+  useEffect,
+  useMemo,
+  useRef,
+  type CSSProperties,
+  type MutableRefObject,
+  type ReactNode,
+} from 'react';
+import { SERVICE_CATALOG, type AvailabilityResult, type ServiceCategory } from '@pmh/core';
 import { SpiritCard } from '../../ui/SpiritCard.js';
 import { Skeleton } from '../../ui/Skeleton.js';
 import type { VerdictFilter } from '../../ui/verdict.js';
 
 // Display group order (domains are rendered separately, above these).
 // Messaging (Telegram, Discord) is folded into Social.
-const CATEGORY_ORDER: ServiceCategory[] = ['social', 'developer', 'content', 'professional', 'commerce', 'gaming'];
+const CATEGORY_ORDER: ServiceCategory[] = [
+  'social',
+  'developer',
+  'content',
+  'professional',
+  'commerce',
+  'gaming',
+];
 
 const CATEGORY_LABEL: Record<ServiceCategory, string> = {
   social: '👥 Social & messaging',
@@ -29,6 +39,12 @@ function displayCategory(cat: ServiceCategory | undefined): ServiceCategory {
 }
 
 const serviceById = new Map(SERVICE_CATALOG.map((s) => [s.id, s]));
+
+/** Catalog services per display category; the catalog is static, so group it once. */
+const CATALOG_BY_CATEGORY = CATEGORY_ORDER.map((cat) => ({
+  cat,
+  services: SERVICE_CATALOG.filter((s) => displayCategory(s.category) === cat),
+}));
 
 export interface ResultsGridProps {
   /** Every result received for the current search, keyed by service id. */
@@ -58,12 +74,15 @@ export function ResultsGrid({ results, delays, filter, pendingCount, onClaim }: 
   // change (which keeps it mounted) does not restart its entrance animation.
   const enteredRef = useRef<Set<string>>(new Set());
 
-  const grouped = CATEGORY_ORDER.map((cat) => {
-    const items = SERVICE_CATALOG.filter((s) => displayCategory(s.category) === cat)
-      .map((s) => results[s.id])
-      .filter((r): r is AvailabilityResult => !!r);
-    return { cat, items };
-  }).filter((g) => g.items.length > 0);
+  // Depends only on `results`, so filter/delay/pending changes reuse it.
+  const grouped = useMemo(
+    () =>
+      CATALOG_BY_CATEGORY.map(({ cat, services }) => ({
+        cat,
+        items: services.map((s) => results[s.id]).filter((r): r is AvailabilityResult => !!r),
+      })).filter((g) => g.items.length > 0),
+    [results],
+  );
 
   return (
     <div className="search-results">
@@ -74,7 +93,12 @@ export function ResultsGrid({ results, delays, filter, pendingCount, onClaim }: 
             {g.items.map((r) => {
               const svc = serviceById.get(r.service);
               return (
-                <CardSlot key={r.service} id={r.service} hidden={!matchesFilter(r)} enteredRef={enteredRef}>
+                <CardSlot
+                  key={r.service}
+                  id={r.service}
+                  hidden={!matchesFilter(r)}
+                  enteredRef={enteredRef}
+                >
                   <SpiritCard
                     result={r}
                     displayName={svc?.displayName ?? r.service}

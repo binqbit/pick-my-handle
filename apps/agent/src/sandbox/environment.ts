@@ -35,7 +35,9 @@ export type ResolveEgressRegion = (ip: string) => Promise<EgressRegion | null>;
 export const REGION_UNRESOLVED = 'Egress_IP region unresolved';
 
 /** True when the config asks for a locale or timezone (Req 8.4). */
-export function isEnvironmentConfigured(cfg: WorkspaceEnvironmentConfig | null | undefined): boolean {
+export function isEnvironmentConfigured(
+  cfg: WorkspaceEnvironmentConfig | null | undefined,
+): boolean {
   return !!cfg && (cfg.locale !== undefined || cfg.timezoneId !== undefined);
 }
 
@@ -150,7 +152,8 @@ export async function readBrowserEnvironmentDetailed(
   page: (Pick<Page, 'evaluate'> & Partial<Pick<Page, 'waitForLoadState'>>) | null | undefined,
   timeoutMs = 5000,
 ): Promise<BrowserEnvironmentRead> {
-  if (!page || typeof page.evaluate !== 'function') return { env: null, error: 'no page', attempts: 0 };
+  if (!page || typeof page.evaluate !== 'function')
+    return { env: null, error: 'no page', attempts: 0 };
   const deadline = Date.now() + timeoutMs;
   let lastError = 'timed out';
   let attempts = 0;
@@ -170,7 +173,8 @@ export async function readBrowserEnvironmentDetailed(
       const read = page.evaluate(READ_ENVIRONMENT_SCRIPT) as Promise<BrowserEnvironment>;
       read.catch(() => undefined);
       const res = await Promise.race([read, timeout]);
-      if (res === 'timeout') return { env: null, error: `timed out after ${timeoutMs} ms`, attempts };
+      if (res === 'timeout')
+        return { env: null, error: `timed out after ${timeoutMs} ms`, attempts };
       if (res && typeof res === 'object') return { env: res, attempts };
       lastError = 'evaluate returned no value';
     } catch (e) {

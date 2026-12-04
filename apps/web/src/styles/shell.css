@@ -37,11 +37,17 @@
     gap: var(--s-3);
     padding-block-start: var(--s-2);
   }
-  .shell__skeleton > :nth-child(2) { margin-block-end: var(--s-2); }
-  .shell__skeleton > :last-child { margin-block-start: var(--s-4); }
+  .shell__skeleton > :nth-child(2) {
+    margin-block-end: var(--s-2);
+  }
+  .shell__skeleton > :last-child {
+    margin-block-start: var(--s-4);
+  }
 
   /* Page headings receive focus after navigation; show the ring only for keyboard users. */
-  .shell__main h1:focus { outline: none; }
+  .shell__main h1:focus {
+    outline: none;
+  }
   .shell__main h1:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring);
     outline-offset: var(--focus-ring-offset);
@@ -77,8 +83,12 @@
     color: var(--ink-300);
   }
 
-  .shell__footer-icon { color: var(--pumpkin-400); }
-  .shell__footer-accent { color: var(--pumpkin-400); }
+  .shell__footer-icon {
+    color: var(--pumpkin-400);
+  }
+  .shell__footer-accent {
+    color: var(--pumpkin-400);
+  }
 
   .shell__footer-sep {
     inline-size: 3px;
@@ -106,13 +116,23 @@
   }
 
   @media (max-width: 720px) {
-    .shell__main { padding: var(--s-5) var(--s-4) var(--s-8); }
-    .shell__footer-sep { display: none; }
-    .shell__footer-inner { flex-direction: column; gap: var(--s-1); }
+    .shell__main {
+      padding: var(--s-5) var(--s-4) var(--s-8);
+    }
+    .shell__footer-sep {
+      display: none;
+    }
+    .shell__footer-inner {
+      flex-direction: column;
+      gap: var(--s-1);
+    }
   }
 
   @media (forced-colors: active) {
     .shell__journey,
-    .shell__footer { background: none; border-color: CanvasText; }
+    .shell__footer {
+      background: none;
+      border-color: CanvasText;
+    }
   }
 }

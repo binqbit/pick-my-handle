@@ -47,7 +47,13 @@ type TriggerProps = {
  * trigger. The content is always linked to the trigger with `aria-describedby`
  * (rendered only while open, so AT reads it on focus).
  */
-export function Tooltip({ content, children, placement = 'top', openDelayMs = 200, className }: TooltipProps) {
+export function Tooltip({
+  content,
+  children,
+  placement = 'top',
+  openDelayMs = 200,
+  className,
+}: TooltipProps) {
   const id = useId();
   const tipId = `tip-${id}`;
   const [open, setOpen] = useState(false);

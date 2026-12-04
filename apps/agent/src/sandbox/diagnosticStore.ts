@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { diagField } from './diagLog.js';
+import { errorMessage } from '../shared/errors.js';
 import { redactLaunchArgs, redactScreenshot, redactText } from './redactor.js';
 import type { DiagnosticRecord } from './types.js';
 
@@ -41,8 +42,7 @@ export interface StoredDiagnosticRecord extends Omit<DiagnosticRecord, 'screensh
 }
 
 export type SaveDiagnosticResult =
-  | { ok: true; record: StoredDiagnosticRecord }
-  | { ok: false; error: string };
+  { ok: true; record: StoredDiagnosticRecord } | { ok: false; error: string };
 
 export const REDACTION_FAILED_ERROR = 'diagnostic record discarded: redaction failed';
 
@@ -76,8 +76,11 @@ export class DiagnosticStore {
       return { ok: true, record };
     } catch (err) {
       if (screenshotPath) await unlink(screenshotPath).catch(() => undefined);
-      const msg = redactText(err instanceof Error ? err.message : String(err));
-      return { ok: false, error: `diagnostic record not stored: ${msg.ok ? msg.value : 'write failed'}` };
+      const msg = redactText(errorMessage(err));
+      return {
+        ok: false,
+        error: `diagnostic record not stored: ${msg.ok ? msg.value : 'write failed'}`,
+      };
     }
   }
 
@@ -155,7 +158,10 @@ async function redactRecord(
     }
 
     const id = randomUUID();
-    const pid = typeof input.pid === 'number' && Number.isInteger(input.pid) && input.pid > 0 ? input.pid : null;
+    const pid =
+      typeof input.pid === 'number' && Number.isInteger(input.pid) && input.pid > 0
+        ? input.pid
+        : null;
     const record: StoredDiagnosticRecord = {
       id,
       workspaceId: fields.workspaceId as string,

@@ -3,7 +3,12 @@ import { hostname as osHostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { LockHeldError, PROFILE_LOCK_FILE, ProfileLockRegistry, type ProfileLockHandle } from './profileLock.js';
+import {
+  LockHeldError,
+  PROFILE_LOCK_FILE,
+  ProfileLockRegistry,
+  type ProfileLockHandle,
+} from './profileLock.js';
 
 const root = mkdtempSync(join(tmpdir(), 'pmh-lock-mutex-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -31,7 +36,9 @@ describe('ProfileLockRegistry mutual exclusion', () => {
           const results = await Promise.allSettled(
             Array.from({ length: n }, () => registry.acquire(workspaceId, profileDir)),
           );
-          const won = results.filter((r): r is PromiseFulfilledResult<ProfileLockHandle> => r.status === 'fulfilled');
+          const won = results.filter(
+            (r): r is PromiseFulfilledResult<ProfileLockHandle> => r.status === 'fulfilled',
+          );
           const lost = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
 
           expect(won.length + (holder ? 1 : 0)).toBe(1);
@@ -46,7 +53,10 @@ describe('ProfileLockRegistry mutual exclusion', () => {
           const winner = holder ?? won[0]!.value;
           expect(winner.workspaceId).toBe(workspaceId);
           expect(registry.isLocked(workspaceId)).toBe(true);
-          expect(JSON.parse(readFileSync(lockPath, 'utf8'))).toEqual({ pid: process.pid, hostname: osHostname() });
+          expect(JSON.parse(readFileSync(lockPath, 'utf8'))).toEqual({
+            pid: process.pid,
+            hostname: osHostname(),
+          });
 
           await winner.release();
           expect(registry.isLocked(workspaceId)).toBe(false);

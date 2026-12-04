@@ -224,7 +224,11 @@ describe('createAtmosphereEngine', () => {
 
   it('degrades one tier after a slow 60-frame window and clears the window', () => {
     const onTierChange = vi.fn();
-    engine = createAtmosphereEngine(document.createElement('canvas'), { mood, tier: 0, onTierChange });
+    engine = createAtmosphereEngine(document.createElement('canvas'), {
+      mood,
+      tier: 0,
+      onTierChange,
+    });
     tick(16); // first frame has no interval
     for (let i = 0; i < 59; i++) tick(25);
     expect(engine.tier).toBe(0);
@@ -295,7 +299,11 @@ describe('createAtmosphereEngine', () => {
     vi.mocked(HTMLCanvasElement.prototype.getContext).mockImplementation(
       () => ctx as unknown as ReturnType<HTMLCanvasElement['getContext']>,
     );
-    engine = createAtmosphereEngine(document.createElement('canvas'), { mood, tier: 0, rand: seeded(9) });
+    engine = createAtmosphereEngine(document.createElement('canvas'), {
+      mood,
+      tier: 0,
+      rand: seeded(9),
+    });
     engine.setMood({ ...mood, hue: 200, saturation: 0.35 });
     for (let i = 0; i < 30; i++) tick(16);
     expect(ctx.drawImage).toHaveBeenCalled();

@@ -42,13 +42,17 @@ vi.mock('playwright', async () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { SandboxManager, type SandboxManagerOptions } from './manager.js';
@@ -84,7 +88,12 @@ const opArb: fc.Arbitrary<Op> = fc.oneof(
   { arbitrary: wsIdx.map((ws) => ({ t: 'call' as const, ws })), weight: 3 },
   { arbitrary: wsIdx.map((ws) => ({ t: 'exit' as const, ws })), weight: 1 },
   { arbitrary: wsIdx.map((ws) => ({ t: 'disconnect' as const, ws })), weight: 1 },
-  { arbitrary: fc.array(wsIdx, { minLength: 2, maxLength: 6 }).map((calls) => ({ t: 'burst' as const, calls })), weight: 2 },
+  {
+    arbitrary: fc
+      .array(wsIdx, { minLength: 2, maxLength: 6 })
+      .map((calls) => ({ t: 'burst' as const, calls })),
+    weight: 2,
+  },
 );
 
 type Ctx = { connected: boolean; emit: (e: string) => void };
@@ -112,7 +121,11 @@ describe('reconnectOrRestore (property)', () => {
         const launchesOf = (i: number) => state.launches.filter((d) => d === dirs[i]).length;
 
         // Model: the current sandbox (if any) and whether it is alive.
-        const model = ids.map(() => ({ sandbox: null as BrowserSandbox | null, alive: false, launches: 0 }));
+        const model = ids.map(() => ({
+          sandbox: null as BrowserSandbox | null,
+          alive: false,
+          launches: 0,
+        }));
 
         /** Check one (or a burst of) reconnectOrRestore result(s) for workspace i. */
         const expectOpen = (i: number, results: { sandbox: BrowserSandbox; kind: string }[]) => {
@@ -139,7 +152,9 @@ describe('reconnectOrRestore (property)', () => {
             if (op.t === 'call') {
               expectOpen(op.ws, [await m.reconnectOrRestore(ids[op.ws] as never)]);
             } else if (op.t === 'burst') {
-              const results = await Promise.all(op.calls.map((i) => m.reconnectOrRestore(ids[i] as never)));
+              const results = await Promise.all(
+                op.calls.map((i) => m.reconnectOrRestore(ids[i] as never)),
+              );
               for (const i of new Set(op.calls)) {
                 expectOpen(
                   i,

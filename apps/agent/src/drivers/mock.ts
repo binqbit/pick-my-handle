@@ -1,5 +1,6 @@
 import type { AgentToUi, UiToAgent, TaskId } from '@pmh/core';
 import type { AgentDriver } from './types.js';
+import { delay } from '../shared/timing.js';
 
 /**
  * MockAgent — the default demo driver. No real browser. It emits scripted
@@ -43,16 +44,33 @@ export class MockAgentDriver implements AgentDriver {
     service: string,
     send: (e: AgentToUi) => void,
   ): Promise<void> {
-    send({ type: 'status', service, kind: 'registration', value: 'inProgress', source: { kind: 'test' } });
+    send({
+      type: 'status',
+      service,
+      kind: 'registration',
+      value: 'inProgress',
+      source: { kind: 'test' },
+    });
     send({ type: 'currentAction', taskId, service, description: `Opening ${service} signup…` });
     await delay(400);
-    send({ type: 'currentAction', taskId, service, description: 'Filling non-secret fields (handle, display name)…' });
+    send({
+      type: 'currentAction',
+      taskId,
+      service,
+      description: 'Filling non-secret fields (handle, display name)…',
+    });
     await delay(500);
     send({ type: 'checkpointed', taskId, cursor: 1 });
 
     // Reactive handoff: a CAPTCHA appears. Stop and wait for the human.
     this.pending.set(taskId, { service });
-    send({ type: 'status', service, kind: 'registration', value: 'needsHuman', source: { kind: 'test' } });
+    send({
+      type: 'status',
+      service,
+      kind: 'registration',
+      value: 'needsHuman',
+      source: { kind: 'test' },
+    });
     send({
       type: 'needsHuman',
       taskId,
@@ -71,15 +89,17 @@ export class MockAgentDriver implements AgentDriver {
     send({ type: 'currentAction', taskId, service, description: 'Submitting registration…' });
     await delay(500);
     // Positively confirmed -> may be marked done (no fabricated success).
-    send({ type: 'status', service, kind: 'registration', value: 'done', source: { kind: 'platform', via: 'browser' } });
+    send({
+      type: 'status',
+      service,
+      kind: 'registration',
+      value: 'done',
+      source: { kind: 'platform', via: 'browser' },
+    });
     send({ type: 'checkpointed', taskId, cursor: 3 });
   }
 
   async dispose(): Promise<void> {
     this.pending.clear();
   }
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
 }

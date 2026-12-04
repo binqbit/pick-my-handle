@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { applyDocumentLang, primaryLanguage } from './documentLang.js';
 
 // Vitest runs from apps/web; CSS imports are stubbed, so read the files directly.
-const readStyle = (name: string) => readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8');
+const readStyle = (name: string) =>
+  readFileSync(resolve(process.cwd(), 'src/styles', name), 'utf8');
 
 describe('primaryLanguage', () => {
   it('returns the lower-cased primary subtag', () => {

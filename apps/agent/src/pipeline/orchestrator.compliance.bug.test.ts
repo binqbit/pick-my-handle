@@ -52,7 +52,12 @@ function harness(outcomes: unknown[]): Harness {
     },
     currentUrl: () => url,
     async snapshot() {
-      return { sessionId: 's', service: 'email', storageState: { cookies: [], origins: [] }, lastUrl: url };
+      return {
+        sessionId: 's',
+        service: 'email',
+        storageState: { cookies: [], origins: [] },
+        lastUrl: url,
+      };
     },
     async describeInteractables() {
       return { url, title: 'Sign up', items: [] };
@@ -83,7 +88,12 @@ function harness(outcomes: unknown[]): Harness {
     if (e.type === 'pipelineNode') views.set(e.node.nodeId, e.node);
   };
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-orch-compliance-'));
-  const orch = new PipelineOrchestrator(manager, send, { openAiApiKey: 'test-key', openAiModel: 'test' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    send,
+    { openAiApiKey: 'test-key', openAiModel: 'test' },
+    dataDir,
+  );
 
   let calls = 0;
   const agent = {
@@ -94,7 +104,10 @@ function harness(outcomes: unknown[]): Harness {
     },
     getLastHandoff: () => undefined,
   };
-  const internals = orch as unknown as { agents: Map<string, unknown>; registry: Harness['registry'] };
+  const internals = orch as unknown as {
+    agents: Map<string, unknown>;
+    registry: Harness['registry'];
+  };
   internals.agents.set(NODE, agent);
 
   return {
@@ -115,7 +128,10 @@ const CONSENT_OUTCOME = {
       { ref: 'pmh2', label: 'Create account', kind: 'button' },
     ],
   },
-  message: { kind: 'consentRequest', chatText: 'Confirm: I agree to the Terms of Service, Create account' },
+  message: {
+    kind: 'consentRequest',
+    chatText: 'Confirm: I agree to the Terms of Service, Create account',
+  },
 };
 
 describe('Property 1 (Resume): "You decide" is not consent', () => {

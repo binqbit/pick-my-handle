@@ -57,7 +57,8 @@ const SECRET_FLAG_NAMES = new Set([
   '--password-store-key',
   '--auth-server-whitelist-key',
 ]);
-const SECRET_FLAG_PATTERN = /(pass(word|wd)?|token|secret|cookie|authoriz|credential|api[-_]?key|otp)/i;
+const SECRET_FLAG_PATTERN =
+  /(pass(word|wd)?|token|secret|cookie|authoriz|credential|api[-_]?key|otp)/i;
 
 function isSecretFlag(name: string): boolean {
   const n = name.toLowerCase();
@@ -120,7 +121,8 @@ export async function redactScreenshot(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     if (!Buffer.isBuffer(png) || png.length === 0) return { value: null, ok: false };
-    const limit = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : SCREENSHOT_REDACTION_TIMEOUT_MS;
+    const limit =
+      Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : SCREENSHOT_REDACTION_TIMEOUT_MS;
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), limit);
     });

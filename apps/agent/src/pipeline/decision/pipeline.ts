@@ -1,5 +1,9 @@
 import type { BrandProfile, BrandSetupInput } from '@pmh/core';
-import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
+import type {
+  BrowserSandbox,
+  FormActionCmd,
+  InteractableSnapshot,
+} from '../../sandbox/browserSandbox.js';
 import { analyzeEnvironment } from './analysis.js';
 import type { DecisionLogger, LadderAdvanceCause } from './decisionLog.js';
 import { consumeGrant, grants, isConsentAction, isCreateAccountControl } from './consent.js';
@@ -33,6 +37,8 @@ import {
 import { runVerificationPass } from './verifier.js';
 import { isSubmitLabel } from '../../sandbox/submitGuard.js';
 import { maskCode } from '../emailCode.js';
+import { errorMessage } from '../../shared/errors.js';
+import { sleep } from '../../shared/timing.js';
 
 export interface DecisionPipelineOptions {
   openAiApiKey: string | null;
@@ -182,7 +188,7 @@ export class DecisionPipelineAgent {
     const key = (opts.openAiApiKey ?? '').trim();
     this.llm = opts.llm ?? (key ? createOpenAiLlmClient(key, opts.openAiModel) : undefined);
     this.logger = opts.decisionLogger ?? NOOP_LOGGER;
-    this.sleep = opts.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.sleep = opts.sleep ?? sleep;
   }
 
   /** The blocker of the most recent hand-off from this instance, if any. */
@@ -389,7 +395,7 @@ export class DecisionPipelineAgent {
     try {
       return await analyzeEnvironment(sandbox, { vision: this.visionOn() });
     } catch (e) {
-      this.report(`couldn't read the page (${shortError(e instanceof Error ? e.message : String(e))}), retrying`);
+      this.report(`couldn't read the page (${shortError(errorMessage(e))}), retrying`);
       await this.sleep(1_000);
       return null;
     }
@@ -461,13 +467,16 @@ export class DecisionPipelineAgent {
     // No key: no analysis, no actions, no hand-off (Req 6).
     if (!(this.opts.openAiApiKey ?? '').trim() || !this.llm) {
       this.report('planning needs an OpenAI API key');
-      this.say("I can't plan this step without an OpenAI API key. Please set OPENAI_API_KEY and restart the agent.");
+      this.say(
+        "I can't plan this step without an OpenAI API key. Please set OPENAI_API_KEY and restart the agent.",
+      );
       return { status: 'noKey', setting: 'OPENAI_API_KEY' };
     }
     const llm = this.llm;
 
     // Brand goal: only public profile facts. No password, no credentials.
-    const facts = goal === 'brand' && extra.brand ? buildBrandFacts(extra.brand) : this.facts(profile, extra);
+    const facts =
+      goal === 'brand' && extra.brand ? buildBrandFacts(extra.brand) : this.facts(profile, extra);
 
     // Login with no usable credentials: ask for them instead of guessing.
     if (goal === 'login' && !((facts.username || facts.email) && extra.password)) {
@@ -480,7 +489,10 @@ export class DecisionPipelineAgent {
     if (goal === 'login') this.say(`Signing in${where} with the login you gave me.`);
     else if (goal === 'brand') this.say(`Updating the public profile${where}.`);
     else if (extra.resuming) this.say(`Thanks, picking up where we left off${where}.`);
-    else this.say(`Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`);
+    else
+      this.say(
+        `Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`,
+      );
 
     const resumeFrom = extra.resumeFrom ?? this.lastHandoff;
     let resumeChecked = !extra.resuming || !resumeFrom;
@@ -496,7 +508,10 @@ export class DecisionPipelineAgent {
     const consentApplied = new Set<string>();
     // Standing permission (autoConsent): a consent action is allowed without a
     // grant, except a create-account control while signing in.
-    const autoAllows = (action: FormActionCmd, consent: EnvironmentSnapshot['consent']): boolean => {
+    const autoAllows = (
+      action: FormActionCmd,
+      consent: EnvironmentSnapshot['consent'],
+    ): boolean => {
       if (!extra.autoConsent || !consent) return false;
       const item = consent.items.find((it) => it.ref === action.ref);
       if (!item) return false;
@@ -514,7 +529,11 @@ export class DecisionPipelineAgent {
       return v;
     };
 
-    const logAdvance = async (from: ReturnType<typeof currentStep>, to: ReturnType<typeof currentStep>, cause: LadderAdvanceCause) => {
+    const logAdvance = async (
+      from: ReturnType<typeof currentStep>,
+      to: ReturnType<typeof currentStep>,
+      cause: LadderAdvanceCause,
+    ) => {
       await this.logSafe(this.logger.ladderAdvanced(nodeId, from, to, cause));
     };
 
@@ -535,7 +554,10 @@ export class DecisionPipelineAgent {
         const still = env.blockerCandidates.some(
           (c) => c.evidenceRef === resumeFrom!.evidenceRef && c.type === resumeFrom!.blockerType,
         );
-        if (still) this.report('the earlier blocker still looks visible; it will be re-verified before asking again');
+        if (still)
+          this.report(
+            'the earlier blocker still looks visible; it will be re-verified before asking again',
+          );
       }
 
       // (a)+(c) Human steps: a visible candidate is verified now, before DOB and
@@ -561,7 +583,8 @@ export class DecisionPipelineAgent {
       // (a) Platform challenge first: a human may clear a bot-check, so it is
       // handed off even on a rate-limited page.
       const pending = this.pendingHumanStep(env, rejected, rejectKey);
-      const challengeFirst = pending && PLATFORM_CHALLENGE_TYPES.includes(pending.type) ? pending : undefined;
+      const challengeFirst =
+        pending && PLATFORM_CHALLENGE_TYPES.includes(pending.type) ? pending : undefined;
       const handedChallenge = await verifyPending(challengeFirst, env);
       if (handedChallenge) return handedChallenge;
 
@@ -573,9 +596,14 @@ export class DecisionPipelineAgent {
       // type the code it already has. SMS/phone codes stay with the user.
       emailCodeStep = false;
       const codeCandidate =
-        goal !== 'brand' && facts.email ? env.blockerCandidates.find((c) => c.type === 'code') : undefined;
+        goal !== 'brand' && facts.email
+          ? env.blockerCandidates.find((c) => c.type === 'code')
+          : undefined;
       // With a code from the mailbox in hand, the planner types it first.
-      if (codeCandidate && (facts.emailCode || isEmailCodeContext(await this.pageText(sandbox), facts.email))) {
+      if (
+        codeCandidate &&
+        (facts.emailCode || isEmailCodeContext(await this.pageText(sandbox), facts.email))
+      ) {
         if (!facts.emailCode) {
           return this.emailCodeNeeded(
             {
@@ -592,7 +620,12 @@ export class DecisionPipelineAgent {
       // (c) Other human steps (code, phone, device verification, payment).
       const nextStep = challengeFirst
         ? undefined
-        : this.pendingHumanStep(env, rejected, rejectKey, emailCodeStep ? new Set<BlockerType>(['code']) : undefined);
+        : this.pendingHumanStep(
+            env,
+            rejected,
+            rejectKey,
+            emailCodeStep ? new Set<BlockerType>(['code']) : undefined,
+          );
       const handedStep = await verifyPending(nextStep, env);
       if (handedStep) return handedStep;
 
@@ -631,7 +664,13 @@ export class DecisionPipelineAgent {
         // Transient failure: no actions, no heuristic guess, no hand-off.
         this.report(`planner unavailable this turn (${shortError(plan.error)})`);
         await this.logSafe(
-          this.logger.plannerDecision(turn, nodeId, { actions: [], note: `planner failed: ${plan.error}` }, step, env.url),
+          this.logger.plannerDecision(
+            turn,
+            nodeId,
+            { actions: [], note: `planner failed: ${plan.error}` },
+            step,
+            env.url,
+          ),
         );
         out = { actions: [] };
         await this.sleep(1_500);
@@ -687,7 +726,10 @@ export class DecisionPipelineAgent {
       ) {
         const idleText = `${out.note ?? ''} ${out.say ?? ''}`;
         const text = await this.pageText(sandbox);
-        if ((EMAIL_SENT_TEXT.test(text) || WAITING_FOR_EMAIL.test(idleText)) && isEmailCodeContext(text, facts.email)) {
+        if (
+          (EMAIL_SENT_TEXT.test(text) || WAITING_FOR_EMAIL.test(idleText)) &&
+          isEmailCodeContext(text, facts.email)
+        ) {
           return this.emailCodeNeeded(
             {
               kind: EMAIL_LINK_TEXT.test(text) && !/code/i.test(text) ? 'link' : 'code',
@@ -703,8 +745,13 @@ export class DecisionPipelineAgent {
       // A claim must point at a known candidate; at most one Verification Pass
       // per turn, and a rejected element is not re-verified on this page state.
       // A "code" claim on the email-code input we already have a code for is dropped.
-      const claim = out.blockerClaim?.type === 'code' && emailCodeStep ? undefined : out.blockerClaim;
-      if (claim && !verifiedThisTurn && !rejected.has(rejectKey(claim.type, claim.evidenceRef, env.pageSignature))) {
+      const claim =
+        out.blockerClaim?.type === 'code' && emailCodeStep ? undefined : out.blockerClaim;
+      if (
+        claim &&
+        !verifiedThisTurn &&
+        !rejected.has(rejectKey(claim.type, claim.evidenceRef, env.pageSignature))
+      ) {
         const candidate = env.blockerCandidates.find((c) => c.evidenceRef === claim.evidenceRef);
         if (candidate) {
           verifiedThisTurn = true;
@@ -717,7 +764,8 @@ export class DecisionPipelineAgent {
 
       // Decide this turn's actions.
       let actions = out.actions;
-      if (step === 'useAnotherOption') actions = this.applyAnotherOption(actions, env, ladder, out.done === true && !claim);
+      if (step === 'useAnotherOption')
+        actions = this.applyAnotherOption(actions, env, ladder, out.done === true && !claim);
 
       // (f) Consent gate, on the final action list (after any useAnotherOption
       // swap): a consent action runs only under a valid, unused grant from the
@@ -728,7 +776,9 @@ export class DecisionPipelineAgent {
       // action (see `autoAllows`).
       const consentBlocked = actions.some(
         (a) =>
-          isConsentAction(a, consent) && !grants(grant, a, consent, consentApplied) && !autoAllows(a, consent),
+          isConsentAction(a, consent) &&
+          !grants(grant, a, consent, consentApplied) &&
+          !autoAllows(a, consent),
       );
       // Paused for consent: only the non-consent fill/select actions of this
       // turn are applied; no click, no scroll.
@@ -745,7 +795,8 @@ export class DecisionPipelineAgent {
       const gate = this.opts.submitGate;
       let submitted = false;
 
-      if (actions.length === 0 && step === 'wait' && !out.done && !consentBlocked) await this.sleep(1_500);
+      if (actions.length === 0 && step === 'wait' && !out.done && !consentBlocked)
+        await this.sleep(1_500);
 
       for (const action of actions) {
         if (this.opts.shouldStop?.()) {
@@ -766,11 +817,14 @@ export class DecisionPipelineAgent {
         if (consentItem && !granted && !autoAccepted) continue;
         // Form-submit guard: one submission at a time, no re-submit after an
         // undetermined result (Req 5.11, 5.12).
-        const isSubmit = gate !== undefined && action.kind === 'click' && this.isSubmitClick(env, action);
+        const isSubmit =
+          gate !== undefined && action.kind === 'click' && this.isSubmitClick(env, action);
         if (isSubmit && gate) {
           const verdict = gate.allow();
           if (verdict === 'blocked') {
-            this.report('previous submission has an unknown outcome — waiting for your confirmation');
+            this.report(
+              'previous submission has an unknown outcome — waiting for your confirmation',
+            );
             return { status: 'stopped', note: SUBMIT_UNKNOWN_NOTE };
           }
           if (verdict === 'wait') continue;
@@ -799,14 +853,19 @@ export class DecisionPipelineAgent {
             ? `"${truncate(maskValue(action.value))}" `
             : '';
         this.report(
-          res.ok ? `${action.kind} ${what}→ ok` : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
+          res.ok
+            ? `${action.kind} ${what}→ ok`
+            : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
         );
         applied.push(action);
         if (res.ok && action.kind === 'fill' && emailCode && action.value) {
           const typed = action.value.replace(/\s/g, '');
           const target = env.interactables.items.find((it) => it.ref === action.ref);
-          const codeField = !!target && (target.isOtp === true || /code|digit|otp|verif|confirm/i.test(target.label));
-          if (typed === emailCode || (codeField && emailCode.includes(typed))) emailCodeTyped = true;
+          const codeField =
+            !!target &&
+            (target.isOtp === true || /code|digit|otp|verif|confirm/i.test(target.label));
+          if (typed === emailCode || (codeField && emailCode.includes(typed)))
+            emailCodeTyped = true;
         }
         if (action.kind === 'click' && res.ok) clickedAdvance = true;
         if ((action.kind === 'fill' || action.kind === 'select') && res.ok) filledSomething = true;
@@ -858,7 +917,11 @@ export class DecisionPipelineAgent {
       } else {
         const before = ladder;
         ladder = advance(ladder, after.pageSignature);
-        await logAdvance(currentStep(before), currentStep(ladder), changed ? 'noProgress' : 'repeatedSignature');
+        await logAdvance(
+          currentStep(before),
+          currentStep(ladder),
+          changed ? 'noProgress' : 'repeatedSignature',
+        );
       }
     }
 
@@ -867,7 +930,20 @@ export class DecisionPipelineAgent {
   }
 }
 
-const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
 
 /**
  * Deterministic adult birth date (1995-01-01 .. 2000-12-28) derived from a seed
@@ -896,7 +972,10 @@ export function dobValueFor(
   const isMonth = /month|\bmm\b/.test(label);
   const isDay = /\bday\b|\bdd\b/.test(label);
   const isYear = /year|\byyyy\b/.test(label);
-  if (isMonth) return it.kind === 'select' ? facts.birthMonthName || facts.birthMonth || '' : facts.birthMonth || '';
+  if (isMonth)
+    return it.kind === 'select'
+      ? facts.birthMonthName || facts.birthMonth || ''
+      : facts.birthMonth || '';
   if (isDay) return it.kind === 'select' ? String(Number(facts.birthDay)) : facts.birthDay || '';
   if (isYear) return facts.birthYear || '';
   return '';
@@ -934,7 +1013,8 @@ export function autoConsentChatText(
 /** "We sent a code to …", "Enter the confirmation code we sent to …", "Check your email". */
 const EMAIL_SENT_TEXT =
   /(sent|emailed|we.?ve sent|we have sent)[^.\n]{0,60}(code|link|e-?mail)|(confirmation|verification|security) code|check your (e-?mail|inbox)|verify your e-?mail/i;
-const EMAIL_LINK_TEXT = /(verification|confirmation|activation|magic) link|click the link|link (we|we've) sent/i;
+const EMAIL_LINK_TEXT =
+  /(verification|confirmation|activation|magic) link|click the link|link (we|we've) sent/i;
 /** Planner note/say that only waits for the mail. */
 const WAITING_FOR_EMAIL = /wait(ing)? for (the |an? )?(e-?mail|verification|confirmation|code)/i;
 const PHONE_CODE_TEXT = /\b(sms|text message|texted|phone|mobile number|whatsapp)\b/i;
@@ -949,7 +1029,8 @@ export function isEmailCodeContext(pageText: string, email: string | undefined):
   const text = pageText.toLowerCase();
   const addr = (email ?? '').trim().toLowerCase();
   const local = addr.split('@')[0] ?? '';
-  const mentionsAddress = !!addr && (text.includes(addr) || (local.length >= 3 && text.includes(local)));
+  const mentionsAddress =
+    !!addr && (text.includes(addr) || (local.length >= 3 && text.includes(local)));
   if (mentionsAddress) return true;
   if (PHONE_CODE_TEXT.test(text)) return false;
   return EMAIL_CODE_TEXT.test(text);

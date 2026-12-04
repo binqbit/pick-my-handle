@@ -76,7 +76,9 @@ describe('startBrandSetup over WebSocket', () => {
     const c = await connect(r.driver);
     c.send({ type: 'startBrandSetup', handle: 'acme', brand: BRAND, viewKeys: ['github'] });
     await c.waitFor(() => r.handled.length > 0);
-    expect(r.handled).toEqual([{ type: 'startBrandSetup', handle: 'acme', brand: BRAND, viewKeys: ['github'] }]);
+    expect(r.handled).toEqual([
+      { type: 'startBrandSetup', handle: 'acme', brand: BRAND, viewKeys: ['github'] },
+    ]);
   });
 
   it('routes brand: userCompleted/abort to the brand handler, not the registration one', async () => {

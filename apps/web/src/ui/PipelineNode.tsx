@@ -46,7 +46,11 @@ export interface PipelineNodeProps {
   className?: string;
 }
 
-const KIND_EMOJI: Record<PipelineNodeView['kind'], string> = { email: '📬', registrar: '🌐', service: '🧩' };
+const KIND_EMOJI: Record<PipelineNodeView['kind'], string> = {
+  email: '📬',
+  registrar: '🌐',
+  service: '🧩',
+};
 const GRIP_KEYS = new Set([' ', 'Spacebar', 'ArrowUp', 'ArrowDown', 'Escape', 'Esc']);
 
 /**
@@ -170,7 +174,9 @@ export function PipelineNode({
       {(node.authenticated || node.accountExists) && (
         <div className="ui-pipe__tags">
           {node.authenticated && <span className="ui-pipe__tag ui-pipe__tag--auth">Signed in</span>}
-          {node.accountExists && <span className="ui-pipe__tag ui-pipe__tag--exists">Account exists</span>}
+          {node.accountExists && (
+            <span className="ui-pipe__tag ui-pipe__tag--exists">Account exists</span>
+          )}
         </div>
       )}
 
@@ -180,7 +186,13 @@ export function PipelineNode({
             Start next
           </Button>
         ) : (
-          <Button variant="ghost" size="sm" icon="search" aria-expanded={viewing} onClick={handlers.onView}>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon="search"
+            aria-expanded={viewing}
+            onClick={handlers.onView}
+          >
             {viewing ? 'Hide' : 'View'}
           </Button>
         )}

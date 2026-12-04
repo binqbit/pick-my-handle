@@ -57,7 +57,7 @@ export class Suggester {
               content:
                 `Choose up to ${max} domain TLDs (no leading dot) that best fit this brand, ` +
                 `ONLY from this allowed list: ${pool.join(', ')}. ` +
-                'Prefer ones matching the brand\'s industry (e.g. .ai/.dev/.tech for tech, ' +
+                "Prefer ones matching the brand's industry (e.g. .ai/.dev/.tech for tech, " +
                 '.shop/.store for commerce). Reply ONLY with a JSON array of strings.',
             },
             { role: 'user', content: input },
@@ -79,7 +79,10 @@ export class Suggester {
       return picked.length > 0 ? picked.slice(0, max) : pool.slice(0, max);
     } catch (e) {
       // eslint-disable-next-line no-console
-      console.warn('⚠️  LLM TLD pick failed, using default pool:', e instanceof Error ? e.message : e);
+      console.warn(
+        '⚠️  LLM TLD pick failed, using default pool:',
+        e instanceof Error ? e.message : e,
+      );
       return pool.slice(0, max);
     }
   }
@@ -96,7 +99,12 @@ export class Suggester {
   ): Promise<{ order: string[]; mandatoryCount: number; futureCount: number; enriched: boolean }> {
     const fallback = () => {
       const det = rankServicesDeterministic();
-      return { order: det.order, mandatoryCount: det.mandatoryCount, futureCount: det.futureCount, enriched: false };
+      return {
+        order: det.order,
+        mandatoryCount: det.mandatoryCount,
+        futureCount: det.futureCount,
+        enriched: false,
+      };
     };
 
     if (!this.opts.openAiApiKey || !description.trim()) return fallback();
@@ -130,7 +138,11 @@ export class Suggester {
       const content = data.choices?.[0]?.message?.content ?? '{}';
       const match = content.match(/\{[\s\S]*\}/);
       if (!match) throw new Error('no JSON');
-      const obj = JSON.parse(match[0]) as { order?: unknown; mandatoryCount?: unknown; futureCount?: unknown };
+      const obj = JSON.parse(match[0]) as {
+        order?: unknown;
+        mandatoryCount?: unknown;
+        futureCount?: unknown;
+      };
 
       const allowedSet = new Set(allowed);
       const seen = new Set<string>();
@@ -152,7 +164,10 @@ export class Suggester {
       return { order, mandatoryCount, futureCount, enriched: true };
     } catch (e) {
       // eslint-disable-next-line no-console
-      console.warn('⚠️  LLM ranking failed, using deterministic order:', e instanceof Error ? e.message : e);
+      console.warn(
+        '⚠️  LLM ranking failed, using deterministic order:',
+        e instanceof Error ? e.message : e,
+      );
       return fallback();
     }
   }
@@ -256,7 +271,10 @@ function dedupeSanitize(handles: string[]): Handle[] {
   const seen = new Set<string>();
   const out: Handle[] = [];
   for (const h of handles) {
-    const clean = h.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    const clean = h
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]/g, '');
     if (clean && !seen.has(clean)) {
       seen.add(clean);
       out.push(clean);

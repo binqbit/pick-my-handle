@@ -48,7 +48,9 @@ describe('classifyBlockerCandidates: captcha gating', () => {
 
   it('combined failing facts are not a candidate', () => {
     expect(
-      classifyBlockerCandidates([challenge({ visible: false, inViewport: false, ariaHiddenAncestor: true })]),
+      classifyBlockerCandidates([
+        challenge({ visible: false, inViewport: false, ariaHiddenAncestor: true }),
+      ]),
     ).toEqual([]);
   });
 
@@ -76,7 +78,9 @@ describe('classifyBlockerCandidates: captcha gating', () => {
     };
     expect(classifyBlockerCandidates([base])).toHaveLength(1);
     expect(classifyBlockerCandidates([{ ...base, dataSize: 'invisible' }])).toEqual([]);
-    expect(classifyBlockerCandidates([{ ...base, facts: facts({ inViewport: false }) }])).toEqual([]);
+    expect(classifyBlockerCandidates([{ ...base, facts: facts({ inViewport: false }) }])).toEqual(
+      [],
+    );
   });
 });
 

@@ -96,7 +96,8 @@ export function ChatDrawer() {
     // Only move focus if the user hasn't already moved it somewhere else.
     const t = window.setTimeout(() => {
       const active = document.activeElement;
-      if (active === null || active === document.body || active === launcherRef.current) inputRef.current?.focus();
+      if (active === null || active === document.body || active === launcherRef.current)
+        inputRef.current?.focus();
     }, FOCUS_DELAY_MS);
     return () => window.clearTimeout(t);
   }, [open]);
@@ -131,7 +132,11 @@ export function ChatDrawer() {
   const hasConversation = lines.some((l) => l.from !== 'status');
   const unreadLabel = unread > 9 ? '9+' : String(unread);
   const presence =
-    status === 'online' ? 'online, ready to help' : status === 'connecting' ? 'connecting…' : 'offline';
+    status === 'online'
+      ? 'online, ready to help'
+      : status === 'connecting'
+        ? 'connecting…'
+        : 'offline';
 
   return (
     <>
@@ -150,7 +155,12 @@ export function ChatDrawer() {
       >
         <Icon name="agent" size={26} className="ui-chat-launcher__wisp" />
         {!open && unread > 0 && (
-          <span key={unread} className="ui-chat-launcher__badge" data-testid="chat-unread" aria-hidden="true">
+          <span
+            key={unread}
+            className="ui-chat-launcher__badge"
+            data-testid="chat-unread"
+            aria-hidden="true"
+          >
             {unreadLabel}
           </span>
         )}
@@ -177,17 +187,32 @@ export function ChatDrawer() {
               {presence}
             </span>
           </div>
-          <Button variant="ghost" size="sm" className="ui-chat__close" onClick={close} aria-label="Close agent chat">
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ui-chat__close"
+            onClick={close}
+            aria-label="Close agent chat"
+          >
             <span aria-hidden="true">✕</span>
           </Button>
         </header>
 
-        <div className="ui-chat__body" ref={scrollRef} role="log" aria-live="polite" aria-label="Agent messages">
+        <div
+          className="ui-chat__body"
+          ref={scrollRef}
+          role="log"
+          aria-live="polite"
+          aria-label="Agent messages"
+        >
           {lines.length === 0 && (
             <div className="ui-chat__welcome">
               <Icon name="lantern" size={28} className="ui-chat__welcome-icon" />
               <h3>Talk to your agent</h3>
-              <p>Ask what it's doing, why a step paused, or drop a hint. It also posts live status here as it works.</p>
+              <p>
+                Ask what it's doing, why a step paused, or drop a hint. It also posts live status
+                here as it works.
+              </p>
             </div>
           )}
 
@@ -206,7 +231,11 @@ export function ChatDrawer() {
             const prev = lines[i - 1];
             const grouped = prev !== undefined && prev.from === l.from;
             return (
-              <div key={l.id} className={cx('ui-chat__row', grouped && 'is-grouped')} data-from={l.from}>
+              <div
+                key={l.id}
+                className={cx('ui-chat__row', grouped && 'is-grouped')}
+                data-from={l.from}
+              >
                 {l.from === 'agent' && !grouped && (
                   <span className="ui-chat__row-avatar" aria-hidden="true">
                     <Icon name="agent" size={16} />
@@ -231,7 +260,11 @@ export function ChatDrawer() {
               <span className="ui-chat__row-avatar" aria-hidden="true">
                 <Icon name="agent" size={16} />
               </span>
-              <div className="ui-chat__bubble ui-chat__bubble--typing" aria-label="Agent is typing" role="img">
+              <div
+                className="ui-chat__bubble ui-chat__bubble--typing"
+                aria-label="Agent is typing"
+                role="img"
+              >
                 <span className="ui-chat__d" />
                 <span className="ui-chat__d" />
                 <span className="ui-chat__d" />
@@ -243,7 +276,13 @@ export function ChatDrawer() {
         {!hasConversation && (
           <div className="ui-chat__quick">
             {QUICK_ASKS.map((q) => (
-              <Button key={q} variant="secondary" size="sm" onClick={() => ask(q)} disabled={status !== 'online'}>
+              <Button
+                key={q}
+                variant="secondary"
+                size="sm"
+                onClick={() => ask(q)}
+                disabled={status !== 'online'}
+              >
                 {q}
               </Button>
             ))}

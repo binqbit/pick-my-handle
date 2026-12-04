@@ -32,11 +32,31 @@ function rawFor(type: BlockerType, ref: string): RawElement {
     case 'captcha':
       return rawIframe(ref, CAPTCHA_CHALLENGE_SRC);
     case 'code':
-      return { ref, source: 'input', tag: 'input', inputType: 'text', descriptor: 'one-time-code', facts: visibleFacts() };
+      return {
+        ref,
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'one-time-code',
+        facts: visibleFacts(),
+      };
     case 'payment':
-      return { ref, source: 'input', tag: 'input', inputType: 'text', descriptor: 'cc-number', facts: visibleFacts() };
+      return {
+        ref,
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'cc-number',
+        facts: visibleFacts(),
+      };
     case 'deviceVerification':
-      return { ref, source: 'text', tag: 'div', text: 'check your phone to approve', facts: visibleFacts() };
+      return {
+        ref,
+        source: 'text',
+        tag: 'div',
+        text: 'check your phone to approve',
+        facts: visibleFacts(),
+      };
     default:
       throw new Error(`rawFor: no fixture for ${type}`);
   }
@@ -77,7 +97,9 @@ describe('Property 15: re-verification after resume', () => {
           let base = 0;
           let inSecond = false;
           const planner: (c: LlmCall) => PlannerStep = (call) =>
-            (inSecond ? claimer(blocker.type, blocker.ref, k2, () => base) : claimer(blocker.type, blocker.ref, k1, () => 0))(call);
+            (inSecond
+              ? claimer(blocker.type, blocker.ref, k2, () => base)
+              : claimer(blocker.type, blocker.ref, k1, () => 0))(call);
           const { agent, llm } = makeAgent({
             planner,
             verifier: [
@@ -89,7 +111,10 @@ describe('Property 15: re-verification after resume', () => {
           const first = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, turnsFor(k1));
           expect(first.status).toBe('handoff');
           expect(llm.verifierCount).toBe(1);
-          expect(agent.getLastHandoff()).toEqual({ blockerType: blocker.type, evidenceRef: blocker.ref });
+          expect(agent.getLastHandoff()).toEqual({
+            blockerType: blocker.type,
+            evidenceRef: blocker.ref,
+          });
 
           base = llm.plannerCount;
           inSecond = true;
@@ -117,53 +142,74 @@ describe('Property 15: re-verification after resume', () => {
 
   it('new agent with extra.resumeFrom: hand-off only after a new verification in that drive', async () => {
     await fc.assert(
-      fc.asyncProperty(blockerArb, fc.nat({ max: 2 }), fc.boolean(), async (blocker, k, confirms) => {
-        const fake = build(blocker.type, blocker.ref);
-        const { agent, llm } = makeAgent({
-          planner: claimer(blocker.type, blocker.ref, k, () => 0),
-          verifier: [{ verdict: confirms ? 'confirmed' : 'not_confirmed', type: blocker.type }],
-        });
-        expect(agent.getLastHandoff()).toBeUndefined();
+      fc.asyncProperty(
+        blockerArb,
+        fc.nat({ max: 2 }),
+        fc.boolean(),
+        async (blocker, k, confirms) => {
+          const fake = build(blocker.type, blocker.ref);
+          const { agent, llm } = makeAgent({
+            planner: claimer(blocker.type, blocker.ref, k, () => 0),
+            verifier: [{ verdict: confirms ? 'confirmed' : 'not_confirmed', type: blocker.type }],
+          });
+          expect(agent.getLastHandoff()).toBeUndefined();
 
-        const outcome = await agent.drive(
-          fake.sandbox,
-          brandProfile(),
-          { ...DRIVE_EXTRA, resuming: true, resumeFrom: { blockerType: blocker.type, evidenceRef: blocker.ref } },
-          turnsFor(k),
-        );
+          const outcome = await agent.drive(
+            fake.sandbox,
+            brandProfile(),
+            {
+              ...DRIVE_EXTRA,
+              resuming: true,
+              resumeFrom: { blockerType: blocker.type, evidenceRef: blocker.ref },
+            },
+            turnsFor(k),
+          );
 
-        expect(llm.verifierCount).toBe(1);
-        expect(outcome.status).toBe(confirms ? 'handoff' : 'completed');
-      }),
+          expect(llm.verifierCount).toBe(1);
+          expect(outcome.status).toBe(confirms ? 'handoff' : 'completed');
+        },
+      ),
       { numRuns: 100 },
     );
   });
 
   it('blocker gone after resume: no verification and no hand-off', async () => {
     await fc.assert(
-      fc.asyncProperty(blockerArb, fc.nat({ max: 2 }), fc.nat({ max: 2 }), async (blocker, k1, k2) => {
-        const fake = build(blocker.type, blocker.ref);
-        let base = 0;
+      fc.asyncProperty(
+        blockerArb,
+        fc.nat({ max: 2 }),
+        fc.nat({ max: 2 }),
+        async (blocker, k1, k2) => {
+          const fake = build(blocker.type, blocker.ref);
+          let base = 0;
           let inSecond = false;
-        const planner: (c: LlmCall) => PlannerStep = (call) =>
-          (inSecond ? claimer(blocker.type, blocker.ref, k2, () => base) : claimer(blocker.type, blocker.ref, k1, () => 0))(call);
-        const { agent, llm } = makeAgent({
-          planner,
-          verifier: [{ verdict: 'confirmed', type: blocker.type }],
-        });
+          const planner: (c: LlmCall) => PlannerStep = (call) =>
+            (inSecond
+              ? claimer(blocker.type, blocker.ref, k2, () => base)
+              : claimer(blocker.type, blocker.ref, k1, () => 0))(call);
+          const { agent, llm } = makeAgent({
+            planner,
+            verifier: [{ verdict: 'confirmed', type: blocker.type }],
+          });
 
-        const first = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, turnsFor(k1));
-        expect(first.status).toBe('handoff');
-        expect(llm.verifierCount).toBe(1);
+          const first = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, turnsFor(k1));
+          expect(first.status).toBe('handoff');
+          expect(llm.verifierCount).toBe(1);
 
-        fake.state.raw = []; // the user solved it
-        base = llm.plannerCount;
+          fake.state.raw = []; // the user solved it
+          base = llm.plannerCount;
           inSecond = true;
-        const second = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, resuming: true }, turnsFor(k2) + 6);
+          const second = await agent.drive(
+            fake.sandbox,
+            brandProfile(),
+            { ...DRIVE_EXTRA, resuming: true },
+            turnsFor(k2) + 6,
+          );
 
-        expect(second.status).not.toBe('handoff');
-        expect(llm.verifierCount).toBe(1);
-      }),
+          expect(second.status).not.toBe('handoff');
+          expect(llm.verifierCount).toBe(1);
+        },
+      ),
       { numRuns: 100 },
     );
   });

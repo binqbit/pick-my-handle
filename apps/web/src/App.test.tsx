@@ -52,18 +52,23 @@ function renderApp(path: string, onNavigate?: (navigate: NavigateFunction) => vo
 }
 
 describe('AppShell', () => {
-  it.each(STAGES.map((s) => [s.to, s.id] as const))('renders %s and sets data-stage=%s', async (to, id) => {
-    renderApp(to);
-    const main = screen.getByRole('main');
-    expect(main).toHaveAttribute('id', 'main');
-    await waitFor(() => expect(main.querySelector('h1, h2')).not.toBeNull());
-    expect(document.documentElement.dataset.stage).toBe(id);
-  });
+  it.each(STAGES.map((s) => [s.to, s.id] as const))(
+    'renders %s and sets data-stage=%s',
+    async (to, id) => {
+      renderApp(to);
+      const main = screen.getByRole('main');
+      expect(main).toHaveAttribute('id', 'main');
+      await waitFor(() => expect(main.querySelector('h1, h2')).not.toBeNull());
+      expect(document.documentElement.dataset.stage).toBe(id);
+    },
+  );
 
   it('has the skip link first, one stage nav, and no header stage links', () => {
     renderApp('/');
     const skip = screen.getByRole('link', { name: 'Skip to content' });
-    const firstFocusable = document.querySelector<HTMLElement>('a[href], button, input, [tabindex]:not([tabindex="-1"])');
+    const firstFocusable = document.querySelector<HTMLElement>(
+      'a[href], button, input, [tabindex]:not([tabindex="-1"])',
+    );
     expect(firstFocusable).toBe(skip);
     expect(screen.getAllByRole('navigation')).toHaveLength(1);
     const header = document.querySelector<HTMLElement>('.ui-header')!;

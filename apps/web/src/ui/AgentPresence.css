@@ -3,13 +3,25 @@
 
 @layer components {
   @keyframes ui-presence-breathe {
-    0%, 100% { transform: scale(0.82); opacity: 0.55; }
-    50% { transform: scale(1.18); opacity: 1; }
+    0%,
+    100% {
+      transform: scale(0.82);
+      opacity: 0.55;
+    }
+    50% {
+      transform: scale(1.18);
+      opacity: 1;
+    }
   }
 
   @keyframes ui-presence-core {
-    0%, 100% { transform: scale(1); }
-    50% { transform: scale(1.08); }
+    0%,
+    100% {
+      transform: scale(1);
+    }
+    50% {
+      transform: scale(1.08);
+    }
   }
 
   .ui-presence {
@@ -37,10 +49,17 @@
   .ui-presence--button {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
-    transition: transform var(--d-fast) var(--ease-out), opacity var(--d-fast) var(--ease-out);
+    transition:
+      transform var(--d-fast) var(--ease-out),
+      opacity var(--d-fast) var(--ease-out);
   }
-  .ui-presence--button:hover { transform: translateY(calc(-1px * var(--motion-k))); }
-  .ui-presence--button:active { transform: scale(0.97); transition-duration: var(--d-instant); }
+  .ui-presence--button:hover {
+    transform: translateY(calc(-1px * var(--motion-k)));
+  }
+  .ui-presence--button:active {
+    transform: scale(0.97);
+    transition-duration: var(--d-instant);
+  }
   .ui-presence--button:focus-visible {
     outline: var(--focus-ring-width) solid var(--focus-ring);
     outline-offset: 2px;
@@ -69,7 +88,11 @@
 
   .ui-presence__halo {
     inset: -4px !important;
-    background: radial-gradient(circle, color-mix(in srgb, var(--orb-a) 55%, transparent), transparent 70%);
+    background: radial-gradient(
+      circle,
+      color-mix(in srgb, var(--orb-a) 55%, transparent),
+      transparent 70%
+    );
     opacity: 0;
   }
 
@@ -78,7 +101,9 @@
     opacity: 0;
   }
 
-  .ui-presence__label { color: var(--ink-100); }
+  .ui-presence__label {
+    color: var(--ink-100);
+  }
 
   /* Online: steady teal-violet wisp that breathes slowly. */
   .ui-presence[data-status='online'] .ui-presence__halo {
@@ -119,7 +144,9 @@
     border-color: color-mix(in srgb, var(--ember-600) 55%, transparent);
     opacity: 1;
   }
-  .ui-presence[data-status='offline'] .ui-presence__label { color: var(--ink-300); }
+  .ui-presence[data-status='offline'] .ui-presence__label {
+    color: var(--ink-300);
+  }
 
   .ui-presence__wake {
     margin-inline-start: var(--s-1);
@@ -132,15 +159,24 @@
     text-transform: uppercase;
   }
 
-  .ui-presence__pop { min-inline-size: 260px; }
+  .ui-presence__pop {
+    min-inline-size: 260px;
+  }
   .ui-presence__pop-title {
     margin: 0 0 var(--s-1);
     font-family: var(--font-heading);
     font-size: var(--fs-body);
     color: var(--ink-100);
   }
-  .ui-presence__pop-text { margin: 0 0 var(--s-2); color: var(--ink-300); }
-  .ui-presence__pop-note { margin: var(--s-2) 0 0; color: var(--ink-500); font-size: var(--fs-micro); }
+  .ui-presence__pop-text {
+    margin: 0 0 var(--s-2);
+    color: var(--ink-300);
+  }
+  .ui-presence__pop-note {
+    margin: var(--s-2) 0 0;
+    color: var(--ink-500);
+    font-size: var(--fs-micro);
+  }
   .ui-presence__cmd {
     display: block;
     padding: var(--s-2) var(--s-3);
@@ -156,14 +192,27 @@
 
   /* Reduced motion: every loop stops; the static orb and the label remain. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-presence__orb > span { animation: none !important; }
+    :root:not([data-motion='full']) .ui-presence__orb > span {
+      animation: none !important;
+    }
   }
-  :root[data-motion='reduce'] .ui-presence__orb > span { animation: none !important; }
+  :root[data-motion='reduce'] .ui-presence__orb > span {
+    animation: none !important;
+  }
 
   @media (forced-colors: active) {
-    .ui-presence { border-color: CanvasText; }
-    .ui-presence__core { background: CanvasText; box-shadow: none; }
-    .ui-presence__halo { display: none; }
-    .ui-presence__ring { border-color: CanvasText; }
+    .ui-presence {
+      border-color: CanvasText;
+    }
+    .ui-presence__core {
+      background: CanvasText;
+      box-shadow: none;
+    }
+    .ui-presence__halo {
+      display: none;
+    }
+    .ui-presence__ring {
+      border-color: CanvasText;
+    }
   }
 }

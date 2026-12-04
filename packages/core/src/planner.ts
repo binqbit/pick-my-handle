@@ -6,8 +6,8 @@ import type {
   PlannedService,
   ServiceId,
   ServiceSelection,
-} from "./types.js";
-import { SERVICE_CATALOG } from "./catalog/services.js";
+} from './types.js';
+import { SERVICE_CATALOG } from './catalog/services.js';
 
 /** Remove duplicates while preserving first-seen order. */
 function dedupe(ids: ServiceId[]): ServiceId[] {
@@ -39,11 +39,11 @@ export function resolveServices(
   allSupported: ServiceId[] = SERVICE_CATALOG.map((s) => s.id),
 ): ServiceId[] {
   switch (mode) {
-    case "mandatoryOnly":
+    case 'mandatoryOnly':
       return dedupe(selection.mandatory);
-    case "mandatoryPlusFuture":
+    case 'mandatoryPlusFuture':
       return dedupe([...selection.mandatory, ...selection.future]);
-    case "all":
+    case 'all':
       return dedupe([...selection.mandatory, ...selection.future, ...allSupported]);
     default: {
       // Exhaustiveness guard: adding a CoverageMode without handling it is a compile error.
@@ -72,8 +72,8 @@ export function buildPlan(
   for (const r of results) byService.set(r.service, r);
 
   const planned: PlannedService[] = services.map((service) => {
-    const availability = byService.get(service)?.state ?? "unverified";
-    const willAttempt = availability !== "taken" && availability !== "invalid";
+    const availability = byService.get(service)?.state ?? 'unverified';
+    const willAttempt = availability !== 'taken' && availability !== 'invalid';
     return { service, availability, willAttempt };
   });
 

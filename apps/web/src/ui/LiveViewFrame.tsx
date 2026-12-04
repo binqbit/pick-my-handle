@@ -46,7 +46,14 @@ const MODE_HINT: Record<LiveViewMode, string> = {
  * animation has no forwards fill, so once it ends no clip-path remains and
  * the expanded overlay inside `SandboxView` is never clipped.
  */
-export function LiveViewFrame({ children, mode = 'watch', title, origin, onClose, className }: LiveViewFrameProps) {
+export function LiveViewFrame({
+  children,
+  mode = 'watch',
+  title,
+  origin,
+  onClose,
+  className,
+}: LiveViewFrameProps) {
   const ref = useRef<HTMLElement>(null);
   const { reduced } = useMotion();
   const [closing, setClosing] = useState(false);
@@ -80,7 +87,10 @@ export function LiveViewFrame({ children, mode = 'watch', title, origin, onClose
   const close = () => {
     if (!onClose || closing) return;
     setClosing(true);
-    closeTimer.current = setTimeout(onClose, reduced ? LIVE_VIEW_CLOSE_REDUCED_MS : LIVE_VIEW_CLOSE_MS);
+    closeTimer.current = setTimeout(
+      onClose,
+      reduced ? LIVE_VIEW_CLOSE_REDUCED_MS : LIVE_VIEW_CLOSE_MS,
+    );
   };
 
   const label = title ? `Live view: ${title}` : 'Live view';

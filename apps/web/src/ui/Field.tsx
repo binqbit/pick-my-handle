@@ -108,7 +108,19 @@ function describedBy(own: string | undefined, hintId: string | undefined): strin
  * `:placeholder-shown`, without JS.
  */
 export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { label, mono, status, statusIcon, hint, counter, wrapperClassName, id, className, placeholder, ...rest },
+  {
+    label,
+    mono,
+    status,
+    statusIcon,
+    hint,
+    counter,
+    wrapperClassName,
+    id,
+    className,
+    placeholder,
+    ...rest
+  },
   ref,
 ) {
   const autoId = useId();
@@ -141,7 +153,20 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { label, mono, status, statusIcon, hint, counter, wrapperClassName, id, className, placeholder, rows = 4, ...rest },
+  {
+    label,
+    mono,
+    status,
+    statusIcon,
+    hint,
+    counter,
+    wrapperClassName,
+    id,
+    className,
+    placeholder,
+    rows = 4,
+    ...rest
+  },
   ref,
 ) {
   const autoId = useId();

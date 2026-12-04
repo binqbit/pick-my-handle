@@ -24,7 +24,8 @@ export class Screencast {
   private lastHeight = 800;
   private keepAlive: ReturnType<typeof setInterval> | null = null;
   private navTimer: ReturnType<typeof setInterval> | null = null;
-  private lastNavKey: string | null = null;
+  private lastNav: Pick<NavigationState, 'url' | 'canGoBack' | 'canGoForward' | 'loading'> | null =
+    null;
   private stopped = false;
   private pageLoadHandler: (() => void) | null = null;
 
@@ -49,9 +50,23 @@ export class Screencast {
     } catch {
       return;
     }
-    const key = JSON.stringify([state.url, state.canGoBack, state.canGoForward, state.loading]);
-    if (key === this.lastNavKey) return;
-    this.lastNavKey = key;
+    // Compare fields directly: this runs every 250ms, so avoid a stringify per tick.
+    const last = this.lastNav;
+    if (
+      last &&
+      last.url === state.url &&
+      last.canGoBack === state.canGoBack &&
+      last.canGoForward === state.canGoForward &&
+      last.loading === state.loading
+    ) {
+      return;
+    }
+    this.lastNav = {
+      url: state.url,
+      canGoBack: state.canGoBack,
+      canGoForward: state.canGoForward,
+      loading: state.loading,
+    };
     nav.onState(state);
   }
 
@@ -64,7 +79,11 @@ export class Screencast {
 
     this.cdp.on('Page.screencastFrame', (params) => {
       if (this.stopped) return;
-      const p = params as { data: string; sessionId: number; metadata?: { deviceWidth?: number; deviceHeight?: number } };
+      const p = params as {
+        data: string;
+        sessionId: number;
+        metadata?: { deviceWidth?: number; deviceHeight?: number };
+      };
       if (p.metadata?.deviceWidth) this.lastWidth = p.metadata.deviceWidth;
       if (p.metadata?.deviceHeight) this.lastHeight = p.metadata.deviceHeight;
       this.onFrame({ data: p.data, width: this.lastWidth, height: this.lastHeight });
@@ -76,14 +95,14 @@ export class Screencast {
       this.stopped
         ? undefined
         : this.cdp
-        ?.send('Page.startScreencast', {
-          format: 'jpeg',
-          quality: 60,
-          maxWidth: 1280,
-          maxHeight: 800,
-          everyNthFrame: 1,
-        })
-        .catch(() => undefined);
+            ?.send('Page.startScreencast', {
+              format: 'jpeg',
+              quality: 60,
+              maxWidth: 1280,
+              maxHeight: 800,
+              everyNthFrame: 1,
+            })
+            .catch(() => undefined);
     await begin();
 
     // When the decision pipeline navigates the page (clicks Next → new document), CDP
@@ -128,7 +147,12 @@ export class Screencast {
     const cdp = this.cdp;
     if (!cdp || this.stopped) return { ok: true };
     if (ev.kind === 'text' && ev.text.length > MAX_INSERT_TEXT_LENGTH) {
-      return { ok: false, error: 'text-too-long', length: ev.text.length, max: MAX_INSERT_TEXT_LENGTH };
+      return {
+        ok: false,
+        error: 'text-too-long',
+        length: ev.text.length,
+        max: MAX_INSERT_TEXT_LENGTH,
+      };
     }
     try {
       switch (ev.kind) {
@@ -163,12 +187,32 @@ export class Screencast {
         case 'click': {
           const button = ev.button ?? 'left';
           const clickCount = ev.clickCount ?? 1;
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: ev.x, y: ev.y, button, buttons: 1, clickCount });
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ev.x, y: ev.y, button, buttons: 0, clickCount });
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mousePressed',
+            x: ev.x,
+            y: ev.y,
+            button,
+            buttons: 1,
+            clickCount,
+          });
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseReleased',
+            x: ev.x,
+            y: ev.y,
+            button,
+            buttons: 0,
+            clickCount,
+          });
           break;
         }
         case 'scroll':
-          await cdp.send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: ev.x, y: ev.y, deltaX: ev.deltaX ?? 0, deltaY: ev.deltaY });
+          await cdp.send('Input.dispatchMouseEvent', {
+            type: 'mouseWheel',
+            x: ev.x,
+            y: ev.y,
+            deltaX: ev.deltaX ?? 0,
+            deltaY: ev.deltaY,
+          });
           break;
         case 'key':
           await this.dispatchKey(ev.key, ev.modifiers ?? 0);
@@ -198,11 +242,17 @@ export class Screencast {
       modifiers,
       key,
       ...(info?.code ? { code: info.code } : {}),
-      ...(info?.vk !== undefined ? { windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk } : {}),
+      ...(info?.vk !== undefined
+        ? { windowsVirtualKeyCode: info.vk, nativeVirtualKeyCode: info.vk }
+        : {}),
     };
     // Keys that also produce text (Enter) carry a text payload on keyDown.
     const text = key === 'Enter' ? '\r' : undefined;
-    await cdp.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...base, ...(text ? { text } : {}) });
+    await cdp.send('Input.dispatchKeyEvent', {
+      type: 'rawKeyDown',
+      ...base,
+      ...(text ? { text } : {}),
+    });
     await cdp.send('Input.dispatchKeyEvent', { type: 'keyUp', ...base });
   }
 
@@ -241,8 +291,7 @@ export const MAX_INSERT_TEXT_LENGTH = 10_000;
 const STOP_STEP_TIMEOUT_MS = 800;
 
 export type ScreencastInputResult =
-  | { ok: true }
-  | { ok: false; error: 'text-too-long'; length: number; max: number };
+  { ok: true } | { ok: false; error: 'text-too-long'; length: number; max: number };
 
 /** Await a promise, ignoring rejection and giving up after `ms`. */
 async function withTimeout(p: Promise<unknown>, ms: number): Promise<void> {
@@ -301,7 +350,11 @@ export class ScreencastManager {
       sandbox,
       onFrame,
       onNavigationState
-        ? { service, onState: onNavigationState, shouldSend: (): boolean => this.active.get(service) === sc }
+        ? {
+            service,
+            onState: onNavigationState,
+            shouldSend: (): boolean => this.active.get(service) === sc,
+          }
         : undefined,
     );
     this.active.set(service, sc);

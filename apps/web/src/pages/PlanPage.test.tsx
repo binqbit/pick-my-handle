@@ -39,7 +39,10 @@ function seed(handle = 'nightowl') {
 }
 
 function storedPlan(): LaunchPlan | null {
-  return (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as { plan?: LaunchPlan | null }).plan ?? null;
+  return (
+    (JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '{}') as { plan?: LaunchPlan | null }).plan ??
+    null
+  );
 }
 
 beforeEach(() => {
@@ -132,11 +135,20 @@ describe('PlanPage', () => {
     expect(broken.name).toBe(sealed.name);
     expect(broken.services).toEqual(sealed.services);
 
-    expect(within(modes).getByRole('radio', { name: /all supported/i })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('switch', { name: 'Include nightowl.com' })).toHaveAttribute('aria-checked', 'false');
+    expect(within(modes).getByRole('radio', { name: /all supported/i })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    expect(screen.getByRole('switch', { name: 'Include nightowl.com' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    );
     expect(screen.getByRole('button', { name: 'Confirm plan' })).toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /continue to prepare/i })).toHaveAttribute('aria-disabled', 'true'),
+      expect(screen.getByRole('button', { name: /continue to prepare/i })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      ),
     );
   });
 });

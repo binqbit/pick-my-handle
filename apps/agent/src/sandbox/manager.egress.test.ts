@@ -23,7 +23,11 @@ vi.mock('playwright', async () => {
         state.failNext = null;
         throw e;
       }
-      const page: any = { on: () => undefined, url: () => 'about:blank', route: async () => undefined };
+      const page: any = {
+        on: () => undefined,
+        url: () => 'about:blank',
+        route: async () => undefined,
+      };
       if (state.evaluate) page.evaluate = state.evaluate;
       const ctx: any = new EventEmitter();
       Object.assign(ctx, {
@@ -42,16 +46,25 @@ vi.mock('playwright', async () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
-import { EGRESS_UNKNOWN_MESSAGE, SandboxManager, type SandboxManagerOptions, type SandboxSessionEvent } from './manager.js';
+import {
+  EGRESS_UNKNOWN_MESSAGE,
+  SandboxManager,
+  type SandboxManagerOptions,
+  type SandboxSessionEvent,
+} from './manager.js';
 import { ProfileLockRegistry } from './profileLock.js';
 import { setDiagSink } from './diagLog.js';
 import { REGION_UNRESOLVED } from './environment.js';
@@ -90,7 +103,13 @@ function fakeFetch(ips: Array<string | null>) {
 }
 
 const newManager = (extra: Partial<SandboxManagerOptions> = {}) =>
-  new SandboxManager({ headed: true, dataDir: ROOT, disableXvfb: true, profileLocks: new ProfileLockRegistry(), ...extra });
+  new SandboxManager({
+    headed: true,
+    dataDir: ROOT,
+    disableXvfb: true,
+    profileLocks: new ProfileLockRegistry(),
+    ...extra,
+  });
 
 const collect = (m: SandboxManager) => {
   const events: SandboxSessionEvent[] = [];
@@ -124,7 +143,10 @@ describe('Egress_IP check', () => {
 
     await m.reconnectOrRestore('ws-ip');
     await m.settleBackgroundChecks();
-    expect(lines.filter((l) => l.event === 'egress').map((l) => l.trigger)).toEqual(['launch', 'reconnect']);
+    expect(lines.filter((l) => l.event === 'egress').map((l) => l.trigger)).toEqual([
+      'launch',
+      'reconnect',
+    ]);
     expect(f.calls).toHaveLength(2);
     expect(events.map((e) => e.kind)).toEqual(['reconnected']);
     await m.dispose();
@@ -154,8 +176,13 @@ describe('Egress_IP check', () => {
     const sb = await m.getOrCreate('ws-unknown');
     await m.settleBackgroundChecks();
     expect(f.calls).toHaveLength(3);
-    expect(lines.find((l) => l.event === 'egress-unknown')).toMatchObject({ workspaceId: 'ws-unknown', level: 'warn' });
-    expect(events).toEqual([{ kind: 'egress-unknown', workspaceId: 'ws-unknown', message: EGRESS_UNKNOWN_MESSAGE }]);
+    expect(lines.find((l) => l.event === 'egress-unknown')).toMatchObject({
+      workspaceId: 'ws-unknown',
+      level: 'warn',
+    });
+    expect(events).toEqual([
+      { kind: 'egress-unknown', workspaceId: 'ws-unknown', message: EGRESS_UNKNOWN_MESSAGE },
+    ]);
     expect(m.get('ws-unknown')).toBe(sb);
     await m.dispose();
   });
@@ -175,7 +202,12 @@ describe('Egress_IP check', () => {
       previousEgressIp: '203.0.113.1',
       egressIp: '203.0.113.2',
     });
-    expect(events).toContainEqual({ kind: 'egress-changed', workspaceId: 'ws-change', previousIp: '203.0.113.1', ip: '203.0.113.2' });
+    expect(events).toContainEqual({
+      kind: 'egress-changed',
+      workspaceId: 'ws-change',
+      previousIp: '203.0.113.1',
+      ip: '203.0.113.2',
+    });
     await m.dispose();
   });
 
@@ -206,7 +238,10 @@ describe('Egress_IP check', () => {
     mkdirSync(m.profileDir('ws-rest'), { recursive: true });
     await m.reconnectOrRestore('ws-rest');
     await m.settleBackgroundChecks();
-    expect(lines.find((l) => l.event === 'egress')).toMatchObject({ trigger: 'restore', egressIp: '192.0.2.5' });
+    expect(lines.find((l) => l.event === 'egress')).toMatchObject({
+      trigger: 'restore',
+      egressIp: '192.0.2.5',
+    });
     await m.dispose();
   });
 });
@@ -236,19 +271,29 @@ describe('Egress_Policy (proxy)', () => {
 
   it('passes the proxy as --proxy-server and never logs its value', async () => {
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
-    const m = newManager({ proxyForWorkspace: () => ({ server: 'http://proxy.secret-host.example:3128', bypass: 'localhost' }) });
+    const m = newManager({
+      proxyForWorkspace: () => ({
+        server: 'http://proxy.secret-host.example:3128',
+        bypass: 'localhost',
+      }),
+    });
     await m.getOrCreate('ws-proxyarg');
     const s = fakeChrome.spawns.at(-1)!;
     expect(s.args).toContain('--proxy-server=http://proxy.secret-host.example:3128');
     expect(s.args).toContain('--proxy-bypass-list=localhost');
-    const logged = [...logSpy.mock.calls.map((c) => String(c[0])), ...lines.map((l) => JSON.stringify(l))].join('\n');
+    const logged = [
+      ...logSpy.mock.calls.map((c) => String(c[0])),
+      ...lines.map((l) => JSON.stringify(l)),
+    ].join('\n');
     expect(logged).toContain('--proxy-server=[REDACTED]');
     expect(logged).not.toContain('secret-host');
     await m.dispose();
   });
 
   it('a proxy with credentials is refused before Chrome starts (no unproxied request)', async () => {
-    const m = newManager({ proxyForWorkspace: () => ({ server: 'http://p:1', username: 'u', password: 'pw' }) });
+    const m = newManager({
+      proxyForWorkspace: () => ({ server: 'http://p:1', username: 'u', password: 'pw' }),
+    });
     const events = collect(m);
     await expect(m.getOrCreate('ws-proxyauth')).rejects.toThrow(/ws-proxyauth.*proxy credentials/);
     expect(fakeChrome.spawns).toHaveLength(0);
@@ -302,7 +347,11 @@ describe('locale / timezone', () => {
 
   it('when configured, uses the locale/timezone of the Egress_IP country', async () => {
     const f = fakeFetch(['203.0.113.9']);
-    const resolve = vi.fn(async () => ({ country: 'DE', locale: 'de-DE', timezoneId: 'Europe/Berlin' }));
+    const resolve = vi.fn(async () => ({
+      country: 'DE',
+      locale: 'de-DE',
+      timezoneId: 'Europe/Berlin',
+    }));
     const m = newManager({
       egressFetch: f.impl,
       egressOptions,
@@ -328,31 +377,43 @@ describe('locale / timezone', () => {
     ['no resolver', {}],
     ['resolver returns null', { resolveEgressRegion: async () => null }],
     ['resolver throws', { resolveEgressRegion: async () => Promise.reject(new Error('geo down')) }],
-    ['invalid timezone', { resolveEgressRegion: async () => ({ country: 'XX', locale: 'xx', timezoneId: 'Not/AZone' }) }],
+    [
+      'invalid timezone',
+      {
+        resolveEgressRegion: async () => ({ country: 'XX', locale: 'xx', timezoneId: 'Not/AZone' }),
+      },
+    ],
   ];
-  it.each(unresolvedCases)('refuses the launch when the region is unresolved (%s)', async (_name, extra) => {
-    const cfg = { locale: 'en-US' };
-    const m = newManager({
-      egressFetch: fakeFetch(['203.0.113.10']).impl,
-      egressOptions,
-      environmentForWorkspace: () => cfg,
-      ...extra,
-    });
-    const events = collect(m);
-    await expect(m.getOrCreate('ws-noregion')).rejects.toThrow(REGION_UNRESOLVED);
-    expect(state.launches).toHaveLength(0);
-    expect(events.map((e) => e.kind)).toContain('region-unresolved');
-    expect(cfg).toEqual({ locale: 'en-US' });
-    expect(lines.find((l) => l.event === 'launch-failed')?.reason).toMatch(REGION_UNRESOLVED);
-    await m.dispose();
-  });
+  it.each(unresolvedCases)(
+    'refuses the launch when the region is unresolved (%s)',
+    async (_name, extra) => {
+      const cfg = { locale: 'en-US' };
+      const m = newManager({
+        egressFetch: fakeFetch(['203.0.113.10']).impl,
+        egressOptions,
+        environmentForWorkspace: () => cfg,
+        ...extra,
+      });
+      const events = collect(m);
+      await expect(m.getOrCreate('ws-noregion')).rejects.toThrow(REGION_UNRESOLVED);
+      expect(state.launches).toHaveLength(0);
+      expect(events.map((e) => e.kind)).toContain('region-unresolved');
+      expect(cfg).toEqual({ locale: 'en-US' });
+      expect(lines.find((l) => l.event === 'launch-failed')?.reason).toMatch(REGION_UNRESOLVED);
+      await m.dispose();
+    },
+  );
 
   it('refuses the launch when the Egress_IP itself is unknown', async () => {
     const m = newManager({
       egressFetch: fakeFetch([null]).impl,
       egressOptions,
       environmentForWorkspace: () => ({ timezoneId: 'UTC' }),
-      resolveEgressRegion: async () => ({ country: 'DE', locale: 'de-DE', timezoneId: 'Europe/Berlin' }),
+      resolveEgressRegion: async () => ({
+        country: 'DE',
+        locale: 'de-DE',
+        timezoneId: 'Europe/Berlin',
+      }),
     });
     await expect(m.getOrCreate('ws-noip')).rejects.toThrow(REGION_UNRESOLVED);
     expect(state.launches).toHaveLength(0);
@@ -423,7 +484,10 @@ describe('browser environment log', () => {
     let calls = 0;
     state.evaluate = async () => {
       calls++;
-      if (calls === 1) throw new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation');
+      if (calls === 1)
+        throw new Error(
+          'page.evaluate: Execution context was destroyed, most likely because of a navigation',
+        );
       return env;
     };
     const m = newManager();
@@ -432,7 +496,13 @@ describe('browser environment log', () => {
     expect(calls).toBe(2);
     const rec = lines.find((l) => l.event === 'browser-environment')!;
     expect(rec.status).toBeUndefined();
-    expect(rec).toMatchObject({ webdriver: false, userAgent: env.userAgent, screen: env.screen, outer: env.outer, url: env.url });
+    expect(rec).toMatchObject({
+      webdriver: false,
+      userAgent: env.userAgent,
+      screen: env.screen,
+      outer: env.outer,
+      url: env.url,
+    });
     await m.dispose();
   });
 });

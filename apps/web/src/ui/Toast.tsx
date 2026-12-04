@@ -137,7 +137,12 @@ function ToastView({
         {title && <p className="ui-toast__title">{title}</p>}
         <div className="ui-toast__msg">{message}</div>
       </div>
-      <button type="button" className="ui-toast__close" aria-label="Dismiss notification" onClick={() => onDismiss(id)}>
+      <button
+        type="button"
+        className="ui-toast__close"
+        aria-label="Dismiss notification"
+        onClick={() => onDismiss(id)}
+      >
         <span aria-hidden="true">×</span>
       </button>
       <span

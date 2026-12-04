@@ -34,7 +34,10 @@ export function ChatSidebar() {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const push = useCallback((line: Omit<ChatLine, 'id'>) => {
-    setLines((prev) => [...prev, { ...line, id: `${line.at}_${Math.random().toString(36).slice(2, 7)}` }]);
+    setLines((prev) => [
+      ...prev,
+      { ...line, id: `${line.at}_${Math.random().toString(36).slice(2, 7)}` },
+    ]);
   }, []);
 
   const onEvent = useCallback(
@@ -65,10 +68,10 @@ export function ChatSidebar() {
 
   // Clear unread + focus when opened.
   useEffect(() => {
-    if (open) {
-      setUnread(0);
-      setTimeout(() => inputRef.current?.focus(), 240);
-    }
+    if (!open) return;
+    setUnread(0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 240);
+    return () => clearTimeout(timer);
   }, [open]);
 
   const ask = (text: string) => {
@@ -97,7 +100,9 @@ export function ChatSidebar() {
         aria-label="Toggle agent chat"
       >
         <span className="fab-icon">{open ? '✕' : '🦇'}</span>
-        {!open && unread > 0 && <span className="pmh-chat-badge">{unread > 9 ? '9+' : unread}</span>}
+        {!open && unread > 0 && (
+          <span className="pmh-chat-badge">{unread > 9 ? '9+' : unread}</span>
+        )}
       </button>
 
       <div className={`pmh-chat-scrim ${open ? 'show' : ''}`} onClick={() => setOpen(false)} />
@@ -109,7 +114,11 @@ export function ChatSidebar() {
             <span className="pmh-chat-title">Agent chat</span>
             <span className={`pmh-chat-presence ${status}`}>
               <span className="dot" />
-              {status === 'online' ? 'online · ready to help' : status === 'connecting' ? 'connecting…' : 'offline'}
+              {status === 'online'
+                ? 'online · ready to help'
+                : status === 'connecting'
+                  ? 'connecting…'
+                  : 'offline'}
             </span>
           </div>
           <button className="pmh-chat-x" onClick={() => setOpen(false)} aria-label="Close">
@@ -122,7 +131,10 @@ export function ChatSidebar() {
             <div className="pmh-chat-welcome">
               <div className="pmh-chat-welcome-icon">👋</div>
               <h4>Talk to your agent</h4>
-              <p>Ask what it's doing, why a step paused, or drop a hint. It also posts live status here as it works.</p>
+              <p>
+                Ask what it's doing, why a step paused, or drop a hint. It also posts live status
+                here as it works.
+              </p>
             </div>
           )}
 
@@ -164,7 +176,12 @@ export function ChatSidebar() {
         {!hasConversation && (
           <div className="pmh-chat-quick">
             {QUICK_ASKS.map((q) => (
-              <button key={q} className="pmh-chat-chip" onClick={() => ask(q)} disabled={status !== 'online'}>
+              <button
+                key={q}
+                className="pmh-chat-chip"
+                onClick={() => ask(q)}
+                disabled={status !== 'online'}
+              >
                 {q}
               </button>
             ))}

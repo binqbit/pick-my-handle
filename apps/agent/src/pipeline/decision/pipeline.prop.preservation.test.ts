@@ -36,7 +36,14 @@ const strip = (a: FormActionCmd) => ({ kind: a.kind, ref: a.ref, value: a.value 
 // Reddit end-to-end (3.7)
 // ---------------------------------------------------------------------------
 
-type Placement = 'title' | 'url' | 'displayNone' | 'opacity0' | 'ariaHidden' | 'grecaptchaBadge' | 'dataSizeInvisible';
+type Placement =
+  | 'title'
+  | 'url'
+  | 'displayNone'
+  | 'opacity0'
+  | 'ariaHidden'
+  | 'grecaptchaBadge'
+  | 'dataSizeInvisible';
 
 function rawFor(p: Placement, i: number): RawElement[] {
   const ref = `pmh-blk-${i}`;
@@ -48,18 +55,43 @@ function rawFor(p: Placement, i: number): RawElement[] {
     case 'displayNone':
       return [rawIframe(ref, src, hiddenFacts({ rendered: false, nonZeroSize: false }))];
     case 'opacity0':
-      return [{ ref, source: 'text', tag: 'div', text: 'captcha required', facts: visibleFacts({ visible: false }) }];
+      return [
+        {
+          ref,
+          source: 'text',
+          tag: 'div',
+          text: 'captcha required',
+          facts: visibleFacts({ visible: false }),
+        },
+      ];
     case 'ariaHidden':
       return [rawHiddenText(ref)];
     case 'grecaptchaBadge':
       return [rawBadgeIframe(ref)];
     case 'dataSizeInvisible':
-      return [{ ref, source: 'container', tag: 'div', className: 'g-recaptcha', dataSize: 'invisible', facts: visibleFacts() }];
+      return [
+        {
+          ref,
+          source: 'container',
+          tag: 'div',
+          className: 'g-recaptcha',
+          dataSize: 'invisible',
+          facts: visibleFacts(),
+        },
+      ];
   }
 }
 
 const placementsArb = fc.uniqueArray(
-  fc.constantFrom<Placement>('title', 'url', 'displayNone', 'opacity0', 'ariaHidden', 'grecaptchaBadge', 'dataSizeInvisible'),
+  fc.constantFrom<Placement>(
+    'title',
+    'url',
+    'displayNone',
+    'opacity0',
+    'ariaHidden',
+    'grecaptchaBadge',
+    'dataSizeInvisible',
+  ),
   { minLength: 1, maxLength: 7 },
 );
 
@@ -77,7 +109,9 @@ describe('Property 2 (preservation): Reddit false CAPTCHA end-to-end', () => {
       fc.asyncProperty(placementsArb, async (placements) => {
         const fake = fakeSandbox({
           title: placements.includes('title') ? 'Sign up — reCAPTCHA protected' : 'Sign up',
-          url: placements.includes('url') ? 'https://www.reddit.test/register?captcha=1' : 'https://www.reddit.test/register',
+          url: placements.includes('url')
+            ? 'https://www.reddit.test/register?captcha=1'
+            : 'https://www.reddit.test/register',
           interactables: [
             buttonItem('pmh1', 'Continue with Phone'),
             buttonItem('pmh2', 'Continue with Google'),
@@ -109,10 +143,18 @@ describe('Property 2 (preservation): Reddit false CAPTCHA end-to-end', () => {
 const CONSENT_LABEL =
   /^\s*(create (an |my |your )?account|sign ?up|register|join( now)?|agree( and| &) (join|continue)|i agree|agree|i accept|accept (the )?terms.*)\s*[.!]?\s*$/i;
 /** Labels the DOB filler or the useAnotherOption swap would react to; excluded to keep the trajectory simple. */
-const SIDE_EFFECT_LABEL = /month|day|year|\bmm\b|\bdd\b|yyyy|terms|conditions|privacy|polic|agree|eula/i;
+const SIDE_EFFECT_LABEL =
+  /month|day|year|\bmm\b|\bdd\b|yyyy|terms|conditions|privacy|polic|agree|eula/i;
 
 const neutralLabelArb = fc.oneof(
-  fc.constantFrom('Next', 'Continue', 'Sign up with email', 'Use email instead', 'Continue with Google', 'Accept all'),
+  fc.constantFrom(
+    'Next',
+    'Continue',
+    'Sign up with email',
+    'Use email instead',
+    'Continue with Google',
+    'Accept all',
+  ),
   fc
     .string({ minLength: 1, maxLength: 24 })
     .filter((s) => s.trim().length > 0 && !CONSENT_LABEL.test(s) && !SIDE_EFFECT_LABEL.test(s)),
@@ -123,7 +165,10 @@ describe('Property 2 (preservation): neutral actions are applied as before', () 
     await fc.assert(
       fc.asyncProperty(neutralLabelArb, fc.boolean(), async (label, clickNavigates) => {
         const fake = fakeSandbox({
-          interactables: [inputItem('pmh1', 'Email', { inputType: 'email' }), buttonItem('pmh2', label)],
+          interactables: [
+            inputItem('pmh1', 'Email', { inputType: 'email' }),
+            buttonItem('pmh2', label),
+          ],
           effects: clickNavigates
             ? {
                 'click:pmh2': (state) => {
@@ -164,18 +209,29 @@ describe('Property 2 (preservation): plain stall walks the Strategy_Ladder', () 
   it('no candidates, no progress → click → scroll → wait → tryAnotherPath → useAnotherOption, no hand-off', async () => {
     const stallStep: fc.Arbitrary<PlannerStep> = fc.oneof(
       fc.constant<PlannerStep>({ actions: [] }),
-      fc.integer({ min: -600, max: 600 }).map((dy): PlannerStep => ({ actions: [{ kind: 'scroll', dy }] })),
+      fc
+        .integer({ min: -600, max: 600 })
+        .map((dy): PlannerStep => ({ actions: [{ kind: 'scroll', dy }] })),
     );
     await fc.assert(
       fc.asyncProperty(fc.array(stallStep, { minLength: 7, maxLength: 7 }), async (script) => {
         const fake = fakeSandbox({
-          interactables: [inputItem('pmh1', 'Username', { value: 'acme' }), buttonItem('pmh2', 'Continue', { disabled: true })],
+          interactables: [
+            inputItem('pmh1', 'Username', { value: 'acme' }),
+            buttonItem('pmh2', 'Continue', { disabled: true }),
+          ],
         });
         const { agent, llm, records } = makeAgent({ planner: script });
         const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 7);
 
         const steps = llm.plannerCalls.map((c) => c.input!.ladderStep);
-        expect(steps.slice(0, 5)).toEqual(['click', 'scroll', 'wait', 'tryAnotherPath', 'useAnotherOption']);
+        expect(steps.slice(0, 5)).toEqual([
+          'click',
+          'scroll',
+          'wait',
+          'tryAnotherPath',
+          'useAnotherOption',
+        ]);
         expect(outcome).toMatchObject({ status: 'completed', completion: 'exhausted' });
         expect(llm.verifierCount).toBe(0);
         expect(records.some((r) => HANDOFF_EVENTS.includes(r.event))).toBe(false);

@@ -46,7 +46,7 @@ const badFactsArb: fc.Arbitrary<VisibilityFacts> = anyFactsArb.filter(
     f.isInvisibleRecaptchaBadge,
 );
 
-describe('**Feature: agent-decision-rework, Property 2: Fail-closed visibility guard overrides the verifier\'s own verdict**', () => {
+describe("**Feature: agent-decision-rework, Property 2: Fail-closed visibility guard overrides the verifier's own verdict**", () => {
   // **Validates: Requirements 4.5**
   it('confirmed + any disqualifying fact => not_confirmed, type/whatIsVisible preserved', () => {
     fc.assert(

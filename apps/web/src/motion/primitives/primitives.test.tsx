@@ -56,7 +56,11 @@ afterEach(() => {
 
 describe('Reveal', () => {
   it('enters on mount with the chosen style and settles to done after animationend', () => {
-    const { getByText } = render(<Reveal from="blur" delay={90}>hi</Reveal>);
+    const { getByText } = render(
+      <Reveal from="blur" delay={90}>
+        hi
+      </Reveal>,
+    );
     const el = getByText('hi');
     expect(el).toHaveClass('m-reveal');
     expect(el.dataset.reveal).toBe('blur');

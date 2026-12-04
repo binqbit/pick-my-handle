@@ -60,13 +60,20 @@ describe('clampBackoff', () => {
 
 describe('detectRateLimit', () => {
   it('no 429 and no rate-limit text: no signal', () => {
-    expect(detectRateLimit({ texts: ['Create your account'], nav: { status: 200 }, now: NOW })).toBeNull();
+    expect(
+      detectRateLimit({ texts: ['Create your account'], nav: { status: 200 }, now: NOW }),
+    ).toBeNull();
     expect(detectRateLimit({ texts: [], nav: { status: null }, now: NOW })).toBeNull();
   });
 
   it('HTTP 429 with Retry-After uses the header', () => {
     const s = detectRateLimit({ texts: [], nav: { status: 429, retryAfter: '600' }, now: NOW });
-    expect(s).toEqual({ nodeStatus: 'unverified', reason: 'HTTP 429', retryAfterMs: 600_000, detectedAt: NOW });
+    expect(s).toEqual({
+      nodeStatus: 'unverified',
+      reason: 'HTTP 429',
+      retryAfterMs: 600_000,
+      detectedAt: NOW,
+    });
   });
 
   it('HTTP 429 without a delay uses the 15 min default', () => {
@@ -86,7 +93,11 @@ describe('detectRateLimit', () => {
   });
 
   it('a short stated delay is clamped up to 60 s', () => {
-    const s = detectRateLimit({ texts: ['Slow down. Try again in 5 seconds'], nav: { status: 200 }, now: NOW });
+    const s = detectRateLimit({
+      texts: ['Slow down. Try again in 5 seconds'],
+      nav: { status: 200 },
+      now: NOW,
+    });
     expect(s?.retryAfterMs).toBe(MIN_BACKOFF_MS);
   });
 

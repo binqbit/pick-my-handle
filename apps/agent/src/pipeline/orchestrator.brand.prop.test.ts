@@ -13,7 +13,13 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import fc from 'fast-check';
-import type { AgentToUi, BrandSetupInput, PipelineNode, PipelineNodeView, PreparationConfig } from '@pmh/core';
+import type {
+  AgentToUi,
+  BrandSetupInput,
+  PipelineNode,
+  PipelineNodeView,
+  PreparationConfig,
+} from '@pmh/core';
 import { describe, expect, it } from 'vitest';
 import type { SandboxManager } from '../sandbox/manager.js';
 import { setDiagSink } from '../sandbox/diagLog.js';
@@ -25,7 +31,10 @@ setDiagSink(() => undefined);
 
 const PREP: PreparationConfig = { email: 'gmail', profile: brandProfile(), workspaceId: 'alice' };
 const HANDLE = 'acme';
-const BRAND: BrandSetupInput = { description: 'We build friendly tools for makers', links: ['https://acme.dev/x'] };
+const BRAND: BrandSetupInput = {
+  description: 'We build friendly tools for makers',
+  links: ['https://acme.dev/x'],
+};
 
 type Outcome = Record<string, unknown>;
 
@@ -83,7 +92,12 @@ function harness(o: Opts) {
     get: () => sandbox,
   } as unknown as SandboxManager;
   const dataDir = mkdtempSync(join(tmpdir(), 'pmh-brand-'));
-  const orch = new PipelineOrchestrator(manager, (e) => events.push(e), { openAiApiKey: null, openAiModel: 't' }, dataDir);
+  const orch = new PipelineOrchestrator(
+    manager,
+    (e) => events.push(e),
+    { openAiApiKey: null, openAiModel: 't' },
+    dataDir,
+  );
 
   const internals = orch as unknown as {
     nodes: PipelineNode[];
@@ -92,7 +106,13 @@ function harness(o: Opts) {
   };
   let i = 0;
   for (const [key, st] of Object.entries(o.nodes)) {
-    const node: PipelineNode = { id: `service:${key}`, kind: 'service', service: key, displayName: key, priority: 10 + i++ };
+    const node: PipelineNode = {
+      id: `service:${key}`,
+      kind: 'service',
+      service: key,
+      displayName: key,
+      priority: 10 + i++,
+    };
     internals.nodes.push(node);
     internals.status.set(node.id, {
       nodeId: node.id,
@@ -111,7 +131,10 @@ function harness(o: Opts) {
     },
   });
   const statuses = (k?: string) =>
-    events.filter((e): e is Extract<AgentToUi, { type: 'status' }> => e.type === 'status' && (!k || e.service === k));
+    events.filter(
+      (e): e is Extract<AgentToUi, { type: 'status' }> =>
+        e.type === 'status' && (!k || e.service === k),
+    );
   return { orch, events, opened, log, attached, drives, statuses };
 }
 
@@ -129,7 +152,9 @@ describe('Property 11: invalid input never opens a sandbox', () => {
         fc.oneof(
           fc.constant(''),
           fc.constant('   '),
-          fc.string({ minLength: 501, maxLength: 520 }).map((s) => 'a' + s.replace(/\s/g, 'b').padEnd(500, 'b')),
+          fc
+            .string({ minLength: 501, maxLength: 520 })
+            .map((s) => 'a' + s.replace(/\s/g, 'b').padEnd(500, 'b')),
         ),
         async (description) => {
           const h = harness({ nodes: { github: 'done' } });
@@ -152,7 +177,9 @@ describe('Property 12: sequential, skips unknown and not-done nodes', () => {
         fc.array(fc.constantFrom('done', 'working', 'queued'), { minLength: 4, maxLength: 4 }),
         fc.array(fc.constantFrom(...known, 'ghost', 'phantom'), { minLength: 1, maxLength: 6 }),
         async (sts, keys) => {
-          const nodes = Object.fromEntries(known.map((k, i) => [k, sts[i] as 'done' | 'working' | 'queued']));
+          const nodes = Object.fromEntries(
+            known.map((k, i) => [k, sts[i] as 'done' | 'working' | 'queued']),
+          );
           const h = harness({ nodes, pageText: 'x' });
           await h.orch.runBrandSetup(HANDLE, PREP, BRAND, keys);
           const expected = [...new Set(keys)].filter((k) => nodes[k] === 'done');
@@ -162,7 +189,11 @@ describe('Property 12: sequential, skips unknown and not-done nodes', () => {
           // First event of each processed account is status inProgress (platform/browser).
           for (const k of expected) {
             const first = h.statuses(k)[0]!;
-            expect(first).toMatchObject({ kind: 'brandSetup', value: 'inProgress', source: { kind: 'platform', via: 'browser' } });
+            expect(first).toMatchObject({
+              kind: 'brandSetup',
+              value: 'inProgress',
+              source: { kind: 'platform', via: 'browser' },
+            });
           }
         },
       ),
@@ -192,7 +223,13 @@ describe('Property 14: unauthenticated session', () => {
         const h = harness({ nodes: { [key]: 'done' }, authed: () => authed, pageText: 'x' });
         const run = h.orch.runBrandSetup(HANDLE, PREP, BRAND, [key]);
         await untilNeedsHuman(h.events);
-        expect(h.events).toContainEqual(expect.objectContaining({ type: 'needsHuman', taskId: `brand:${key}`, reason: 'credentials' }));
+        expect(h.events).toContainEqual(
+          expect.objectContaining({
+            type: 'needsHuman',
+            taskId: `brand:${key}`,
+            reason: 'credentials',
+          }),
+        );
         expect(h.statuses(key).at(-1)).toMatchObject({ value: 'needsHuman' });
         expect(h.drives).toHaveLength(0);
         expect(h.log.every((l) => l.startsWith('navigate'))).toBe(true);
@@ -224,7 +261,9 @@ describe('missing file input (Requirement 5.5)', () => {
     const h = harness({ nodes: { github: 'done' }, fileInput: false, pageText: 'x' });
     const run = h.orch.runBrandSetup(HANDLE, PREP, { ...BRAND, avatar }, ['github']);
     await untilNeedsHuman(h.events);
-    expect(h.events).toContainEqual(expect.objectContaining({ type: 'needsHuman', reason: 'consent', taskId: 'brand:github' }));
+    expect(h.events).toContainEqual(
+      expect.objectContaining({ type: 'needsHuman', reason: 'consent', taskId: 'brand:github' }),
+    );
     expect(h.drives).toHaveLength(0);
     h.orch.brandUserCompleted('brand:github');
     await run;
@@ -235,7 +274,8 @@ describe('missing file input (Requirement 5.5)', () => {
 });
 
 describe('Property 18: final status mirrors verification', () => {
-  const text = (ok: boolean) => (ok ? 'We build friendly tools for makers acme.dev' : 'nothing relevant');
+  const text = (ok: boolean) =>
+    ok ? 'We build friendly tools for makers acme.dev' : 'nothing relevant';
 
   it('done only when brandApplied, else failed; reloads before checking; no registration/securitySetup events', async () => {
     await fc.assert(
@@ -256,7 +296,15 @@ describe('Property 18: final status mirrors verification', () => {
   it('rateLimited gives failed without reload', async () => {
     const h = harness({
       nodes: { github: 'done' },
-      outcomes: [{ status: 'rateLimited', nodeStatus: 'failed', reason: 'HTTP 429', retryAfterMs: 1, retryAt: 1 }],
+      outcomes: [
+        {
+          status: 'rateLimited',
+          nodeStatus: 'failed',
+          reason: 'HTTP 429',
+          retryAfterMs: 1,
+          retryAt: 1,
+        },
+      ],
     });
     await h.orch.runBrandSetup(HANDLE, PREP, BRAND, ['github']);
     expect(h.statuses('github').at(-1)).toMatchObject({ value: 'failed' });

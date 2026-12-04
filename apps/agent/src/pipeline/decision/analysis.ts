@@ -1,6 +1,8 @@
 import type { BrowserSandbox, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
 import { detectConsentStep } from './consent.js';
 import { detectRateLimit } from './rateLimit.js';
+import { sleep } from '../../shared/timing.js';
+import { errorMessage } from '../../shared/errors.js';
 import type {
   BlockerCandidate,
   BlockerType,
@@ -336,7 +338,10 @@ export function classifyBlockerCandidates(raw: readonly RawElement[]): BlockerCa
             evidence: `visible payment field (${descriptor.trim().slice(0, 60)})`,
             facts: f,
           });
-        } else if (!isPasswordType && (OTP_AUTOCOMPLETE.test(descriptor) || OTP_DESCRIPTOR.test(descriptor))) {
+        } else if (
+          !isPasswordType &&
+          (OTP_AUTOCOMPLETE.test(descriptor) || OTP_DESCRIPTOR.test(descriptor))
+        ) {
           push({
             evidenceRef: el.ref,
             type: 'code',
@@ -420,20 +425,14 @@ export function pageSignature(snap: InteractableSnapshot): string {
 const MAX_ATTEMPTS = 3;
 const RETRY_WAIT_MS = 400;
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
-function errMsg(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
-}
-
 async function withRetry<T>(what: string, fn: () => Promise<T>): Promise<T | undefined> {
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
     try {
       return await fn();
     } catch (e) {
-      console.warn(`[analysis] ${what} failed (attempt ${attempt}/${MAX_ATTEMPTS}): ${errMsg(e)}`);
+      console.warn(
+        `[analysis] ${what} failed (attempt ${attempt}/${MAX_ATTEMPTS}): ${errorMessage(e)}`,
+      );
       if (attempt < MAX_ATTEMPTS) await sleep(RETRY_WAIT_MS);
     }
   }
@@ -470,7 +469,8 @@ export async function analyzeEnvironment(
   const blockerCandidates = classifyBlockerCandidates(raw);
   const visibility = buildVisibilityMap(raw);
   // Candidates are always present in the map, even if the collector skipped them.
-  for (const c of blockerCandidates) if (!visibility.has(c.evidenceRef)) visibility.set(c.evidenceRef, c.facts);
+  for (const c of blockerCandidates)
+    if (!visibility.has(c.evidenceRef)) visibility.set(c.evidenceRef, c.facts);
 
   const nav = readNav(sandbox);
   return {
@@ -484,14 +484,20 @@ export async function analyzeEnvironment(
     // Visible text matches + the main-frame status only (never title or URL).
     rateLimit: detectRateLimit({ texts: visibleTexts(raw), nav, now: Date.now() }),
     // Consent step from interactable labels + visible consent notices; null means none.
-    consent: detectConsentStep({ url: interactables.url, items: interactables.items, notices: consentNotices(raw) }),
+    consent: detectConsentStep({
+      url: interactables.url,
+      items: interactables.items,
+      notices: consentNotices(raw),
+    }),
     nav,
   };
 }
 
 /** Text of visible text-walker matches (title and URL are never included). */
 function visibleTexts(raw: readonly RawElement[]): string[] {
-  return raw.filter((el) => el.source === 'text' && !!el.text && isVisibleBox(el.facts)).map((el) => el.text!);
+  return raw
+    .filter((el) => el.source === 'text' && !!el.text && isVisibleBox(el.facts))
+    .map((el) => el.text!);
 }
 
 /** Visible "By clicking …, you agree …" notices (title and URL are never included). */

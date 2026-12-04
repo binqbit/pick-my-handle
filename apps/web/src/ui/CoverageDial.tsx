@@ -13,14 +13,37 @@ export interface CoverageDialProps<T extends string = string> {
 /** Ring state for each mode: lit when at or inside the selected ring. */
 export function dialRings<T extends string>(modes: readonly T[], value: T) {
   const selected = modes.indexOf(value);
-  return modes.map((id, i) => ({ id, lit: selected >= 0 && i <= selected, selected: i === selected }));
+  return modes.map((id, i) => ({
+    id,
+    lit: selected >= 0 && i <= selected,
+    selected: i === selected,
+  }));
 }
 
 const SIZE = 200;
 const C = SIZE / 2;
 const INNER_R = 34;
 const RING_GAP = 26;
-const RUNES = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ', 'ᛁ', 'ᛃ', 'ᛇ', 'ᛈ', 'ᛉ', 'ᛊ', 'ᛏ', 'ᛒ'];
+const RUNES = [
+  'ᚠ',
+  'ᚢ',
+  'ᚦ',
+  'ᚨ',
+  'ᚱ',
+  'ᚲ',
+  'ᚷ',
+  'ᚹ',
+  'ᚺ',
+  'ᚾ',
+  'ᛁ',
+  'ᛃ',
+  'ᛇ',
+  'ᛈ',
+  'ᛉ',
+  'ᛊ',
+  'ᛏ',
+  'ᛒ',
+];
 
 /**
  * Decorative ritual circle for the Plan coverage modes. Each mode is a

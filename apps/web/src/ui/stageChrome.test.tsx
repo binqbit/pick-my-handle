@@ -5,9 +5,16 @@ import { StageEmpty, StageHeader } from './index';
 describe('StageHeader', () => {
   it('renders eyebrow, focusable h1 with sigil, subtitle and aside', () => {
     const { container } = render(
-      <StageHeader stage="plan" title="Plan your launch" subtitle="Pick your platforms" aside={<span>live</span>} />,
+      <StageHeader
+        stage="plan"
+        title="Plan your launch"
+        subtitle="Pick your platforms"
+        aside={<span>live</span>}
+      />,
     );
-    expect(container.querySelector('.ui-stage-header__eyebrow')).toHaveTextContent('Stage 2 · Draw the circle');
+    expect(container.querySelector('.ui-stage-header__eyebrow')).toHaveTextContent(
+      'Stage 2 · Draw the circle',
+    );
     const h1 = screen.getByRole('heading', { level: 1, name: 'Plan your launch' });
     expect(h1).toHaveAttribute('tabindex', '-1');
     const sigil = h1.querySelector('svg');
@@ -19,7 +26,9 @@ describe('StageHeader', () => {
 
   it('omits subtitle and aside when not given', () => {
     const { container } = render(<StageHeader stage="launch" title="Register" />);
-    expect(container.querySelector('.ui-stage-header__eyebrow')).toHaveTextContent('Stage 4 · Cast the spells');
+    expect(container.querySelector('.ui-stage-header__eyebrow')).toHaveTextContent(
+      'Stage 4 · Cast the spells',
+    );
     expect(container.querySelector('.ui-stage-header__subtitle')).toBeNull();
     expect(container.querySelector('.ui-stage-header__aside')).toBeNull();
   });

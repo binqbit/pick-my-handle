@@ -22,7 +22,16 @@ function z(name: string): number {
 
 describe('z-index layering', () => {
   it('orders the layers: sticky < header < popover < overlay < drawer < modal < popup < toast', () => {
-    const order = ['sticky', 'header', 'popover', 'overlay', 'drawer', 'modal', 'popup', 'toast'].map(z);
+    const order = [
+      'sticky',
+      'header',
+      'popover',
+      'overlay',
+      'drawer',
+      'modal',
+      'popup',
+      'toast',
+    ].map(z);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(new Set(order).size).toBe(order.length);
   });
@@ -52,7 +61,16 @@ describe('computeAnchoredPosition', () => {
   });
 
   it('places the panel below the anchor, start-aligned', () => {
-    expect(computeAnchoredPosition(anchor(100, 50), { width: 290, height: 300 }, vp, 'bottom', 'start', 6)).toEqual({
+    expect(
+      computeAnchoredPosition(
+        anchor(100, 50),
+        { width: 290, height: 300 },
+        vp,
+        'bottom',
+        'start',
+        6,
+      ),
+    ).toEqual({
       top: 146,
       left: 50,
       side: 'bottom',
@@ -60,7 +78,14 @@ describe('computeAnchoredPosition', () => {
   });
 
   it('flips above when there is no room below', () => {
-    const pos = computeAnchoredPosition(anchor(700, 50), { width: 290, height: 300 }, vp, 'bottom', 'start', 6);
+    const pos = computeAnchoredPosition(
+      anchor(700, 50),
+      { width: 290, height: 300 },
+      vp,
+      'bottom',
+      'start',
+      6,
+    );
     expect(pos.side).toBe('top');
     expect(pos.top).toBe(700 - 6 - 300);
   });
@@ -75,7 +100,14 @@ describe('computeAnchoredPosition', () => {
         fc.constantFrom('top' as const, 'bottom' as const),
         fc.constantFrom('start' as const, 'center' as const, 'end' as const),
         (top, left, w, h, side, align) => {
-          const p = computeAnchoredPosition(anchor(top, left), { width: w, height: h }, vp, side, align, 8);
+          const p = computeAnchoredPosition(
+            anchor(top, left),
+            { width: w, height: h },
+            vp,
+            side,
+            align,
+            8,
+          );
           return (
             p.left >= VIEWPORT_MARGIN &&
             p.left + w <= vp.width - VIEWPORT_MARGIN &&

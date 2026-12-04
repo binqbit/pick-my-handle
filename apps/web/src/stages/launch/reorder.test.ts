@@ -10,7 +10,14 @@ import {
 } from './reorder';
 
 function node(nodeId: string, status: PipelineNodeView['status'] = 'queued'): PipelineNodeView {
-  return { nodeId, kind: 'service', displayName: nodeId.toUpperCase(), viewKey: nodeId, status, detail: '' };
+  return {
+    nodeId,
+    kind: 'service',
+    displayName: nodeId.toUpperCase(),
+    viewKey: nodeId,
+    status,
+    detail: '',
+  };
 }
 const ids = (ns: PipelineNodeView[]) => ns.map((n) => n.nodeId);
 
@@ -43,13 +50,23 @@ describe('isMovable / reorderPayload', () => {
   it('only done and failed are fixed', () => {
     expect(isMovable('done')).toBe(false);
     expect(isMovable('failed')).toBe(false);
-    for (const s of ['queued', 'opening', 'working', 'waitingForAgent', 'needsHuman', 'needsConfig', 'unverified'] as const) {
+    for (const s of [
+      'queued',
+      'opening',
+      'working',
+      'waitingForAgent',
+      'needsHuman',
+      'needsConfig',
+      'unverified',
+    ] as const) {
       expect(isMovable(s)).toBe(true);
     }
   });
 
   it('payload lists movable ids in order', () => {
-    expect(reorderPayload([node('a', 'done'), node('b', 'working'), node('c', 'failed'), node('d')])).toEqual(['b', 'd']);
+    expect(
+      reorderPayload([node('a', 'done'), node('b', 'working'), node('c', 'failed'), node('d')]),
+    ).toEqual(['b', 'd']);
   });
 });
 
@@ -65,7 +82,10 @@ describe('keyboardReorder', () => {
   });
 
   it('announces "Cannot move further" at the edges', () => {
-    expect(keyboardReorder(list, 'a', 'ArrowUp')).toEqual({ nodes: list, announcement: 'Cannot move further' });
+    expect(keyboardReorder(list, 'a', 'ArrowUp')).toEqual({
+      nodes: list,
+      announcement: 'Cannot move further',
+    });
     expect(keyboardReorder(list, 'e', 'ArrowDown').announcement).toBe('Cannot move further');
     // Only fixed nodes above: still out of bounds.
     const fixedTop = [node('x', 'done'), node('y')];
@@ -73,7 +93,12 @@ describe('keyboardReorder', () => {
   });
 
   it('is a no-op for a fixed, unknown, or null grabbed node, or other keys', () => {
-    for (const [id, key] of [['b', 'ArrowDown'], ['zz', 'ArrowDown'], [null, 'ArrowDown'], ['a', 'Enter']] as const) {
+    for (const [id, key] of [
+      ['b', 'ArrowDown'],
+      ['zz', 'ArrowDown'],
+      [null, 'ArrowDown'],
+      ['a', 'Enter'],
+    ] as const) {
       expect(keyboardReorder(list, id, key)).toEqual({ nodes: list, announcement: '' });
     }
   });

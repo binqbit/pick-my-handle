@@ -1,5 +1,6 @@
 import type { BrowserContext, Page } from 'playwright';
 import type { LlmClient } from './decision/types.js';
+import { sleep as defaultSleep } from '../shared/timing.js';
 
 /**
  * The mailbox agent's read-only side: read a verification CODE (or LINK) that a
@@ -36,7 +37,8 @@ export interface EmailCodeQuery {
   exclude?: readonly string[];
 }
 
-export type MailFetchFailure = 'notSignedIn' | 'noMessage' | 'tooOld' | 'noCode' | 'unsupported' | 'error';
+export type MailFetchFailure =
+  'notSignedIn' | 'noMessage' | 'tooOld' | 'noCode' | 'unsupported' | 'error';
 
 export type MailFetchResult =
   | { ok: true; kind: 'code'; code: string; sentAt: number | null; via: 'llm' | 'regex' }
@@ -57,7 +59,8 @@ const PROVIDER_INBOX: Record<string, string> = {
   proton: 'https://mail.proton.me/u/0/inbox',
 };
 
-const SIGN_IN_URL = /accounts\.google\.com|workspace\.google\.com|\/signin|sign-in|\/login|login\.live\.com|account\.proton\.me/i;
+const SIGN_IN_URL =
+  /accounts\.google\.com|workspace\.google\.com|\/signin|sign-in|\/login|login\.live\.com|account\.proton\.me/i;
 
 // ---------------------------------------------------------------------------
 // Pure helpers
@@ -71,7 +74,9 @@ export function maskCode(code: string): string {
 }
 
 /** Gmail search query for the service's newest mail after `sinceMs` (epoch). */
-export function buildGmailQuery(q: Pick<EmailCodeQuery, 'service' | 'serviceDomain' | 'since' | 'skewMs'>): string {
+export function buildGmailQuery(
+  q: Pick<EmailCodeQuery, 'service' | 'serviceDomain' | 'since' | 'skewMs'>,
+): string {
   const after = Math.max(0, Math.floor((q.since - (q.skewMs ?? DEFAULT_SKEW_MS)) / 1000));
   const terms: string[] = [];
   if (q.serviceDomain) terms.push(`from:${q.serviceDomain}`);
@@ -89,7 +94,11 @@ export function gmailSearchUrl(query: string): string {
  * Parse a mail timestamp: the full date title (e.g. "Thu, Dec 4, 2025, 2:42 PM")
  * or a relative "(3 minutes ago)". Null when neither can be read.
  */
-export function parseMailDate(title: string | null | undefined, text: string | null | undefined, now: number): number | null {
+export function parseMailDate(
+  title: string | null | undefined,
+  text: string | null | undefined,
+  now: number,
+): number | null {
   if (title) {
     const t = Date.parse(title.replace(/\u202f|\u00a0/g, ' ').replace(/\s+at\s+/i, ' '));
     if (Number.isFinite(t)) return t;
@@ -187,7 +196,9 @@ export async function extractCodeWithLlm(
     );
     if (res.status < 200 || res.status >= 300) return null;
     const data = JSON.parse(res.body) as { choices?: { message?: { content?: string } }[] };
-    const content = (data.choices?.[0]?.message?.content ?? '').trim().replace(/^["'`]+|["'`.]+$/g, '');
+    const content = (data.choices?.[0]?.message?.content ?? '')
+      .trim()
+      .replace(/^["'`]+|["'`.]+$/g, '');
     if (!content || /^none$/i.test(content)) return null;
     const code = content.replace(/[\s-]/g, '');
     if (!/^[A-Za-z0-9]{4,10}$/.test(code)) return null;
@@ -219,8 +230,14 @@ export function pickVerificationLink(
     }
     if (u.protocol !== 'https:') continue;
     if (/(^|\.)google\.com$|(^|\.)gmail\.com$/i.test(u.hostname)) continue;
-    if (/unsubscribe|privacy|terms|help|support|report|not.?you|wasn.?t me/i.test(`${u.pathname} ${l.text}`)) continue;
-    const onDomain = !!serviceDomain && (u.hostname === serviceDomain || u.hostname.endsWith(`.${serviceDomain}`));
+    if (
+      /unsubscribe|privacy|terms|help|support|report|not.?you|wasn.?t me/i.test(
+        `${u.pathname} ${l.text}`,
+      )
+    )
+      continue;
+    const onDomain =
+      !!serviceDomain && (u.hostname === serviceDomain || u.hostname.endsWith(`.${serviceDomain}`));
     let score = 0;
     if (LINK_WORDS.test(l.text)) score += 2;
     if (LINK_WORDS.test(u.pathname + u.search)) score += 2;
@@ -267,7 +284,12 @@ async function readGmailRows(page: Page): Promise<{ rows: RowInfo[]; empty: bool
   return page.evaluate(() => {
     const doc = (globalThis as unknown as { document: El }).document;
     const main = doc.querySelector('div[role="main"]') ?? doc;
-    const rows: { index: number; legacyId: string | null; dateTitle: string | null; dateText: string | null }[] = [];
+    const rows: {
+      index: number;
+      legacyId: string | null;
+      dateTitle: string | null;
+      dateText: string | null;
+    }[] = [];
     let index = -1;
     for (const tr of Array.from(main.querySelectorAll('tr.zA'))) {
       if (!tr.offsetParent) continue;
@@ -303,7 +325,10 @@ async function readGmailMessage(page: Page): Promise<MessageInfo | null> {
     const subjectEl = doc.querySelector('h2.hP');
     const links: { href: string; text: string }[] = [];
     for (const a of Array.from(body.querySelectorAll('a[href]'))) {
-      links.push({ href: a.href ?? a.getAttribute('href') ?? '', text: (a.innerText ?? '').slice(0, 80) });
+      links.push({
+        href: a.href ?? a.getAttribute('href') ?? '',
+        text: (a.innerText ?? '').slice(0, 80),
+      });
       if (links.length >= 40) break;
     }
     return {
@@ -346,16 +371,23 @@ export class EmailCodeReader implements EmailCodeSource {
 
   /** One read attempt in a new tab of the mailbox session. The tab is always closed. */
   async readOnce(q: EmailCodeQuery): Promise<MailFetchResult> {
-    if (!PROVIDER_INBOX[q.providerId]) return { ok: false, reason: 'unsupported', detail: q.providerId };
+    if (!PROVIDER_INBOX[q.providerId])
+      return { ok: false, reason: 'unsupported', detail: q.providerId };
     let page: Page | null = null;
     try {
       const session = await this.deps.openMailbox();
       const ctx = session.getContext();
       if (!ctx) return { ok: false, reason: 'error', detail: 'mailbox session is not open' };
       page = await ctx.newPage();
-      return q.providerId === 'gmail' ? await this.readGmail(page, q) : await this.readInbox(page, q);
+      return q.providerId === 'gmail'
+        ? await this.readGmail(page, q)
+        : await this.readInbox(page, q);
     } catch (e) {
-      return { ok: false, reason: 'error', detail: e instanceof Error ? e.message.split('\n')[0] : String(e) };
+      return {
+        ok: false,
+        reason: 'error',
+        detail: e instanceof Error ? e.message.split('\n')[0] : String(e),
+      };
     } finally {
       await page?.close().catch(() => undefined);
     }
@@ -363,7 +395,9 @@ export class EmailCodeReader implements EmailCodeSource {
 
   private signedOut(page: Page): boolean {
     const url = page.url();
-    return !/mail\.google\.com|outlook\.live\.com|mail\.proton\.me/i.test(url) || SIGN_IN_URL.test(url);
+    return (
+      !/mail\.google\.com|outlook\.live\.com|mail\.proton\.me/i.test(url) || SIGN_IN_URL.test(url)
+    );
   }
 
   private async pause(page: Page, ms: number): Promise<void> {
@@ -424,15 +458,26 @@ export class EmailCodeReader implements EmailCodeSource {
 
   /** Outlook / Proton: no search integration; read the inbox top (no timestamp check). */
   private async readInbox(page: Page, q: EmailCodeQuery): Promise<MailFetchResult> {
-    await page.goto(PROVIDER_INBOX[q.providerId]!, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await page.goto(PROVIDER_INBOX[q.providerId]!, {
+      waitUntil: 'domcontentloaded',
+      timeout: 30_000,
+    });
     await this.pause(page, 3_000);
     if (this.signedOut(page)) return { ok: false, reason: 'notSignedIn' };
     const text = await readBodyText(page);
-    const found = await this.extract({ subject: '', text, dateTitle: null, dateText: null, links: [] }, q, null);
+    const found = await this.extract(
+      { subject: '', text, dateTitle: null, dateText: null, links: [] },
+      q,
+      null,
+    );
     return found ?? { ok: false, reason: 'noCode' };
   }
 
-  private async extract(msg: MessageInfo, q: EmailCodeQuery, sentAt: number | null): Promise<MailFetchResult | null> {
+  private async extract(
+    msg: MessageInfo,
+    q: EmailCodeQuery,
+    sentAt: number | null,
+  ): Promise<MailFetchResult | null> {
     const exclude = q.exclude ?? [];
     if (q.kind === 'link') {
       const link = pickVerificationLink(msg.links, q.serviceDomain);
@@ -481,7 +526,7 @@ export async function pollForEmailCode(
 ): Promise<PollResult> {
   const timeoutMs = opts.timeoutMs ?? 180_000;
   const intervalMs = opts.intervalMs ?? 10_000;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const sleep = opts.sleep ?? defaultSleep;
   const now = opts.now ?? (() => Date.now());
   const start = now();
   let attempts = 0;
@@ -492,7 +537,8 @@ export async function pollForEmailCode(
     last = await source.readOnce(query);
     opts.onAttempt?.(attempts, last);
     if (last.ok) return { ...last, attempts };
-    if (last.reason === 'notSignedIn' || last.reason === 'unsupported') return { ...last, attempts };
+    if (last.reason === 'notSignedIn' || last.reason === 'unsupported')
+      return { ...last, attempts };
     if (now() - start + intervalMs > timeoutMs) return { ...last, attempts };
     await sleep(intervalMs);
   }

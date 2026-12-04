@@ -20,9 +20,19 @@ export interface FlickerProps extends HTMLAttributes<HTMLElement> {
  * keyframes (opacity never drops more than 8%). An ambient loop, so it stops
  * under reduced motion.
  */
-export function Flicker({ as: Tag = 'span', cycleMs = DEFAULT_CYCLE_MS, className, style, children, ...rest }: FlickerProps) {
+export function Flicker({
+  as: Tag = 'span',
+  cycleMs = DEFAULT_CYCLE_MS,
+  className,
+  style,
+  children,
+  ...rest
+}: FlickerProps) {
   const { reduced } = useMotion();
-  const cycle = Math.max(FLICKER_MIN_CYCLE_MS, Number.isFinite(cycleMs) ? cycleMs : DEFAULT_CYCLE_MS);
+  const cycle = Math.max(
+    FLICKER_MIN_CYCLE_MS,
+    Number.isFinite(cycleMs) ? cycleMs : DEFAULT_CYCLE_MS,
+  );
   return (
     <Tag
       {...rest}

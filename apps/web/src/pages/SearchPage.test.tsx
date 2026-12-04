@@ -73,7 +73,9 @@ describe('SearchPage hero', () => {
       fireEvent.keyDown(input, { key: 'Enter' });
     });
 
-    await waitFor(() => expect(container.querySelector('.search-hero')).toHaveAttribute('data-mode', 'compact'));
+    await waitFor(() =>
+      expect(container.querySelector('.search-hero')).toHaveAttribute('data-mode', 'compact'),
+    );
     // Results stream in and the verdict appears.
     await waitFor(() => expect(container.querySelector('.search-grid')).not.toBeNull());
   });
@@ -87,9 +89,13 @@ describe('SearchPage hero', () => {
     });
 
     // Wait for cards to arrive, then let them mark themselves entered (rAF).
-    await waitFor(() => expect(container.querySelectorAll('.search-grid__cell').length).toBeGreaterThan(0));
     await waitFor(() =>
-      expect(container.querySelectorAll('.search-grid__cell[data-entered]').length).toBeGreaterThan(0),
+      expect(container.querySelectorAll('.search-grid__cell').length).toBeGreaterThan(0),
+    );
+    await waitFor(() =>
+      expect(container.querySelectorAll('.search-grid__cell[data-entered]').length).toBeGreaterThan(
+        0,
+      ),
     );
 
     const enteredBefore = container.querySelectorAll('.search-grid__cell[data-entered]').length;
@@ -103,7 +109,13 @@ describe('SearchPage hero', () => {
 
     // Some cells are now hidden, and the previously-entered cells stay marked
     // entered (so their SpiritCard entrance is not replayed).
-    await waitFor(() => expect(container.querySelectorAll('.search-grid__cell[data-hidden]').length).toBeGreaterThan(0));
-    expect(container.querySelectorAll('.search-grid__cell[data-entered]').length).toBeGreaterThanOrEqual(enteredBefore);
+    await waitFor(() =>
+      expect(container.querySelectorAll('.search-grid__cell[data-hidden]').length).toBeGreaterThan(
+        0,
+      ),
+    );
+    expect(
+      container.querySelectorAll('.search-grid__cell[data-entered]').length,
+    ).toBeGreaterThanOrEqual(enteredBefore);
   });
 });

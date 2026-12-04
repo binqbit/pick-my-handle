@@ -22,22 +22,35 @@ const sandboxWith = (has: (s: string) => Promise<boolean>) => ({ hasSelector: ha
 describe('verifyAuthAfter', () => {
   it('logs auth-preserved when a marker is present', async () => {
     const logs = captureLogs();
-    const outcome = await verifyAuthAfter('reconnect', sandboxWith(async (s) => s === AUTH_SELECTORS[0]), {
-      workspaceId: 'ws1',
-    });
+    const outcome = await verifyAuthAfter(
+      'reconnect',
+      sandboxWith(async (s) => s === AUTH_SELECTORS[0]),
+      {
+        workspaceId: 'ws1',
+      },
+    );
     expect(outcome).toBe('preserved');
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ event: 'auth-preserved', workspaceId: 'ws1', kind: 'reconnect', step: 'reconnect' });
+    expect(logs[0]).toMatchObject({
+      event: 'auth-preserved',
+      workspaceId: 'ws1',
+      kind: 'reconnect',
+      step: 'reconnect',
+    });
   });
 
   it('logs auth-lost with step, Launch_Args and Egress_IP', async () => {
     const logs = captureLogs();
-    const outcome = await verifyAuthAfter('restore', sandboxWith(async () => false), {
-      workspaceId: 'ws2',
-      step: 'node:login',
-      launchArgs: () => ['--user-data-dir=/tmp/p', '--no-first-run'],
-      egressIp: () => '203.0.113.7',
-    });
+    const outcome = await verifyAuthAfter(
+      'restore',
+      sandboxWith(async () => false),
+      {
+        workspaceId: 'ws2',
+        step: 'node:login',
+        launchArgs: () => ['--user-data-dir=/tmp/p', '--no-first-run'],
+        egressIp: () => '203.0.113.7',
+      },
+    );
     expect(outcome).toBe('lost');
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({
@@ -53,26 +66,42 @@ describe('verifyAuthAfter', () => {
 
   it('uses "unavailable" markers when Launch_Args/Egress_IP are unknown', async () => {
     const logs = captureLogs();
-    await verifyAuthAfter('restore', sandboxWith(async () => false), {
-      workspaceId: 'ws3',
-      launchArgs: () => {
-        throw new Error('no process');
+    await verifyAuthAfter(
+      'restore',
+      sandboxWith(async () => false),
+      {
+        workspaceId: 'ws3',
+        launchArgs: () => {
+          throw new Error('no process');
+        },
+        egressIp: null,
       },
-      egressIp: null,
+    );
+    expect(logs[0]).toMatchObject({
+      event: 'auth-lost',
+      launchArgs: 'unavailable',
+      egressIp: 'unavailable',
     });
-    expect(logs[0]).toMatchObject({ event: 'auth-lost', launchArgs: 'unavailable', egressIp: 'unavailable' });
   });
 
   it('logs a timeout entry (never preserved) when the check does not finish in time', async () => {
     const logs = captureLogs();
-    const outcome = await verifyAuthAfter('reconnect', sandboxWith(() => new Promise<boolean>(() => undefined)), {
-      workspaceId: 'ws4',
-      step: 'reconnect',
-      timeoutMs: 20,
-    });
+    const outcome = await verifyAuthAfter(
+      'reconnect',
+      sandboxWith(() => new Promise<boolean>(() => undefined)),
+      {
+        workspaceId: 'ws4',
+        step: 'reconnect',
+        timeoutMs: 20,
+      },
+    );
     expect(outcome).toBe('timeout');
     expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({ event: 'auth-check-timeout', step: 'reconnect', workspaceId: 'ws4' });
+    expect(logs[0]).toMatchObject({
+      event: 'auth-check-timeout',
+      step: 'reconnect',
+      workspaceId: 'ws4',
+    });
     expect(logs.some((l) => l.event === 'auth-preserved')).toBe(false);
   });
 

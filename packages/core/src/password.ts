@@ -4,10 +4,10 @@
  * are surfaced for export (login + password / password-manager reference).
  */
 
-const LOWER = "abcdefghijkmnpqrstuvwxyz"; // no l/o to avoid confusion
-const UPPER = "ABCDEFGHJKLMNPQRSTUVWXYZ"; // no I/O
-const DIGITS = "23456789"; // no 0/1
-const SYMBOLS = "!@#$%^&*-_=+?";
+const LOWER = 'abcdefghijkmnpqrstuvwxyz'; // no l/o to avoid confusion
+const UPPER = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I/O
+const DIGITS = '23456789'; // no 0/1
+const SYMBOLS = '!@#$%^&*-_=+?';
 
 /** Cryptographically-random int in [0, max). */
 function randInt(max: number): number {
@@ -41,5 +41,5 @@ export function generatePassword(length = 20): string {
   const required = [pick(LOWER), pick(UPPER), pick(DIGITS), pick(SYMBOLS)];
   const all = LOWER + UPPER + DIGITS + SYMBOLS;
   const rest = Array.from({ length: len - required.length }, () => pick(all));
-  return shuffle([...required, ...rest]).join("");
+  return shuffle([...required, ...rest]).join('');
 }

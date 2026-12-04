@@ -8,13 +8,7 @@ import { redactLaunchArgs, redactText } from './redactor.js';
 import type { WorkspaceId } from './types.js';
 
 export type DiagValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | DiagValue[]
-  | { [key: string]: DiagValue };
+  string | number | boolean | null | undefined | DiagValue[] | { [key: string]: DiagValue };
 
 export interface DiagEntry {
   /** Short event name, e.g. "session-start", "stale lock released". */
@@ -87,7 +81,10 @@ export function diagLog(entry: DiagEntry): boolean {
     ok = false;
   }
   if (!ok) {
-    const id = typeof entry?.sessionId === 'string' && SAFE_ID.test(entry.sessionId) ? entry.sessionId : 'unknown';
+    const id =
+      typeof entry?.sessionId === 'string' && SAFE_ID.test(entry.sessionId)
+        ? entry.sessionId
+        : 'unknown';
     write({ event: 'redaction failed', sessionId: id, at: new Date().toISOString() });
     return false;
   }

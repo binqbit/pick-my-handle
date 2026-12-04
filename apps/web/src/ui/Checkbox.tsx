@@ -2,7 +2,10 @@ import { forwardRef, useId, type InputHTMLAttributes, type ReactNode } from 'rea
 import { cx } from './cx';
 import './Checkbox.css';
 
-export interface CheckboxProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'children'> {
+export interface CheckboxProps extends Omit<
+  InputHTMLAttributes<HTMLInputElement>,
+  'type' | 'children'
+> {
   label: ReactNode;
   /** Secondary line under the label, linked with `aria-describedby`. */
   description?: ReactNode;
@@ -23,7 +26,10 @@ export const Checkbox = forwardRef<HTMLInputElement, CheckboxProps>(function Che
   // The wrapping <label> would also include the description in the name.
   const labelId = `${inputId}-label`;
   return (
-    <label className={cx('ui-check', rest.disabled && 'is-disabled', wrapperClassName)} htmlFor={inputId}>
+    <label
+      className={cx('ui-check', rest.disabled && 'is-disabled', wrapperClassName)}
+      htmlFor={inputId}
+    >
       <input
         {...rest}
         ref={ref}

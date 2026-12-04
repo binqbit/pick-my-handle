@@ -60,13 +60,21 @@ const inputArb: fc.Arbitrary<SandboxInput> = fc.oneof(
   fc.record({ kind: fc.constant('mousedown' as const), x: coord, y: coord, button }),
   fc.record({ kind: fc.constant('mouseup' as const), x: coord, y: coord, button }),
   fc.record({ kind: fc.constant('click' as const), x: coord, y: coord, button }),
-  fc.record({ kind: fc.constant('scroll' as const), x: coord, y: coord, deltaY: fc.integer({ min: -500, max: 500 }) }),
+  fc.record({
+    kind: fc.constant('scroll' as const),
+    x: coord,
+    y: coord,
+    deltaY: fc.integer({ min: -500, max: 500 }),
+  }),
   fc.record({
     kind: fc.constant('key' as const),
     key: fc.constantFrom('Enter', 'Backspace', 'Tab', 'ArrowLeft', 'a', 'z', 'F5'),
     modifiers: fc.integer({ min: 0, max: 15 }),
   }),
-  fc.record({ kind: fc.constant('text' as const), text: fc.string({ minLength: 1, maxLength: 20 }) }),
+  fc.record({
+    kind: fc.constant('text' as const),
+    text: fc.string({ minLength: 1, maxLength: 20 }),
+  }),
 );
 
 describe('Screencast — no input replay after reconnect', () => {
@@ -98,7 +106,8 @@ describe('Screencast — no input replay after reconnect', () => {
             for (let i = 0; i < stopAt; i++) inflight.push(oldSc.input(oldEvents[i]!));
             await oldSc.stop();
             // Late events arriving on the old (now stopped) Screencast.
-            for (let i = stopAt; i < oldEvents.length; i++) inflight.push(oldSc.input(oldEvents[i]!));
+            for (let i = stopAt; i < oldEvents.length; i++)
+              inflight.push(oldSc.input(oldEvents[i]!));
 
             // Reconnect: a brand new Screencast with its own CDP session.
             await newSc.start();

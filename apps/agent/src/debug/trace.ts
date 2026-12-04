@@ -95,13 +95,25 @@ export class TraceLogger {
 
   // Convenience helpers for the common record kinds.
   think(message: string, detail?: Record<string, unknown>, service?: ServiceId, taskId?: TaskId) {
-    return this.log('think', message, { ...(detail ? { detail } : {}), ...(service ? { service } : {}), ...(taskId ? { taskId } : {}) });
+    return this.log('think', message, {
+      ...(detail ? { detail } : {}),
+      ...(service ? { service } : {}),
+      ...(taskId ? { taskId } : {}),
+    });
   }
   act(message: string, detail?: Record<string, unknown>, service?: ServiceId, taskId?: TaskId) {
-    return this.log('act', message, { ...(detail ? { detail } : {}), ...(service ? { service } : {}), ...(taskId ? { taskId } : {}) });
+    return this.log('act', message, {
+      ...(detail ? { detail } : {}),
+      ...(service ? { service } : {}),
+      ...(taskId ? { taskId } : {}),
+    });
   }
   observe(message: string, detail?: Record<string, unknown>, service?: ServiceId, taskId?: TaskId) {
-    return this.log('observe', message, { ...(detail ? { detail } : {}), ...(service ? { service } : {}), ...(taskId ? { taskId } : {}) });
+    return this.log('observe', message, {
+      ...(detail ? { detail } : {}),
+      ...(service ? { service } : {}),
+      ...(taskId ? { taskId } : {}),
+    });
   }
 
   getRecords(): readonly TraceRecord[] {

@@ -30,7 +30,17 @@ export interface RevealProps extends HTMLAttributes<HTMLElement> {
  * mid-flight cancels it.
  */
 export const Reveal = forwardRef<HTMLElement, RevealProps>(function Reveal(
-  { as: Tag = 'div', from = 'up', delay = 0, inView = false, className, style, onAnimationEnd, children, ...rest },
+  {
+    as: Tag = 'div',
+    from = 'up',
+    delay = 0,
+    inView = false,
+    className,
+    style,
+    onAnimationEnd,
+    children,
+    ...rest
+  },
   forwarded,
 ) {
   const { reduced } = useMotion();

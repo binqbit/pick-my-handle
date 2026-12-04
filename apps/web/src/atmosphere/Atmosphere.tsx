@@ -23,12 +23,7 @@ import { useMotion } from '../motion/MotionProvider.js';
 import { STAGES, type StageDef } from '../stages/stages.js';
 import type { AtmosphereEngine } from './engine.js';
 import { effectiveTier, initialTier, type QualityTier } from './quality.js';
-import {
-  BAT_FLIGHT_MS,
-  afterFirstPaint,
-  nextBatDelayMs,
-  parallaxOffset,
-} from './scene.js';
+import { BAT_FLIGHT_MS, afterFirstPaint, nextBatDelayMs, parallaxOffset } from './scene.js';
 import { Silhouette } from './Silhouettes.js';
 import { moodFor } from './stageMood.js';
 import './atmosphere.css';
@@ -179,7 +174,13 @@ function BatSprite({ bat }: { bat: Bat }) {
       aria-hidden="true"
     >
       <div className="atmo__bat-bob">
-        <svg className="atmo__bat-body" viewBox="0 0 64 28" width="44" height="20" focusable="false">
+        <svg
+          className="atmo__bat-body"
+          viewBox="0 0 64 28"
+          width="44"
+          height="20"
+          focusable="false"
+        >
           <path d="M32 9c-1.6 0-2.6-2.4-2.8-4.2-.8 1.4-1.6 2.4-2.2 3C21 5 13 4 2 9c6 1 9.6 3.8 11 7.6 2.4-1.8 5.4-2 7.8-.6 1.6-2 4.6-2.6 6.2-1.2.8 2.6 2.6 4.6 5 6.2 2.4-1.6 4.2-3.6 5-6.2 1.6-1.4 4.6-.8 6.2 1.2 2.4-1.4 5.4-1.2 7.8.6C52.4 12.8 56 10 62 9 51 4 43 5 37 7.8c-.6-.6-1.4-1.6-2.2-3C34.6 6.6 33.6 9 32 9Z" />
         </svg>
       </div>
@@ -199,7 +200,10 @@ export function Atmosphere({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const engineRef = useRef<AtmosphereEngine | null>(null);
 
-  const mood = useMemo(() => moodFor(stage, agentStatus, pipelineActive), [stage, agentStatus, pipelineActive]);
+  const mood = useMemo(
+    () => moodFor(stage, agentStatus, pipelineActive),
+    [stage, agentStatus, pipelineActive],
+  );
   const moodRef = useRef(mood);
   moodRef.current = mood;
   const fxRef = useRef(effectiveFx);
@@ -307,7 +311,9 @@ export function Atmosphere({
         <div className="atmo__fog atmo__fog--b" />
       </div>
       {bat && <BatSprite key={bat.id} bat={bat} />}
-      {canvasAllowed && <canvas ref={canvasRef} className="atmo__canvas" hidden={failed} aria-hidden="true" />}
+      {canvasAllowed && (
+        <canvas ref={canvasRef} className="atmo__canvas" hidden={failed} aria-hidden="true" />
+      )}
       <Silhouette depth="mid" />
       <Silhouette depth="near" />
       <div className="atmo__mute" aria-hidden="true" />

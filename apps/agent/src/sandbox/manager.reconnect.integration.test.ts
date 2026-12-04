@@ -151,7 +151,9 @@ describe.skipIf(!CHROME)('SandboxManager Reconnect/Restore (real Chrome)', () =>
     expect(restored.sandbox).not.toBe(sb);
     expect(m.profileDir(WS)).toBe(profileDir);
     const restoredEvents = events.filter((e) => e.kind === 'restored');
-    expect(restoredEvents).toEqual([{ kind: 'restored', workspaceId: WS, message: RESTORE_WARNING }]);
+    expect(restoredEvents).toEqual([
+      { kind: 'restored', workspaceId: WS, message: RESTORE_WARNING },
+    ]);
 
     const cookies = await restored.sandbox.getContext()!.cookies(baseUrl);
     expect(cookies.find((c) => c.name === 'pmh_it')?.value).toBe('kept');

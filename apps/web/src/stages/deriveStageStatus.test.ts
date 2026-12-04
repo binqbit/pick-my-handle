@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { AvailabilityResult, LaunchPlan, PipelineNodeView, PreparationConfig } from '@pmh/core';
+import type {
+  AvailabilityResult,
+  LaunchPlan,
+  PipelineNodeView,
+  PreparationConfig,
+} from '@pmh/core';
 import { deriveStageStatus, unmetPrerequisite } from './deriveStageStatus.js';
 import type { StageStatusLaunch } from './deriveStageStatus.js';
 
@@ -16,7 +21,11 @@ const node = (nodeId: string, status: PipelineNodeView['status']): PipelineNodeV
 });
 
 const empty: StageStatusLaunch = { results: {}, plan: null, preparation: null };
-const ready: StageStatusLaunch = { results: { github: result }, plan: plan(true), preparation: prep };
+const ready: StageStatusLaunch = {
+  results: { github: result },
+  plan: plan(true),
+  preparation: prep,
+};
 
 describe('deriveStageStatus', () => {
   it('fresh state: search current, everything else locked', () => {
@@ -32,7 +41,11 @@ describe('deriveStageStatus', () => {
   });
 
   it('unconfirmed plan keeps prepare and register locked', () => {
-    const s = deriveStageStatus({ ...empty, results: { github: result }, plan: plan(false) }, [], 1);
+    const s = deriveStageStatus(
+      { ...empty, results: { github: result }, plan: plan(false) },
+      [],
+      1,
+    );
     expect(s.search).toBe('complete');
     expect(s.plan).toBe('current');
     expect(s.prepare).toBe('locked');
@@ -66,8 +79,12 @@ describe('unmetPrerequisite', () => {
   it('names the missing prerequisite for locked stages', () => {
     expect(unmetPrerequisite('plan', empty, [])).toBe('Search for a handle first.');
     expect(unmetPrerequisite('prepare', empty, [])).toBe('Confirm your plan first.');
-    expect(unmetPrerequisite('launch', empty, [])).toBe('Confirm your plan and finish preparation first.');
-    expect(unmetPrerequisite('launch', { ...ready, preparation: null }, [])).toBe('Finish preparation first.');
+    expect(unmetPrerequisite('launch', empty, [])).toBe(
+      'Confirm your plan and finish preparation first.',
+    );
+    expect(unmetPrerequisite('launch', { ...ready, preparation: null }, [])).toBe(
+      'Finish preparation first.',
+    );
     expect(unmetPrerequisite('registry', ready, [])).toBe('Start registration first.');
   });
 

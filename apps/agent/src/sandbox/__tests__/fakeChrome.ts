@@ -72,7 +72,11 @@ export function resetFakeChrome(): void {
 
 /** The SpawnedChrome-like handle returned to SandboxManager. */
 function handleFor(s: FakeSpawn, exited: Promise<ExitInfo>) {
-  const proc = new EventEmitter() as EventEmitter & { pid: number; spawnfile: string; kill: (sig?: string) => boolean };
+  const proc = new EventEmitter() as EventEmitter & {
+    pid: number;
+    spawnfile: string;
+    kill: (sig?: string) => boolean;
+  };
   proc.pid = s.pid;
   proc.spawnfile = s.executable;
   proc.kill = (sig = 'SIGTERM') => {
@@ -102,7 +106,12 @@ export function fakeChromeProcessModule<T extends Record<string, unknown>>(actua
     findSystemChrome: () => fakeChrome.systemChrome,
     pickFreePort: async () => ++port,
     readProcessArgs: () => null,
-    spawnChrome: async (opts: { executable: string; args: string[]; env: Record<string, string | undefined>; timeoutMs: number }) => {
+    spawnChrome: async (opts: {
+      executable: string;
+      args: string[];
+      env: Record<string, string | undefined>;
+      timeoutMs: number;
+    }) => {
       if (fakeChrome.spawnFailNext) {
         const e = fakeChrome.spawnFailNext;
         fakeChrome.spawnFailNext = null;

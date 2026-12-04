@@ -14,8 +14,7 @@ export interface HttpCheckOptions {
 
 const DEFAULT_OPTS: HttpCheckOptions = {
   timeoutMs: 8000,
-  userAgent:
-    'PickMyHandle/0.1 (+https://github.com/; brand handle availability checker)',
+  userAgent: 'PickMyHandle/0.1 (+https://github.com/; brand handle availability checker)',
 };
 
 /**

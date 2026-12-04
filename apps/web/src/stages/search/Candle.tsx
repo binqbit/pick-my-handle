@@ -66,7 +66,8 @@ export interface RotatingPromptsProps {
  * one is visible, cross-fading as `index` advances.
  */
 export function RotatingPrompts({ prompts = EXAMPLE_PROMPTS, index }: RotatingPromptsProps) {
-  const active = prompts.length > 0 ? ((index % prompts.length) + prompts.length) % prompts.length : 0;
+  const active =
+    prompts.length > 0 ? ((index % prompts.length) + prompts.length) % prompts.length : 0;
   return (
     <p className="search-prompts" aria-hidden="true">
       <span className="search-prompts__lead">Try</span>

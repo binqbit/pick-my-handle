@@ -56,8 +56,12 @@
     color: var(--ink-300);
     animation: m-rise-in var(--d-base) var(--ease-out) 0ms both;
   }
-  .ui-stage-header__step { color: var(--stage-glow); }
-  .ui-stage-header__dot { color: var(--ink-500); }
+  .ui-stage-header__step {
+    color: var(--stage-glow);
+  }
+  .ui-stage-header__dot {
+    color: var(--ink-500);
+  }
 
   .ui-stage-header__title {
     view-transition-name: page-title;
@@ -81,7 +85,12 @@
 
   .ui-stage-header__text {
     /* Gradient display text: bright ink into the stage glow. */
-    background: linear-gradient(100deg, var(--ink-100) 20%, var(--pumpkin-300) 70%, var(--stage-glow) 100%);
+    background: linear-gradient(
+      100deg,
+      var(--ink-100) 20%,
+      var(--pumpkin-300) 70%,
+      var(--stage-glow) 100%
+    );
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -122,7 +131,9 @@
     color: var(--ink-300);
     animation: m-rise-in var(--d-base) var(--ease-out) calc(var(--sh-step) * 2) both;
   }
-  .ui-stage-header__subtitle > p { margin: 0; }
+  .ui-stage-header__subtitle > p {
+    margin: 0;
+  }
 
   .ui-stage-header__aside {
     flex: none;
@@ -134,8 +145,14 @@
   }
 
   @keyframes ui-sh-underline {
-    from { transform: scaleX(0); opacity: 0; }
-    to { transform: none; opacity: 1; }
+    from {
+      transform: scaleX(0);
+      opacity: 0;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
   }
 
   /* Reduced motion: opacity only. No wipe, rise, draw-on, or scale. */
@@ -147,7 +164,9 @@
       animation-name: m-fade-in;
       animation-duration: var(--d-base);
     }
-    :root:not([data-motion='full']) .ui-stage-header__sigil path { animation: none; }
+    :root:not([data-motion='full']) .ui-stage-header__sigil path {
+      animation: none;
+    }
   }
   :root[data-motion='reduce'] .ui-stage-header__eyebrow,
   :root[data-motion='reduce'] .ui-stage-header__text,
@@ -156,11 +175,21 @@
     animation-name: m-fade-in;
     animation-duration: var(--d-base);
   }
-  :root[data-motion='reduce'] .ui-stage-header__sigil path { animation: none; }
+  :root[data-motion='reduce'] .ui-stage-header__sigil path {
+    animation: none;
+  }
 
   @media (forced-colors: active) {
-    .ui-stage-header__text { color: CanvasText; background: none; }
-    .ui-stage-header__sigil { filter: none; }
-    .ui-stage-header__main::after { background: CanvasText; box-shadow: none; }
+    .ui-stage-header__text {
+      color: CanvasText;
+      background: none;
+    }
+    .ui-stage-header__sigil {
+      filter: none;
+    }
+    .ui-stage-header__main::after {
+      background: CanvasText;
+      box-shadow: none;
+    }
   }
 }

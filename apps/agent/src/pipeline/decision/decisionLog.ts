@@ -11,7 +11,13 @@ import type {
 export type LadderAdvanceCause = 'repeatedSignature' | 'noProgress' | 'exhausted';
 
 export interface DecisionLogger {
-  plannerDecision(turn: number, nodeId: string, out: PlannerOutput, ladderStep: LadderStep, url: string): Promise<void>;
+  plannerDecision(
+    turn: number,
+    nodeId: string,
+    out: PlannerOutput,
+    ladderStep: LadderStep,
+    url: string,
+  ): Promise<void>;
   blockerClaimed(
     nodeId: string,
     claim: { type: BlockerType; evidenceRef: string },
@@ -19,7 +25,12 @@ export interface DecisionLogger {
   ): Promise<void>;
   verificationCompleted(nodeId: string, result: VerifierResult): Promise<void>;
   handoffRequested(nodeId: string, verified: BlockerType, chatText: string): Promise<void>;
-  ladderAdvanced(nodeId: string, fromStep: LadderStep, toStep: LadderStep, cause: LadderAdvanceCause): Promise<void>;
+  ladderAdvanced(
+    nodeId: string,
+    fromStep: LadderStep,
+    toStep: LadderStep,
+    cause: LadderAdvanceCause,
+  ): Promise<void>;
   /** A consent step the agent accepted on the user's behalf (autoConsent). */
   consentAutoAccepted?(nodeId: string, info: AutoConsentInfo): Promise<void>;
 }

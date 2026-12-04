@@ -42,7 +42,15 @@ describe('arrivalDelay', () => {
   });
 
   it('gives 0 to ids with non-finite timestamps', () => {
-    const d = arrivalDelay(new Map([['x', Number.NaN], ['y', 5]]), 600, 45, 420);
+    const d = arrivalDelay(
+      new Map([
+        ['x', Number.NaN],
+        ['y', 5],
+      ]),
+      600,
+      45,
+      420,
+    );
     expect(d.get('x')).toBe(0);
     expect(d.get('y')).toBe(0);
   });

@@ -5,7 +5,12 @@ import { mapOutcomeToNodeUpdate } from './orchestrator.js';
 import type { AllowedBlockerType, DecisionPipelineOutcome } from './decision/types.js';
 
 const kindArb = fc.constantFrom<PipelineNode['kind']>('email', 'registrar', 'service');
-const typeArb = fc.constantFrom<AllowedBlockerType>('captcha', 'code', 'deviceVerification', 'payment');
+const typeArb = fc.constantFrom<AllowedBlockerType>(
+  'captcha',
+  'code',
+  'deviceVerification',
+  'payment',
+);
 const noteArb = fc.option(fc.string(), { nil: undefined });
 
 const outcomeArb: fc.Arbitrary<DecisionPipelineOutcome> = fc.oneof(
@@ -55,7 +60,9 @@ describe('orchestrator status mapping', () => {
         expect(update.status === 'needsConfig').toBe(outcome.status === 'noKey');
         // needsHuman only for handoff/credentialsRequest/stopped, and vice versa.
         expect(update.status === 'needsHuman').toBe(
-          outcome.status === 'handoff' || outcome.status === 'credentialsRequest' || outcome.status === 'stopped',
+          outcome.status === 'handoff' ||
+            outcome.status === 'credentialsRequest' ||
+            outcome.status === 'stopped',
         );
         // check only for completed, never done directly.
         expect(update.status === 'check').toBe(outcome.status === 'completed');

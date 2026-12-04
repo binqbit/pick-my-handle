@@ -45,7 +45,14 @@ export function clampProgress(value: number | undefined): number {
 /** Hanging lantern: hook, cap, glass cage, and a flame that flickers. */
 function Lantern() {
   return (
-    <svg className="ui-header__lantern" viewBox="0 0 32 40" width="28" height="35" aria-hidden="true" focusable="false">
+    <svg
+      className="ui-header__lantern"
+      viewBox="0 0 32 40"
+      width="28"
+      height="35"
+      aria-hidden="true"
+      focusable="false"
+    >
       <defs>
         <radialGradient id="ui-lantern-glow" cx="50%" cy="62%" r="50%">
           <stop offset="0" stopColor="#ffd08a" stopOpacity="0.95" />
@@ -59,10 +66,28 @@ function Lantern() {
         </linearGradient>
       </defs>
       <g className="ui-header__lantern-body">
-        <path d="M16 1.5a3 3 0 0 1 3 3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
-        <path d="M16 1.5a3 3 0 0 0-3 3V6" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+        <path
+          d="M16 1.5a3 3 0 0 1 3 3"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
+        <path
+          d="M16 1.5a3 3 0 0 0-3 3V6"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          strokeLinecap="round"
+        />
         <path d="M9 9.5 12 6h8l3 3.5Z" fill="currentColor" opacity="0.9" />
-        <circle className="ui-header__lantern-glow" cx="16" cy="23" r="12" fill="url(#ui-lantern-glow)" />
+        <circle
+          className="ui-header__lantern-glow"
+          cx="16"
+          cy="23"
+          r="12"
+          fill="url(#ui-lantern-glow)"
+        />
         <path
           d="M10 10h12l-1 18H11Z"
           fill="rgb(255 157 69 / 0.08)"
@@ -70,14 +95,24 @@ function Lantern() {
           strokeWidth="1.4"
           strokeLinejoin="round"
         />
-        <path d="M16 10v18M13 10l-.6 18M19 10l.6 18" stroke="currentColor" strokeWidth="0.7" opacity="0.45" />
+        <path
+          d="M16 10v18M13 10l-.6 18M19 10l.6 18"
+          stroke="currentColor"
+          strokeWidth="0.7"
+          opacity="0.45"
+        />
         <path
           className="ui-header__flame"
           d="M16 15.5c2.4 2.8 3 4.6 3 6.2A3 3 0 0 1 16 25a3 3 0 0 1-3-3.3c0-1.6.8-2.8 1.8-3.8.2 1 .7 1.6 1.4 1.8-.5-1.6-.3-2.8-.2-4.2Z"
           fill="url(#ui-lantern-flame)"
         />
         <path d="M9.5 28h13l-1.5 3h-10Z" fill="currentColor" opacity="0.9" />
-        <path d="M14 31v2.5M18 31v2.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+        <path
+          d="M14 31v2.5M18 31v2.5"
+          stroke="currentColor"
+          strokeWidth="1.2"
+          strokeLinecap="round"
+        />
       </g>
     </svg>
   );
@@ -85,7 +120,18 @@ function Lantern() {
 
 function RestartGlyph() {
   return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
       <path d="M4 12a8 8 0 1 0 2.4-5.7" />
       <path d="M4 4v4.5h4.5" />
     </svg>
@@ -94,7 +140,18 @@ function RestartGlyph() {
 
 function MotionGlyph() {
   return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+    <svg
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
       <path d="M3 12c2.5-5 5.5-5 8 0s5.5 5 8 0" />
       <path d="M3 17.5c2.5-3 5.5-3 8 0" opacity="0.55" />
       <path d="M13 6.5c2.5-3 5.5-3 8 0" opacity="0.55" />
@@ -163,7 +220,9 @@ function MotionMenu() {
           ))}
         </div>
         {capped && (
-          <p className="ui-header__hint">Reduced motion caps effects at {FX_QUALITY_LABEL[effectiveFx]}.</p>
+          <p className="ui-header__hint">
+            Reduced motion caps effects at {FX_QUALITY_LABEL[effectiveFx]}.
+          </p>
         )}
       </fieldset>
     </Popover>
@@ -250,7 +309,10 @@ export function Header({ agentStatus, progress, onRestart, className }: HeaderPr
       >
         <span className="ui-header__filament-fill" style={{ transform: `scaleX(${p})` }} />
         {/* The track spans the bar, so a percentage translate moves the spark to the fill's edge. */}
-        <span className="ui-header__filament-track" style={{ transform: `translateX(${p * 100}%)` }}>
+        <span
+          className="ui-header__filament-track"
+          style={{ transform: `translateX(${p * 100}%)` }}
+        >
           <span className="ui-header__filament-spark" />
         </span>
       </div>

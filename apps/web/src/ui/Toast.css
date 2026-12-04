@@ -5,20 +5,35 @@
   @keyframes ui-toast-in {
     from {
       opacity: 0;
-      transform: translate3d(0, calc(16px * var(--motion-k)), 0) scale(calc(1 - 0.04 * var(--motion-k)));
+      transform: translate3d(0, calc(16px * var(--motion-k)), 0)
+        scale(calc(1 - 0.04 * var(--motion-k)));
     }
-    to { opacity: 1; transform: none; }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @keyframes ui-toast-out {
-    from { opacity: 1; transform: none; }
-    to { opacity: 0; transform: translate3d(0, calc(8px * var(--motion-k)), 0) scale(calc(1 - 0.03 * var(--motion-k))); }
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(0, calc(8px * var(--motion-k)), 0)
+        scale(calc(1 - 0.03 * var(--motion-k)));
+    }
   }
 
   /* The fuse burns from right to left over the toast's duration. */
   @keyframes ui-toast-fuse {
-    from { transform: scaleX(1); }
-    to { transform: scaleX(0); }
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
   }
 
   .ui-toasts {
@@ -48,7 +63,11 @@
     border: var(--border-w) solid rgb(255 255 255 / 0.08);
     border-radius: var(--r-sm);
     background:
-      radial-gradient(90% 140% at 0% 50%, color-mix(in srgb, var(--toast-accent) 14%, transparent), transparent 60%),
+      radial-gradient(
+        90% 140% at 0% 50%,
+        color-mix(in srgb, var(--toast-accent) 14%, transparent),
+        transparent 60%
+      ),
       var(--glass-bg);
     -webkit-backdrop-filter: var(--glass-filter);
     backdrop-filter: var(--glass-filter);
@@ -73,14 +92,30 @@
     pointer-events: none;
   }
 
-  .ui-toast--success { --toast-accent: var(--state-available); }
-  .ui-toast--error { --toast-accent: var(--state-taken); }
+  .ui-toast--success {
+    --toast-accent: var(--state-available);
+  }
+  .ui-toast--error {
+    --toast-accent: var(--state-taken);
+  }
 
-  .ui-toast[data-presence='enter'] { animation: ui-toast-in var(--d-base) var(--ease-spring); }
-  .ui-toast[data-presence='exit'] { animation: ui-toast-out var(--d-fast) var(--ease-in) forwards; pointer-events: none; }
+  .ui-toast[data-presence='enter'] {
+    animation: ui-toast-in var(--d-base) var(--ease-spring);
+  }
+  .ui-toast[data-presence='exit'] {
+    animation: ui-toast-out var(--d-fast) var(--ease-in) forwards;
+    pointer-events: none;
+  }
 
-  .ui-toast__icon { flex: none; margin-top: 1px; color: var(--toast-accent); }
-  .ui-toast__body { flex: 1; min-inline-size: 0; }
+  .ui-toast__icon {
+    flex: none;
+    margin-top: 1px;
+    color: var(--toast-accent);
+  }
+  .ui-toast__body {
+    flex: 1;
+    min-inline-size: 0;
+  }
   .ui-toast__title {
     margin: 0 0 2px;
     font-family: var(--font-heading);
@@ -88,7 +123,10 @@
     font-size: var(--fs-body);
     letter-spacing: 0.02em;
   }
-  .ui-toast__msg { color: var(--ink-300); overflow-wrap: anywhere; }
+  .ui-toast__msg {
+    color: var(--ink-300);
+    overflow-wrap: anywhere;
+  }
 
   .ui-toast__close {
     flex: none;
@@ -107,8 +145,13 @@
     cursor: pointer;
     transition: transform var(--d-instant) var(--ease-out);
   }
-  .ui-toast__close:hover { color: var(--ink-100); background: rgb(255 255 255 / 0.06); }
-  .ui-toast__close:active { transform: scale(0.92); }
+  .ui-toast__close:hover {
+    color: var(--ink-100);
+    background: rgb(255 255 255 / 0.06);
+  }
+  .ui-toast__close:active {
+    transform: scale(0.92);
+  }
 
   /* Fuse: ember line along the bottom edge that shrinks as the timer runs. */
   .ui-toast__timer {
@@ -125,31 +168,62 @@
     opacity: 0.8;
     pointer-events: none;
   }
-  .ui-toast.is-paused .ui-toast__timer { animation-play-state: paused; }
-  .ui-toast[data-presence='exit'] .ui-toast__timer { animation-play-state: paused; }
+  .ui-toast.is-paused .ui-toast__timer {
+    animation-play-state: paused;
+  }
+  .ui-toast[data-presence='exit'] .ui-toast__timer {
+    animation-play-state: paused;
+  }
 
   @media (pointer: coarse) {
-    .ui-toast__close { inline-size: 44px; block-size: 44px; margin: -10px -8px -10px 0; }
+    .ui-toast__close {
+      inline-size: 44px;
+      block-size: 44px;
+      margin: -10px -8px -10px 0;
+    }
   }
 
   /* No shrinking fuse under reduced motion; the toast still dismisses on time. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-toast__timer { display: none; }
+    :root:not([data-motion='full']) .ui-toast__timer {
+      display: none;
+    }
   }
-  :root[data-motion='reduce'] .ui-toast__timer { display: none; }
+  :root[data-motion='reduce'] .ui-toast__timer {
+    display: none;
+  }
 
   @media (prefers-reduced-transparency: reduce) {
-    .ui-toast { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .ui-toast {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .ui-toast { background: var(--glass-bg-opaque); }
+    .ui-toast {
+      background: var(--glass-bg-opaque);
+    }
   }
   @media (prefers-contrast: more) {
-    .ui-toast { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--void-400); }
+    .ui-toast {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: var(--void-400);
+    }
   }
   @media (forced-colors: active) {
-    .ui-toast { border-color: CanvasText; box-shadow: none; }
-    .ui-toast::before { background: CanvasText; box-shadow: none; }
-    .ui-toast__timer { display: none; }
+    .ui-toast {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    .ui-toast::before {
+      background: CanvasText;
+      box-shadow: none;
+    }
+    .ui-toast__timer {
+      display: none;
+    }
   }
 }

@@ -10,7 +10,9 @@ describe('AttentionBanner', () => {
 
   it('names the node and calls onGo with its id', () => {
     const onGo = vi.fn();
-    render(<AttentionBanner node={{ nodeId: 'service:github', displayName: 'GitHub' }} onGo={onGo} />);
+    render(
+      <AttentionBanner node={{ nodeId: 'service:github', displayName: 'GitHub' }} onGo={onGo} />,
+    );
     const region = screen.getByRole('region', { name: 'Needs attention' });
     expect(region).toHaveTextContent('GitHub needs you');
     fireEvent.click(screen.getByRole('button', { name: 'Take me there' }));

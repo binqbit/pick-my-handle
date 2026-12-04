@@ -24,7 +24,11 @@ import {
 const actionArb: fc.Arbitrary<FormActionCmd> = fc.oneof(
   fc.record({ kind: fc.constant('scroll' as const), dy: fc.integer({ min: -600, max: 600 }) }),
   fc.record({ kind: fc.constant('click' as const), ref: fc.constantFrom('pmh1', 'pmh2') }),
-  fc.record({ kind: fc.constant('fill' as const), ref: fc.constant('pmh1'), value: fc.string({ maxLength: 10 }) }),
+  fc.record({
+    kind: fc.constant('fill' as const),
+    ref: fc.constant('pmh1'),
+    value: fc.string({ maxLength: 10 }),
+  }),
 );
 
 const stepArb = fc.record(
@@ -74,7 +78,10 @@ describe('Property 14: resume re-runs analysis before the next decision', () => 
         async (script, extra, withBlocker, maxTurns) => {
           const events: string[] = [];
           const fake = fakeSandbox({
-            interactables: [inputItem('pmh1', 'Email', { inputType: 'email' }), buttonItem('pmh2', 'Continue')],
+            interactables: [
+              inputItem('pmh1', 'Email', { inputType: 'email' }),
+              buttonItem('pmh2', 'Continue'),
+            ],
             raw: withBlocker ? [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)] : [],
           });
 

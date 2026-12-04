@@ -11,15 +11,26 @@ import {
 import { useLaunch } from '../state/LaunchContext.js';
 import { DatePicker } from '../components/DatePicker.js';
 import { Reveal, Stagger } from '../motion/primitives';
-import { Button, Card, Checkbox, Chip, Icon, Input, StageEmpty, StageHeader, Tooltip, type SigilId } from '../ui';
+import {
+  Button,
+  Card,
+  Checkbox,
+  Chip,
+  Icon,
+  Input,
+  StageEmpty,
+  StageHeader,
+  Tooltip,
+  type SigilId,
+} from '../ui';
 import { CauldronProgress } from '../stages/prepare/CauldronProgress';
 import { prepareCompleteness, type PrepareField } from '../stages/prepare/completeness';
 import '../stages/prepare/prepare.css';
 
 const SUBTITLE = (
   <>
-    Set up the foundations the agent needs before it registers anything — your non-secret profile, the
-    mailbox everything registers to, and (if you're claiming domains) the registrar.{' '}
+    Set up the foundations the agent needs before it registers anything — your non-secret profile,
+    the mailbox everything registers to, and (if you're claiming domains) the registrar.{' '}
     <strong>No passwords or codes are stored here.</strong>
   </>
 );
@@ -38,7 +49,15 @@ interface IngredientProps {
 }
 
 /** One labelled "ingredient" card: an apothecary label (visible heading) over its fields. */
-function Ingredient({ sigil, title, hint, missing, hasRequired, style, children }: IngredientProps) {
+function Ingredient({
+  sigil,
+  title,
+  hint,
+  missing,
+  hasRequired,
+  style,
+  children,
+}: IngredientProps) {
   const headingId = `ing-${useId().replace(/:/g, '')}`;
   const ready = hasRequired && missing === 0;
   return (
@@ -109,7 +128,8 @@ export function PreparationPage() {
   const [touched, setTouched] = useState(false);
 
   const hasDomains = useMemo(
-    () => (launch.plan?.services ?? []).some((s) => s.service.startsWith('domain:') && s.willAttempt),
+    () =>
+      (launch.plan?.services ?? []).some((s) => s.service.startsWith('domain:') && s.willAttempt),
     [launch.plan],
   );
 
@@ -159,7 +179,12 @@ export function PreparationPage() {
   // Explained-disabled: the button stays focusable, looks disabled, and a click
   // only reveals the errors list (save() returns early while anything is missing).
   const continueButton = (
-    <Button variant="secondary" iconEnd="register" aria-disabled={incomplete || undefined} onClick={save}>
+    <Button
+      variant="secondary"
+      iconEnd="register"
+      aria-disabled={incomplete || undefined}
+      onClick={save}
+    >
       Continue to registration
     </Button>
   );
@@ -188,9 +213,9 @@ export function PreparationPage() {
               hasRequired
               hint={
                 <>
-                  <strong>Brand name</strong> is your single-name identity used on most platforms. On sites
-                  that force a first/last split, the agent uses your first name (or falls back to the brand
-                  name). Either a brand name or a first name is required.
+                  <strong>Brand name</strong> is your single-name identity used on most platforms.
+                  On sites that force a first/last split, the agent uses your first name (or falls
+                  back to the brand name). Either a brand name or a first name is required.
                 </>
               }
             >
@@ -224,7 +249,10 @@ export function PreparationPage() {
                 />
                 <label className="prep-static" data-invalid={showInvalid('birthDate') || undefined}>
                   <span className="prep-static__label">
-                    Birth date <strong className="req" aria-hidden="true">*</strong>
+                    Birth date{' '}
+                    <strong className="req" aria-hidden="true">
+                      *
+                    </strong>
                   </span>
                   <DatePicker
                     value={profile.birthDate}
@@ -250,7 +278,9 @@ export function PreparationPage() {
                   <select
                     className="pmh-input prep-select"
                     value={profile.gender ?? ''}
-                    onChange={(e) => set('gender', (e.target.value || undefined) as BrandProfile['gender'])}
+                    onChange={(e) =>
+                      set('gender', (e.target.value || undefined) as BrandProfile['gender'])
+                    }
                   >
                     <option value="">Prefer not to say</option>
                     <option value="female">Female</option>
@@ -325,8 +355,8 @@ export function PreparationPage() {
                     onChange={(e) => setEmailPassword(e.target.value)}
                   />
                   <p className="prep-ingredient__hint pmh-prep-hint">
-                    The agent will sign in to this existing account and reuse it (e.g. to read verification
-                    codes). Stored locally only, never exported.
+                    The agent will sign in to this existing account and reuse it (e.g. to read
+                    verification codes). Stored locally only, never exported.
                   </p>
                 </div>
               )}
@@ -345,9 +375,10 @@ export function PreparationPage() {
                 label="Agent may accept terms on my behalf"
               />
               <p className="prep-ingredient__hint pmh-prep-hint">
-                When on, the agent ticks terms checkboxes and presses “Sign up” / “Next” under a terms notice
-                for you, and tells you in chat each time. Passwords, codes, phone and payment stay with you.
-                You can switch it in chat too (“accept terms for me” / “ask me before accepting terms”).
+                When on, the agent ticks terms checkboxes and presses “Sign up” / “Next” under a
+                terms notice for you, and tells you in chat each time. Passwords, codes, phone and
+                payment stay with you. You can switch it in chat too (“accept terms for me” / “ask
+                me before accepting terms”).
               </p>
             </Ingredient>
 

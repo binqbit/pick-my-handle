@@ -71,7 +71,10 @@
       radial-gradient(6px 5px at 50% 100%, transparent 98%, #000) 0 100% / 14px 51% repeat-x;
     padding-block: var(--s-5);
   }
-  .ui-card--parchment[data-surface]::before { mix-blend-mode: soft-light; opacity: 0.12; }
+  .ui-card--parchment[data-surface]::before {
+    mix-blend-mode: soft-light;
+    opacity: 0.12;
+  }
 
   /* ── Interactive: lift + glow edge ──────────────────────────────────── */
   /* Pre-rendered glow edge (1px gradient ring via mask), faded in on hover. */
@@ -88,9 +91,13 @@
       var(--card-edge-hi),
       transparent 70%
     );
-    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
     -webkit-mask-composite: xor;
-    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+    mask:
+      linear-gradient(#000 0 0) content-box exclude,
+      linear-gradient(#000 0 0);
     opacity: 0;
     transition: opacity var(--d-fast) var(--ease-out);
   }
@@ -100,10 +107,14 @@
   }
   .ui-card.is-interactive[data-surface]:hover::after,
   .ui-card.has-spotlight[data-surface]:hover::after,
-  .ui-card.is-interactive[data-surface]:focus-within::after { opacity: 1; }
+  .ui-card.is-interactive[data-surface]:focus-within::after {
+    opacity: 1;
+  }
 
   /* Raised hover elevation: a second shadow layer faded in, never animated. */
-  .ui-card.is-interactive.ui-card--raised[data-surface]:hover { box-shadow: var(--e-2); }
+  .ui-card.is-interactive.ui-card--raised[data-surface]:hover {
+    box-shadow: var(--e-2);
+  }
 
   @media (prefers-reduced-transparency: reduce) {
     .ui-card--glass[data-surface] {
@@ -113,10 +124,14 @@
     }
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .ui-card--glass[data-surface] { background: var(--glass-bg-opaque); }
+    .ui-card--glass[data-surface] {
+      background: var(--glass-bg-opaque);
+    }
   }
   @media (prefers-contrast: more) {
-    .ui-card[data-surface]::before { display: none; }
+    .ui-card[data-surface]::before {
+      display: none;
+    }
     .ui-card--glass[data-surface] {
       background: var(--glass-bg-opaque);
       -webkit-backdrop-filter: none;
@@ -124,9 +139,17 @@
     }
   }
   @media (forced-colors: active) {
-    .ui-card[data-surface] { border-color: CanvasText; box-shadow: none; }
+    .ui-card[data-surface] {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
     .ui-card[data-surface]::before,
-    .ui-card[data-surface]::after { display: none; }
-    .ui-card--parchment[data-surface] { -webkit-mask: none; mask: none; }
+    .ui-card[data-surface]::after {
+      display: none;
+    }
+    .ui-card--parchment[data-surface] {
+      -webkit-mask: none;
+      mask: none;
+    }
   }
 }

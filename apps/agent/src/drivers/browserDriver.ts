@@ -4,7 +4,11 @@
  * import so the default path never touches them. No JS stealth plugins.
  */
 
-export const SUPPORTED_BROWSER_DRIVERS = ['playwright', 'patchright', 'rebrowser-playwright'] as const;
+export const SUPPORTED_BROWSER_DRIVERS = [
+  'playwright',
+  'patchright',
+  'rebrowser-playwright',
+] as const;
 export type BrowserDriverName = (typeof SUPPORTED_BROWSER_DRIVERS)[number];
 export const DEFAULT_BROWSER_DRIVER: BrowserDriverName = 'playwright';
 

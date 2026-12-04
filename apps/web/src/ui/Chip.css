@@ -47,7 +47,12 @@
     z-index: -1;
     border-radius: inherit;
     pointer-events: none;
-    background: linear-gradient(135deg, var(--pumpkin-400), var(--pumpkin-500) 60%, var(--ember-600));
+    background: linear-gradient(
+      135deg,
+      var(--pumpkin-400),
+      var(--pumpkin-500) 60%,
+      var(--ember-600)
+    );
     box-shadow: 0 0 18px -4px rgb(255 122 26 / 0.6);
     opacity: 0;
     transform: scale(calc(1 - 0.12 * var(--motion-k)));
@@ -56,25 +61,54 @@
       transform var(--d-fast) var(--ease-spring);
   }
 
-  .ui-chip.pmh-chip:hover { color: var(--ink-100); border-color: var(--chip-edge); }
-  .ui-chip.pmh-chip:hover::before { opacity: 1; }
-  .ui-chip.pmh-chip:active { transform: scale(0.96); transition-duration: var(--d-instant); }
+  .ui-chip.pmh-chip:hover {
+    color: var(--ink-100);
+    border-color: var(--chip-edge);
+  }
+  .ui-chip.pmh-chip:hover::before {
+    opacity: 1;
+  }
+  .ui-chip.pmh-chip:active {
+    transform: scale(0.96);
+    transition-duration: var(--d-instant);
+  }
 
   .ui-chip.is-active.pmh-chip {
     color: #1a0d04 !important;
     border-color: transparent;
     background: transparent;
   }
-  .ui-chip.is-active.pmh-chip::after { opacity: 1; transform: none; }
-  .ui-chip.is-active.pmh-chip::before { opacity: 0; }
+  .ui-chip.is-active.pmh-chip::after {
+    opacity: 1;
+    transform: none;
+  }
+  .ui-chip.is-active.pmh-chip::before {
+    opacity: 0;
+  }
 
-  .ui-chip.pmh-chip[data-tone='available'] { --chip-fg: var(--state-available); --chip-edge-hi: var(--state-available); }
-  .ui-chip.pmh-chip[data-tone='taken'] { --chip-fg: var(--state-taken); --chip-edge-hi: var(--state-taken); }
-  .ui-chip.pmh-chip[data-tone='invalid'] { --chip-fg: var(--state-invalid); --chip-edge-hi: var(--state-invalid); }
-  .ui-chip.pmh-chip[data-tone='unverified'] { --chip-fg: var(--state-unverified); --chip-edge-hi: var(--state-unverified); }
-  .ui-chip.pmh-chip[data-tone]:not([data-tone='default']):hover { color: var(--chip-fg); }
+  .ui-chip.pmh-chip[data-tone='available'] {
+    --chip-fg: var(--state-available);
+    --chip-edge-hi: var(--state-available);
+  }
+  .ui-chip.pmh-chip[data-tone='taken'] {
+    --chip-fg: var(--state-taken);
+    --chip-edge-hi: var(--state-taken);
+  }
+  .ui-chip.pmh-chip[data-tone='invalid'] {
+    --chip-fg: var(--state-invalid);
+    --chip-edge-hi: var(--state-invalid);
+  }
+  .ui-chip.pmh-chip[data-tone='unverified'] {
+    --chip-fg: var(--state-unverified);
+    --chip-edge-hi: var(--state-unverified);
+  }
+  .ui-chip.pmh-chip[data-tone]:not([data-tone='default']):hover {
+    color: var(--chip-fg);
+  }
 
-  .ui-chip.pmh-chip .ui-chip__icon { flex: none; }
+  .ui-chip.pmh-chip .ui-chip__icon {
+    flex: none;
+  }
   .ui-chip.pmh-chip .ui-chip__count {
     margin: 0;
     min-inline-size: 1.5em;
@@ -87,12 +121,23 @@
     text-align: center;
     opacity: 1;
   }
-  .ui-chip.is-active.pmh-chip .ui-chip__count { background: rgb(26 13 4 / 0.18); }
+  .ui-chip.is-active.pmh-chip .ui-chip__count {
+    background: rgb(26 13 4 / 0.18);
+  }
 
-  .ui-chip.pmh-chip:disabled { opacity: 0.45; cursor: not-allowed; transform: none; }
+  .ui-chip.pmh-chip:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
 
   @media (forced-colors: active) {
-    .ui-chip.pmh-chip::after { display: none; }
-    .ui-chip.is-active.pmh-chip { color: HighlightText !important; background: Highlight; }
+    .ui-chip.pmh-chip::after {
+      display: none;
+    }
+    .ui-chip.is-active.pmh-chip {
+      color: HighlightText !important;
+      background: Highlight;
+    }
   }
 }

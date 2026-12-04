@@ -18,7 +18,14 @@ const px = (v: number | string | undefined) => (typeof v === 'number' ? `${v}px`
  * layout. A warm highlight travels across it (opacity + transform only).
  * Decorative: the region that owns it should set `aria-busy`.
  */
-export function Skeleton({ width, height, shape = 'text', className, style, ...rest }: SkeletonProps) {
+export function Skeleton({
+  width,
+  height,
+  shape = 'text',
+  className,
+  style,
+  ...rest
+}: SkeletonProps) {
   const dims: CSSProperties = { ...style };
   if (width !== undefined) dims.inlineSize = px(width);
   if (height !== undefined) dims.blockSize = px(height);

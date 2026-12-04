@@ -10,7 +10,8 @@ export type { NavInfo, RawResponse, UserMessage };
  * handed to the user as soon as it is confirmed; the agent never tries to
  * solve or work around any of them.
  */
-export type BlockerType = 'captcha' | 'challenge' | 'code' | 'phone' | 'deviceVerification' | 'payment';
+export type BlockerType =
+  'captcha' | 'challenge' | 'code' | 'phone' | 'deviceVerification' | 'payment';
 export type AllowedBlockerType = BlockerType;
 
 /** Platform challenges (CAPTCHA, bot-check, unusual-activity / lock screens). */

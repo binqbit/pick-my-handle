@@ -5,14 +5,24 @@
   @keyframes ui-tip-in {
     from {
       opacity: 0;
-      transform: translate3d(0, calc(var(--tip-dy) * var(--motion-k)), 0) scale(calc(1 - 0.04 * var(--motion-k)));
+      transform: translate3d(0, calc(var(--tip-dy) * var(--motion-k)), 0)
+        scale(calc(1 - 0.04 * var(--motion-k)));
     }
-    to { opacity: 1; transform: none; }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @keyframes ui-tip-out {
-    from { opacity: 1; transform: none; }
-    to { opacity: 0; transform: translate3d(0, calc(var(--tip-dy) * 0.5 * var(--motion-k)), 0); }
+    from {
+      opacity: 1;
+      transform: none;
+    }
+    to {
+      opacity: 0;
+      transform: translate3d(0, calc(var(--tip-dy) * 0.5 * var(--motion-k)), 0);
+    }
   }
 
   .ui-tip-anchor {
@@ -94,21 +104,45 @@
     transform: rotate(225deg);
   }
 
-  .ui-tip[data-presence='enter'] { animation: ui-tip-in var(--d-fast) var(--ease-out); }
-  .ui-tip[data-presence='exit'] { animation: ui-tip-out var(--d-fast) var(--ease-in) forwards; pointer-events: none; }
+  .ui-tip[data-presence='enter'] {
+    animation: ui-tip-in var(--d-fast) var(--ease-out);
+  }
+  .ui-tip[data-presence='exit'] {
+    animation: ui-tip-out var(--d-fast) var(--ease-in) forwards;
+    pointer-events: none;
+  }
 
   @media (prefers-reduced-transparency: reduce) {
-    .ui-tip { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .ui-tip {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+    }
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .ui-tip { background: var(--glass-bg-opaque); }
+    .ui-tip {
+      background: var(--glass-bg-opaque);
+    }
   }
   @media (prefers-contrast: more) {
-    .ui-tip { background: var(--glass-bg-opaque); -webkit-backdrop-filter: none; backdrop-filter: none; border-color: var(--void-400); }
+    .ui-tip {
+      background: var(--glass-bg-opaque);
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      border-color: var(--void-400);
+    }
   }
   @media (forced-colors: active) {
-    .ui-tip { border-color: CanvasText; box-shadow: none; }
-    .ui-tip::before { display: none; }
-    .ui-tip::after { background: Canvas; border-color: CanvasText; }
+    .ui-tip {
+      border-color: CanvasText;
+      box-shadow: none;
+    }
+    .ui-tip::before {
+      display: none;
+    }
+    .ui-tip::after {
+      background: Canvas;
+      border-color: CanvasText;
+    }
   }
 }

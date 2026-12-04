@@ -18,8 +18,6 @@ import {
   type StatusValue,
 } from '@pmh/core';
 import type { SandboxManager } from '../sandbox/manager.js';
-import type { BrowserSandbox } from '../sandbox/browserSandbox.js';
-import { analyzeEnvironment } from './decision/analysis.js';
 import type { TraceLogger } from '../debug/trace.js';
 import { DecisionPipelineAgent } from './decision/pipeline.js';
 import { createDecisionLogger } from './decision/decisionLog.js';
@@ -31,7 +29,6 @@ import type {
   ConsentStep,
   DecisionPipelineOutcome,
   EmailCodeRequest,
-  EnvironmentSnapshot,
   LlmClient,
 } from './decision/types.js';
 import { createOpenAiLlmClient } from './decision/llmClient.js';
@@ -42,7 +39,6 @@ import {
   maskCode,
   pollForEmailCode,
   type EmailCodeSource,
-  type MailFetchResult,
   type PollOptions,
 } from './emailCode.js';
 import { hasAuthMarker } from '../sandbox/authProbe.js';
@@ -56,123 +52,26 @@ import {
   type SubmitGuardTimer,
 } from '../sandbox/submitGuard.js';
 import { SUBMIT_UNKNOWN_NOTE, isPhoneCodeContext, type SubmitGate } from './decision/pipeline.js';
+import {
+  DEFAULT_WORKSPACE,
+  ACCOUNT_QUESTION_TIMEOUT_MS,
+  MAX_MAILBOX_ROUNDS,
+  resolveEmailGoal,
+  resolveAccountEmail,
+  planCorrection,
+  isAccountMissingText,
+  decideAccountCreation,
+  mailFailureText,
+  mapOutcomeToNodeUpdate,
+  checkAccountUsable,
+  rateLimitDetail,
+  type UsableResult,
+} from './orchestratorRules.js';
 
-/** Workspace id used when the run config does not name one. */
-export const DEFAULT_WORKSPACE = 'default';
-
-/**
- * Pure: pick the Email_Node goal. `emailLogin` > `existingEmail` > signup.
- */
-export function resolveEmailGoal(prep: PreparationConfig): {
-  goal: 'login' | 'signup';
-  identifier?: string;
-} {
-  const identifier = prep.emailLogin || prep.existingEmail;
-  return identifier ? { goal: 'login', identifier } : { goal: 'signup' };
-}
-
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Pure: a full address from `login`, appending the provider's domain to a bare login. */
-function toAddress(login: string | undefined, provider: PreparationConfig['email']): string | undefined {
-  const v = login?.trim();
-  if (!v) return undefined;
-  if (v.includes('@')) return EMAIL_SHAPE.test(v) ? v : undefined;
-  const domain = EMAIL_PROVIDERS.find((p) => p.id === provider)?.domain;
-  if (!domain) return undefined;
-  const addr = `${v}@${domain}`;
-  return EMAIL_SHAPE.test(addr) ? addr : undefined;
-}
-
-/**
- * Pure: the run's mailbox address, used to fill "Email" / "Mobile number or email"
- * fields on other nodes. Priority: `existingEmail` → `emailLogin` (provider
- * domain appended when it has no "@") → the login recorded for the email node
- * after it signed in / created the mailbox. Undefined when unknown; never invented.
- */
-export function resolveAccountEmail(
-  prep: PreparationConfig,
-  emailNodeCredential?: { login?: string },
-): string | undefined {
-  const existing = prep.existingEmail?.trim();
-  if (existing && EMAIL_SHAPE.test(existing)) return existing;
-  return toAddress(prep.emailLogin, prep.email) ?? toAddress(emailNodeCredential?.login, prep.email);
-}
+export * from './orchestratorRules.js';
 
 /** Max time to open a sign-in page before the node is marked failed (Req 1.8). */
 const SIGNIN_OPEN_TIMEOUT_MS = 30_000;
-
-/** Max sign-in corrections per node before it is paused for the user (Req 2.3). */
-export const MAX_CORRECTION_ATTEMPTS = 2;
-
-const ACCOUNT_CREATION_PATH =
-  /sign[-_ ]?up|register|registration|create[-_ ]?account|createaccount|emailsignup|\/join(\/|$)|\/r\.php/i;
-
-/**
- * Pure: is `url` the provider's account-creation page? Looks only at host/path/hash,
- * so a sign-in URL that merely carries "signup" in its query is not misclassified.
- */
-export function isAccountCreationPage(url: string, provider: string): boolean {
-  let u: URL;
-  try {
-    u = new URL(url);
-  } catch {
-    return false;
-  }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-  const target = `${u.pathname}${u.hash}`;
-  if (ACCOUNT_CREATION_PATH.test(target)) return true;
-  // Google/Gmail: the signup flow lives under accounts.google.com/(lifecycle/steps/)signup.
-  if ((provider === 'gmail' || provider === 'youtube') && u.hostname === 'accounts.google.com') {
-    return /signup/i.test(target);
-  }
-  return false;
-}
-
-/**
- * Pure: what the correction step does for a drive turn. `correct` means navigate to the
- * sign-in URL and count one attempt; `pause` means attempts are exhausted.
- */
-export function planCorrection(
-  goal: 'login' | 'signup' | undefined,
-  url: string,
-  provider: string,
-  attempts: number,
-): 'none' | 'correct' | 'pause' {
-  if (goal !== 'login' || !isAccountCreationPage(url, provider)) return 'none';
-  return attempts >= MAX_CORRECTION_ATTEMPTS ? 'pause' : 'correct';
-}
-
-/** How long the "create a new account?" question stays open (Req 2.5). */
-export const ACCOUNT_QUESTION_TIMEOUT_MS = 10 * 60_000;
-
-const ACCOUNT_MISSING_PATTERNS: RegExp[] = [
-  /couldn.?t find (your|an?|that|this) [\w\s]{0,30}account/,
-  /could not find (your|an?|that|this) [\w\s]{0,30}account/,
-  /no account (found|exists|with|matches|associated)/,
-  /(account|user|email|username)[^.\n]{0,40}(does ?n.?t|does not|do not|don.?t) exist/,
-  /(isn.?t|is not) (registered|associated with an account)/,
-  /we (can.?t|cannot|couldn.?t) find an account/,
-];
-
-/** Pure: does the page text say the account being signed in to does not exist? */
-export function isAccountMissingText(text: string): boolean {
-  const head = text.toLowerCase().replace(/[\u2018\u2019]/g, "'").slice(0, 1500);
-  return ACCOUNT_MISSING_PATTERNS.some((re) => re.test(head));
-}
-
-/**
- * Pure: the user's answer to "create a new account?". An account is created only
- * on an exact "yes" (trimmed, case-insensitive) given within the timeout;
- * everything else, including no answer, keeps the node paused.
- */
-export function decideAccountCreation(
-  answer: string | null | undefined,
-  elapsedMs = 0,
-): 'create' | 'keepPaused' {
-  if (answer == null || elapsedMs > ACCOUNT_QUESTION_TIMEOUT_MS) return 'keepPaused';
-  return answer.trim().toLowerCase() === 'yes' ? 'create' : 'keepPaused';
-}
 
 /** Sign-in (NOT signup) URLs per email provider, used when goal=login. */
 const EMAIL_SIGNIN_URL: Record<string, string> = {
@@ -190,16 +89,28 @@ const EMAIL_SIGNIN_URL: Record<string, string> = {
  */
 const SERVICE_URLS: Record<string, { signup: string; signin: string }> = {
   github: { signup: 'https://github.com/signup', signin: 'https://github.com/login' },
-  gitlab: { signup: 'https://gitlab.com/users/sign_up', signin: 'https://gitlab.com/users/sign_in' },
+  gitlab: {
+    signup: 'https://gitlab.com/users/sign_up',
+    signin: 'https://gitlab.com/users/sign_in',
+  },
   x: { signup: 'https://x.com/i/flow/signup', signin: 'https://x.com/i/flow/login' },
   telegram: { signup: 'https://my.telegram.org/auth', signin: 'https://my.telegram.org/auth' },
   reddit: { signup: 'https://www.reddit.com/register/', signin: 'https://www.reddit.com/login/' },
-  instagram: { signup: 'https://www.instagram.com/accounts/emailsignup/', signin: 'https://www.instagram.com/accounts/login/' },
+  instagram: {
+    signup: 'https://www.instagram.com/accounts/emailsignup/',
+    signin: 'https://www.instagram.com/accounts/login/',
+  },
   facebook: { signup: 'https://www.facebook.com/r.php', signin: 'https://www.facebook.com/login/' },
   linkedin: { signup: 'https://www.linkedin.com/signup', signin: 'https://www.linkedin.com/login' },
   tiktok: { signup: 'https://www.tiktok.com/signup', signin: 'https://www.tiktok.com/login' },
-  youtube: { signup: 'https://accounts.google.com/signup', signin: 'https://accounts.google.com/signin' },
-  spotify: { signup: 'https://www.spotify.com/signup', signin: 'https://accounts.spotify.com/en/login' },
+  youtube: {
+    signup: 'https://accounts.google.com/signup',
+    signin: 'https://accounts.google.com/signin',
+  },
+  spotify: {
+    signup: 'https://www.spotify.com/signup',
+    signin: 'https://accounts.spotify.com/en/login',
+  },
   twitch: { signup: 'https://www.twitch.tv/signup', signin: 'https://www.twitch.tv/login' },
   discord: { signup: 'https://discord.com/register', signin: 'https://discord.com/login' },
   pinterest: { signup: 'https://www.pinterest.com/', signin: 'https://www.pinterest.com/login/' },
@@ -235,9 +146,6 @@ const SERVICE_MAIL_DOMAIN: Record<string, string> = {
   producthunt: 'producthunt.com',
 };
 
-/** Rounds of "ask the mailbox" per node before pausing (e.g. a code that never works). */
-export const MAX_MAILBOX_ROUNDS = 4;
-
 function safeHost(url: string): string {
   try {
     return new URL(url).host;
@@ -251,215 +159,6 @@ function hhmm(at: number | null): string {
   if (at === null || !Number.isFinite(at)) return '';
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-}
-
-/** Pure: a plain-language explanation of why the mailbox agent found nothing. */
-export function mailFailureText(r: MailFetchResult, mailbox: string, service: string, minutes: number): string {
-  if (r.ok) return '';
-  switch (r.reason) {
-    case 'notSignedIn':
-      return `the ${mailbox} session is signed out, so it couldn't open the inbox`;
-    case 'unsupported':
-      return `reading codes from this mailbox provider isn't supported yet`;
-    case 'tooOld':
-      return `it only found older mail from ${service}, nothing sent after the request`;
-    case 'noCode':
-      return `it opened the newest ${service} mail but couldn't find a code or link in it`;
-    case 'error':
-      return `it couldn't read the inbox (${r.detail ?? 'unknown error'})`;
-    case 'noMessage':
-    default:
-      return `no mail from ${service} arrived within ${minutes} min`;
-  }
-}
-
-/** What the orchestrator should do for a pipeline outcome (pure; see `applyOutcome`). */
-export type NodeUpdate =
-  | {
-      /** Ask the mailbox agent for an email code/link; not a user step. */
-      status: 'waitingForAgent';
-      detail: string;
-      request: EmailCodeRequest;
-    }
-  | {
-      status: 'needsHuman';
-      humanReason?: HumanReason;
-      detail: string;
-      /** Hand-off / credentials text for the chat (already posted by the agent via onSay). */
-      chatText?: string;
-    }
-  | { status: 'needsConfig'; humanReason: HumanReason; detail: string }
-  | {
-      /** Stopped by a rate limit: no usability check, no probe navigation. */
-      status: 'rateLimited';
-      nodeStatus: 'unverified' | 'failed';
-      detail: string;
-      retryAt: number;
-      mayContinue: boolean;
-    }
-  | {
-      /** Go through the usability check. */
-      status: 'check';
-      /** True when the agent ran out of turns with no confirmed blocker (Req 7.4: never pause). */
-      exhausted: boolean;
-      /** Service nodes may continue when not usable; foundation nodes must be usable. */
-      mayContinue: boolean;
-    };
-
-/** Pure mapping from a DecisionPipelineOutcome to the node status update. */
-export function mapOutcomeToNodeUpdate(
-  outcome: DecisionPipelineOutcome,
-  nodeKind: PipelineNode['kind'],
-): NodeUpdate {
-  switch (outcome.status) {
-    case 'handoff':
-      return {
-        status: 'needsHuman',
-        humanReason: outcome.blockerType,
-        detail: humanCardText(outcome.blockerType),
-        chatText: outcome.message.chatText,
-      };
-    case 'credentialsRequest':
-      return {
-        status: 'needsHuman',
-        humanReason: 'credentials',
-        detail: humanCardText('credentials'),
-        chatText: outcome.message.chatText,
-      };
-    case 'emailCodeNeeded':
-      return {
-        status: 'waitingForAgent',
-        detail: `asking the mailbox agent for the email ${outcome.request.kind}…`,
-        request: outcome.request,
-      };
-    case 'noKey':
-      return {
-        status: 'needsConfig',
-        humanReason: 'noKey',
-        detail: humanCardText('noKey'),
-      };
-    case 'stopped':
-      return { status: 'needsHuman', detail: 'stopped — press Continue to resume' };
-    case 'consentRequired':
-      return {
-        status: 'needsHuman',
-        humanReason: 'consent',
-        detail: humanCardText('consent'),
-        chatText: outcome.message.chatText,
-      };
-    case 'rateLimited':
-      return {
-        status: 'rateLimited',
-        nodeStatus: outcome.nodeStatus,
-        detail: rateLimitDetail(outcome.retryAt, outcome.reason),
-        retryAt: outcome.retryAt,
-        mayContinue: nodeKind === 'service',
-      };
-    case 'completed':
-      return {
-        status: 'check',
-        exhausted: outcome.completion === 'exhausted',
-        mayContinue: nodeKind === 'service',
-      };
-  }
-}
-
-/** Card detail for a rate-limited node: local retry time and the reason. */
-function rateLimitDetail(retryAt: number, reason: string): string {
-  const at = new Date(retryAt);
-  const hhmm = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
-  return `rate-limited, retry after ${hhmm} — ${reason}`;
-}
-
-export interface UsableResult {
-  ok: boolean;
-  reason?: string;
-}
-
-/**
- * Pure decision core of the completion check. Never ok under an error state or
- * a visible blocker candidate; otherwise ok only when the page looks signed in.
- */
-export function decideAccountUsable(
-  env: Pick<EnvironmentSnapshot, 'url' | 'blockerCandidates'>,
-  errorState: boolean,
-  looksSignedIn: boolean,
-): UsableResult {
-  if (errorState) return { ok: false, reason: 'the page shows an error' };
-  if (env.blockerCandidates.length > 0) return { ok: false, reason: 'a verification step is required' };
-  if (!looksSignedIn) {
-    const onAuthFlow =
-      /signup|createaccount|create-account|\/signin|login|lifecycle|challenge|verify|consent|gmail\.com\/?$|about\.?/.test(
-        env.url.toLowerCase(),
-      );
-    return {
-      ok: false,
-      reason: onAuthFlow
-        ? 'the signup/verification flow is still open'
-        : "I couldn't confirm you're signed in on this page",
-    };
-  }
-  return { ok: true };
-}
-
-/**
- * Confirm an account is usable WITHOUT destroying an in-progress registration.
- * A fresh `analyzeEnvironment()` always runs before any ok:true result. We only
- * NAVIGATE AWAY to probe a logged-in URL when the current page already looks
- * signed in; an unfinished flow is never navigated away from.
- */
-export async function checkAccountUsable(
-  sandbox: BrowserSandbox,
-  opts: {
-    probeUrl: string | null;
-    looksSignedIn: () => Promise<boolean>;
-    vision?: boolean;
-  },
-): Promise<UsableResult> {
-  const vision = opts.vision ?? false;
-  let env: EnvironmentSnapshot;
-  try {
-    env = await analyzeEnvironment(sandbox, { vision: false });
-  } catch {
-    return { ok: false, reason: "I couldn't analyse the page to confirm the account" };
-  }
-  const errorState = (await sandbox.hasErrorState()).error;
-  const signedIn = errorState || env.blockerCandidates.length > 0 ? false : await opts.looksSignedIn();
-  const first = decideAccountUsable(env, errorState, signedIn);
-  if (!first.ok || !opts.probeUrl) return first;
-
-  const before = sandbox.currentUrl();
-  try {
-    await sandbox.run({ kind: 'navigate', url: opts.probeUrl });
-    await sandbox.waitReady();
-  } catch {
-    return first;
-  }
-  const url = sandbox.currentUrl().toLowerCase();
-  const bounced = /login|signin|sign-in|signup|createaccount|lifecycle|challenge|verify|consent/.test(url);
-  let after: UsableResult;
-  if (bounced) {
-    after = { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
-  } else {
-    try {
-      const env2 = await analyzeEnvironment(sandbox, { vision });
-      const err2 = (await sandbox.hasErrorState()).error;
-      after = decideAccountUsable(env2, err2, true);
-      if (!after.ok) after = { ok: false, reason: 'it redirected back to sign-in / verification when I checked' };
-    } catch {
-      return first;
-    }
-  }
-  if (!after.ok) {
-    // Probe says NOT really signed in. Go back so the user isn't stranded.
-    try {
-      await sandbox.run({ kind: 'navigate', url: before });
-      await sandbox.waitReady();
-    } catch {
-      /* best effort */
-    }
-  }
-  return after;
 }
 
 /**
@@ -489,13 +188,19 @@ export class PipelineOrchestrator {
    * Per-node override set from the chat, e.g. switch the goal to "login" with
    * provided credentials instead of registering. The agent reads this.
    */
-  private override = new Map<string, { goal: 'login'; login?: string; password?: string; note?: string }>();
+  private override = new Map<
+    string,
+    { goal: 'login'; login?: string; password?: string; note?: string }
+  >();
   /** A free-text hint from the chat to inject into the next agent turn. */
   private hint = new Map<string, string>();
   /** nodeId -> sign-in corrections made after landing on an account-creation page. */
   private correctionAttempts = new Map<string, number>();
   /** nodeId -> open "account doesn't exist, create one?" question. */
-  private pendingCreate = new Map<string, { askedAt: number; timer: ReturnType<typeof setTimeout> }>();
+  private pendingCreate = new Map<
+    string,
+    { askedAt: number; timer: ReturnType<typeof setTimeout> }
+  >();
   /** Nodes where the user explicitly said "yes" to creating a new account. */
   private createApproved = new Set<string>();
   /**
@@ -544,7 +249,13 @@ export class PipelineOrchestrator {
    */
   private mailRequests = new Map<
     string,
-    { request: EmailCodeRequest; since: number; tried: string[]; rounds: number; state: 'asking' | 'unresolved' | 'answered' }
+    {
+      request: EmailCodeRequest;
+      since: number;
+      tried: string[];
+      rounds: number;
+      state: 'asking' | 'unresolved' | 'answered';
+    }
   >();
   /** Code handed to a node's next drive as `facts.emailCode`. */
   private pendingEmailCode = new Map<string, string>();
@@ -557,7 +268,12 @@ export class PipelineOrchestrator {
   constructor(
     private readonly manager: SandboxManager,
     send: (e: AgentToUi) => void,
-    private readonly llm: { openAiApiKey: string | null; openAiModel: string; reasoningEffort?: string; vision?: boolean } = {
+    private readonly llm: {
+      openAiApiKey: string | null;
+      openAiModel: string;
+      reasoningEffort?: string;
+      vision?: boolean;
+    } = {
       openAiApiKey: null,
       openAiModel: 'gpt-4o-mini',
     },
@@ -570,7 +286,7 @@ export class PipelineOrchestrator {
   }
 
   /** nodeId -> the URL to open for that node. */
-  private urlForNode(node: PipelineNode, prep: PreparationConfig, handle: Handle): string {
+  private urlForNode(node: PipelineNode, prep: PreparationConfig): string {
     // When the node's goal is LOGIN (user gave existing creds / asked to sign
     // in), open the provider's SIGN-IN page — not the signup page. Otherwise the
     // agent lands on the registration form and tries to create a new account.
@@ -641,11 +357,17 @@ export class PipelineOrchestrator {
     const node = this.nodes.find((n) => this.viewKey(n) === viewKey);
     if (!node) return null;
     const status = this.status.get(node.id)?.status;
-    return { workspaceId: this.workspaceIdFor(node), opened: status !== undefined && status !== 'queued' };
+    return {
+      workspaceId: this.workspaceIdFor(node),
+      opened: status !== undefined && status !== 'queued',
+    };
   }
 
   /** Reconnect to the node's live sandbox, or Restore it from its Workspace profile. */
-  private async openSandbox(node: PipelineNode, restoreFrom?: Parameters<SandboxManager['reconnectOrRestore']>[1]) {
+  private async openSandbox(
+    node: PipelineNode,
+    restoreFrom?: Parameters<SandboxManager['reconnectOrRestore']>[1],
+  ) {
     return (await this.manager.reconnectOrRestore(this.workspaceIdFor(node), restoreFrom)).sandbox;
   }
 
@@ -663,7 +385,8 @@ export class PipelineOrchestrator {
       ...(this.submitGuardTimer ? { timer: this.submitGuardTimer } : {}),
       // Before a repeated submit is evaluated, the UI gets the page state (Req 2.9).
       onPageStateReport: (s) => {
-        if (s && !this.reportingReconnect) this.sendPageState(viewKey, s, this.submitGuards.get(node.id)?.getState() ?? 'idle');
+        if (s && !this.reportingReconnect)
+          this.sendPageState(viewKey, s, this.submitGuards.get(node.id)?.getState() ?? 'idle');
       },
       // No result within 30 s: never re-submit, ask the user (Req 5.12).
       onUndetermined: (s) => this.send(submitUnknownEvent(viewKey, s)),
@@ -695,7 +418,13 @@ export class PipelineOrchestrator {
   private reportingReconnect = false;
 
   private sendPageState(viewKey: string, s: PageState, submitState: SubmitGuardState): void {
-    this.send({ type: 'sandboxPageState', service: viewKey, url: s.url, frame: s.frame, submitState });
+    this.send({
+      type: 'sandboxPageState',
+      service: viewKey,
+      url: s.url,
+      frame: s.frame,
+      submitState,
+    });
   }
 
   /**
@@ -736,7 +465,10 @@ export class PipelineOrchestrator {
     if (!node) return { ok: false, error: `Unknown view ${viewKey}` };
     const guard = this.submitGuards.get(node.id);
     if (!guard || !guard.confirmByUser(outcome)) {
-      return { ok: false, error: `No submission of ${node.displayName} is waiting for confirmation` };
+      return {
+        ok: false,
+        error: `No submission of ${node.displayName} is waiting for confirmation`,
+      };
     }
     this.sayToChat(
       outcome === 'accepted'
@@ -744,7 +476,11 @@ export class PipelineOrchestrator {
         : `Thanks — the ${node.displayName} submission didn't go through. I'll look at the page again before doing anything.`,
       viewKey,
     );
-    if (this.awaitingSubmitConfirm.delete(node.id) && !this.paused && !this.manualControl.has(node.id)) {
+    if (
+      this.awaitingSubmitConfirm.delete(node.id) &&
+      !this.paused &&
+      !this.manualControl.has(node.id)
+    ) {
       void this.resumeNode(node, handle, prep);
     }
     return { ok: true };
@@ -935,11 +671,16 @@ export class PipelineOrchestrator {
       const sandbox = await this.openSandbox(
         node,
         saved?.storageState
-          ? ({ sessionId: viewKey, service: viewKey, storageState: saved.storageState, lastUrl: saved.lastUrl ?? '' } as never)
+          ? ({
+              sessionId: viewKey,
+              service: viewKey,
+              storageState: saved.storageState,
+              lastUrl: saved.lastUrl ?? '',
+            } as never)
           : undefined,
       );
 
-      const url = this.urlForNode(node, prep, handle);
+      const url = this.urlForNode(node, prep);
       this.nodeUrl.set(node.id, url);
       if (url.startsWith('http')) {
         this.setStatus(node, 'working', `opening ${url}`);
@@ -1006,7 +747,11 @@ export class PipelineOrchestrator {
       ]);
       return true;
     } catch {
-      this.setStatus(node, 'failed', `sign-in page unreachable: could not open the ${node.displayName} sign-in page`);
+      this.setStatus(
+        node,
+        'failed',
+        `sign-in page unreachable: could not open the ${node.displayName} sign-in page`,
+      );
       return false;
     } finally {
       if (timer) clearTimeout(timer);
@@ -1023,7 +768,6 @@ export class PipelineOrchestrator {
     handle: Handle,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
   ): Promise<void> {
-    const service = node.kind === 'service' && node.service ? node.service : node.id;
     let accountExists = false;
     let authenticated = false;
     let resumeStage: ResumeStage = 'registration';
@@ -1038,14 +782,21 @@ export class PipelineOrchestrator {
         accountExists = rec.accountExists || authenticated;
         resumeStage = rec.resumeStage as ResumeStage;
         if (rec.accountExists) {
-          this.setStatus(node, 'working', 'account already exists — continuing from setup, not re-registering');
+          this.setStatus(
+            node,
+            'working',
+            'account already exists — continuing from setup, not re-registering',
+          );
         }
       } else if (authenticated) {
         accountExists = true;
         resumeStage = 'brandSetup';
       }
-    } catch {
-      /* reconciliation is best-effort */
+    } catch (e) {
+      // Reconciliation is best-effort, but a failure means the node restarts from defaults.
+      console.warn(
+        `[pipeline] reconcileNode failed for ${node.id}: ${e instanceof Error ? e.message : e}`,
+      );
     }
 
     await this.registry.upsert(handle, node.id, {
@@ -1095,8 +846,11 @@ export class PipelineOrchestrator {
         // password with undefined.
         ...(pw ? { password: pw } : {}),
       });
-    } catch {
-      /* snapshot can fail if the context closed; non-fatal */
+    } catch (e) {
+      // Snapshot can fail if the context closed; non-fatal, but a lost save must be visible.
+      console.warn(
+        `[pipeline] persistNode failed for ${node.id}: ${e instanceof Error ? e.message : e}`,
+      );
     }
   }
 
@@ -1169,7 +923,11 @@ export class PipelineOrchestrator {
     if (ov?.goal === 'login') {
       const provider = node.kind === 'email' ? prep.email : node.service;
       const signInUrl =
-        node.kind === 'email' ? EMAIL_SIGNIN_URL[prep.email] : node.service ? SERVICE_URLS[node.service]?.signin : undefined;
+        node.kind === 'email'
+          ? EMAIL_SIGNIN_URL[prep.email]
+          : node.service
+            ? SERVICE_URLS[node.service]?.signin
+            : undefined;
       if (provider && signInUrl) {
         for (;;) {
           const attempts = this.correctionAttempts.get(node.id) ?? 0;
@@ -1218,28 +976,25 @@ export class PipelineOrchestrator {
 
     // The run's mailbox address for "Email" / "Mobile number or email" fields.
     // The email node itself uses its sign-in identifier (override) instead.
-    const email = node.kind === 'email' ? prep.existingEmail : await this.accountEmail(handle, prep);
+    const email =
+      node.kind === 'email' ? prep.existingEmail : await this.accountEmail(handle, prep);
     // The code the mailbox agent read for this node, for this drive only.
     const emailCode = this.pendingEmailCode.get(node.id);
     this.pendingEmailCode.delete(node.id);
 
-    const outcome = await agent.drive(
-      sandbox,
-      prep.profile,
-      {
-        password,
-        nodeId: node.id,
-        serviceName: node.displayName,
-        resuming,
-        ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
-        ...(hint ? { hint } : {}),
-        ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
-        ...(email ? { email } : {}),
-        ...(consentGrant ? { consentGrant } : {}),
-        ...(prep.autoConsent === true ? { autoConsent: true } : {}),
-        ...(emailCode ? { emailCode } : {}),
-      },
-    );
+    const outcome = await agent.drive(sandbox, prep.profile, {
+      password,
+      nodeId: node.id,
+      serviceName: node.displayName,
+      resuming,
+      ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
+      ...(hint ? { hint } : {}),
+      ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
+      ...(email ? { email } : {}),
+      ...(consentGrant ? { consentGrant } : {}),
+      ...(prep.autoConsent === true ? { autoConsent: true } : {}),
+      ...(emailCode ? { emailCode } : {}),
+    });
 
     // Sign-in failed because the provider says the account doesn't exist: pause
     // and ask the user; never create an account without an explicit "yes".
@@ -1251,7 +1006,11 @@ export class PipelineOrchestrator {
     }
 
     // A drive that reached the page without a rate limit ends any old backoff.
-    if (outcome.status !== 'rateLimited' && outcome.status !== 'noKey' && outcome.status !== 'stopped') {
+    if (
+      outcome.status !== 'rateLimited' &&
+      outcome.status !== 'noKey' &&
+      outcome.status !== 'stopped'
+    ) {
       await this.clearBackoff(node, handle);
     }
 
@@ -1265,11 +1024,18 @@ export class PipelineOrchestrator {
     const timer = setTimeout(() => {
       if (this.pendingCreate.get(node.id)?.timer !== timer) return;
       this.pendingCreate.delete(node.id);
-      this.sayToChat(`No answer — I'll keep ${node.displayName} paused and won't create an account.`, viewKey);
+      this.sayToChat(
+        `No answer — I'll keep ${node.displayName} paused and won't create an account.`,
+        viewKey,
+      );
     }, ACCOUNT_QUESTION_TIMEOUT_MS);
     timer.unref?.();
     this.pendingCreate.set(node.id, { askedAt: Date.now(), timer });
-    this.setStatus(node, 'needsHuman', 'no such account — waiting for your answer: create a new one?');
+    this.setStatus(
+      node,
+      'needsHuman',
+      'no such account — waiting for your answer: create a new one?',
+    );
     this.waiting = node.id;
     this.sayToChat(
       `${node.displayName} says this account doesn't exist. Do you want me to create a new account? Reply "yes" to create one; anything else keeps me paused.`,
@@ -1289,7 +1055,10 @@ export class PipelineOrchestrator {
     const prev = this.status.get(node.id);
     const status: SessionStatusKind =
       prev?.status === 'failed' || prev?.status === 'unverified' ? prev.status : 'unverified';
-    const detail = rateLimitDetail(until!, saved?.rateLimitReason || 'the site is rate-limiting requests');
+    const detail = rateLimitDetail(
+      until!,
+      saved?.rateLimitReason || 'the site is rate-limiting requests',
+    );
     if (prev?.status !== status || prev?.detail !== detail) this.setStatus(node, status, detail);
     this.sayToChat(
       `${node.displayName} is still rate-limited — I won't open it before ${detail.match(/after (\d\d:\d\d)/)?.[1] ?? 'the backoff ends'}.`,
@@ -1342,7 +1111,10 @@ export class PipelineOrchestrator {
     // Any other outcome replaces an earlier consent pause on this node.
     if (outcome.status !== 'consentRequired') this.pendingConsent.delete(node.id);
     // A node that moved past the code step no longer needs its mailbox request.
-    if (outcome.status !== 'emailCodeNeeded' && !(outcome.status === 'handoff' && outcome.blockerType === 'code')) {
+    if (
+      outcome.status !== 'emailCodeNeeded' &&
+      !(outcome.status === 'handoff' && outcome.blockerType === 'code')
+    ) {
       if (outcome.status !== 'stopped') this.mailRequests.delete(node.id);
     }
 
@@ -1383,7 +1155,11 @@ export class PipelineOrchestrator {
       if (outcome.status === 'stopped' && outcome.note === SUBMIT_UNKNOWN_NOTE) {
         // The last submission's result is undetermined: no automatic re-submit;
         // the user confirms the outcome first (Req 5.12).
-        this.setStatus(node, 'needsHuman', 'not sure the last submission went through — please confirm');
+        this.setStatus(
+          node,
+          'needsHuman',
+          'not sure the last submission went through — please confirm',
+        );
         this.awaitingSubmitConfirm.add(node.id);
         this.waiting = node.id;
         const s = this.manager.get(this.workspaceIdFor(node));
@@ -1492,27 +1268,39 @@ export class PipelineOrchestrator {
     if (!mailbox || !this.emailId) return false;
     if (this.manager.get(this.workspaceIdFor(mailbox))) return true;
     const saved = await this.registry.get(handle, mailbox.id);
-    return saved?.authenticated === true || this.status.get(mailbox.id)?.status === 'done' || !!saved?.storageState;
+    return (
+      saved?.authenticated === true ||
+      this.status.get(mailbox.id)?.status === 'done' ||
+      !!saved?.storageState
+    );
   }
 
   /** The mailbox agent's reader on the email node's LIVE Workspace session. */
   private mailSource(mailbox: PipelineNode, handle: Handle): EmailCodeSource {
     if (this.mailReader) return this.mailReader;
     const key = (this.llm.openAiApiKey ?? '').trim();
-    const llm: LlmClient | undefined = key ? createOpenAiLlmClient(key, this.llm.openAiModel) : undefined;
+    const llm: LlmClient | undefined = key
+      ? createOpenAiLlmClient(key, this.llm.openAiModel)
+      : undefined;
     return new EmailCodeReader({
       // Reconnect to the Gmail agent's own Chrome, or restore its Workspace
       // profile (plus its saved cookies) when it isn't running: never a second
       // Chrome on that profile.
       openMailbox: async () => {
         const live = this.manager.get(this.workspaceIdFor(mailbox));
-        if (live) return (await this.manager.reconnectOrRestore(this.workspaceIdFor(mailbox))).sandbox;
+        if (live)
+          return (await this.manager.reconnectOrRestore(this.workspaceIdFor(mailbox))).sandbox;
         const saved = await this.registry.get(handle, mailbox.id);
         const viewKey = this.viewKey(mailbox);
         return await this.openSandbox(
           mailbox,
           saved?.storageState
-            ? ({ sessionId: viewKey, service: viewKey, storageState: saved.storageState, lastUrl: saved.lastUrl ?? '' } as never)
+            ? ({
+                sessionId: viewKey,
+                service: viewKey,
+                storageState: saved.storageState,
+                lastUrl: saved.lastUrl ?? '',
+              } as never)
             : undefined,
         );
       },
@@ -1574,7 +1362,11 @@ export class PipelineOrchestrator {
 
     // This node now WAITS ON ANOTHER AGENT, not the user.
     if (this.waiting === node.id) this.waiting = null;
-    this.setStatus(node, 'waitingForAgent', `asked the ${mailboxName} agent for the email ${request.kind}…`);
+    this.setStatus(
+      node,
+      'waitingForAgent',
+      `asked the ${mailboxName} agent for the email ${request.kind}…`,
+    );
     this.sayToChat(
       opts.codeRejected
         ? `${service} didn't accept that code — asked the ${mailboxName} agent for the newest one…`
@@ -1602,7 +1394,12 @@ export class PipelineOrchestrator {
         timeoutMs,
         shouldStop: () => this.paused || this.manualControl.has(node.id),
         onAttempt: (n, r) => {
-          if (!r.ok) this.setStatus(node, 'waitingForAgent', `${mailboxName} agent: no ${request.kind} yet (check ${n})…`);
+          if (!r.ok)
+            this.setStatus(
+              node,
+              'waitingForAgent',
+              `${mailboxName} agent: no ${request.kind} yet (check ${n})…`,
+            );
         },
       },
     );
@@ -1611,20 +1408,27 @@ export class PipelineOrchestrator {
 
     if (result.stopped) {
       // Stop / takeover while waiting: stay resumable; Continue re-runs the role.
-      if (!this.manualControl.has(node.id)) this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
+      if (!this.manualControl.has(node.id))
+        this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
       this.waiting = node.id;
       return true;
     }
 
-    await this.trace?.log('observe', `${mailbox.id} reply for ${node.id}: ${result.ok ? 'found' : result.reason}`, {
-      detail: {
-        nodeId: node.id,
-        attempts: result.attempts,
-        ...(result.ok && result.kind === 'code' ? { code: maskCode(result.code), via: result.via } : {}),
-        ...(result.ok && result.kind === 'link' ? { linkHost: safeHost(result.link) } : {}),
-        ...(!result.ok ? { reason: result.reason } : {}),
+    await this.trace?.log(
+      'observe',
+      `${mailbox.id} reply for ${node.id}: ${result.ok ? 'found' : result.reason}`,
+      {
+        detail: {
+          nodeId: node.id,
+          attempts: result.attempts,
+          ...(result.ok && result.kind === 'code'
+            ? { code: maskCode(result.code), via: result.via }
+            : {}),
+          ...(result.ok && result.kind === 'link' ? { linkHost: safeHost(result.link) } : {}),
+          ...(!result.ok ? { reason: result.reason } : {}),
+        },
       },
-    });
+    );
 
     if (!result.ok) {
       const minutes = Math.max(1, Math.round(timeoutMs / 60_000));
@@ -1633,7 +1437,9 @@ export class PipelineOrchestrator {
         viewKey,
       );
       this.pauseForHuman(node, viewKey, 'code', false);
-      this.patchView(node, { detail: `the ${mailboxName} agent found no ${request.kind} yet — “You decide” retries` });
+      this.patchView(node, {
+        detail: `the ${mailboxName} agent found no ${request.kind} yet — “You decide” retries`,
+      });
       return true;
     }
 
@@ -1658,7 +1464,11 @@ export class PipelineOrchestrator {
         `${mailboxName} agent found the code from ${service}${at ? ` (sent ${at})` : ''} — entering it.`,
         viewKey,
       );
-      this.setStatus(node, 'working', `got the code (${maskCode(result.code)}) from the mailbox agent — entering it…`);
+      this.setStatus(
+        node,
+        'working',
+        `got the code (${maskCode(result.code)}) from the mailbox agent — entering it…`,
+      );
     }
     return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
   }
@@ -1703,7 +1513,9 @@ export class PipelineOrchestrator {
         (await sandbox.hasSelector("a[href*='signout' i]")) ||
         (await sandbox.hasSelector("a[href*='sign-out' i]")) ||
         (await sandbox.hasSelector("button[aria-label*='sign out' i]")) ||
-        (await sandbox.hasSelector("[data-testid='UserAvatar'], [data-testid*='account-switcher' i]"));
+        (await sandbox.hasSelector(
+          "[data-testid='UserAvatar'], [data-testid*='account-switcher' i]",
+        ));
     } catch {
       /* ignore */
     }
@@ -1732,7 +1544,12 @@ export class PipelineOrchestrator {
     return authenticated || successPage;
   }
 
-  private pauseForHuman(node: PipelineNode, viewKey: string, reason: HumanReason, announce = true): void {
+  private pauseForHuman(
+    node: PipelineNode,
+    viewKey: string,
+    reason: HumanReason,
+    announce = true,
+  ): void {
     const view: PipelineNodeView = {
       nodeId: node.id,
       kind: node.kind,
@@ -1779,13 +1596,19 @@ export class PipelineOrchestrator {
    * - A node with an unfinished mailbox request: re-run that request.
    * - Anything else: say what it is doing instead of silently ignoring it.
    */
-  private async letAgentDecideOffTurn(node: PipelineNode, handle: Handle, prep: PreparationConfig): Promise<void> {
+  private async letAgentDecideOffTurn(
+    node: PipelineNode,
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<void> {
     const viewKey = this.viewKey(node);
     const status = this.status.get(node.id)?.status;
 
     if (node.kind === 'email') {
       // A node blocked on an email code it couldn't get: the mailbox agent tries again now.
-      const asking = [...this.mailRequests.entries()].find(([id, r]) => r.state === 'unresolved' && this.waiting === id);
+      const asking = [...this.mailRequests.entries()].find(
+        ([id, r]) => r.state === 'unresolved' && this.waiting === id,
+      );
       const requester = asking ? this.nodes.find((n) => n.id === asking[0]) : undefined;
       if (requester) {
         this.sayToChat(
@@ -1794,7 +1617,14 @@ export class PipelineOrchestrator {
         );
         this.waiting = null;
         const sb = await this.openSandbox(requester);
-        const paused = await this.requestFromMailbox(requester, this.viewKey(requester), handle, prep, sb, asking![1].request);
+        const paused = await this.requestFromMailbox(
+          requester,
+          this.viewKey(requester),
+          handle,
+          prep,
+          sb,
+          asking![1].request,
+        );
         await this.persistNode(requester, handle, sb);
         if (paused) return;
         this.cursor = Math.max(this.cursor, this.nodes.indexOf(requester) + 1);
@@ -1803,7 +1633,10 @@ export class PipelineOrchestrator {
       }
       const busy = [...this.mailRequests.values()].some((r) => r.state === 'asking');
       if (busy) {
-        this.sayToChat(`${node.displayName} agent: already reading the inbox for another account — the code will be entered as soon as it arrives.`, viewKey);
+        this.sayToChat(
+          `${node.displayName} agent: already reading the inbox for another account — the code will be entered as soon as it arrives.`,
+          viewKey,
+        );
         return;
       }
       if (status === 'done') {
@@ -1813,11 +1646,15 @@ export class PipelineOrchestrator {
         );
         return;
       }
-      const activeStatus = this.activeNodeId ? this.status.get(this.activeNodeId)?.status : undefined;
+      const activeStatus = this.activeNodeId
+        ? this.status.get(this.activeNodeId)?.status
+        : undefined;
       if (
         this.activeNodeId &&
         this.activeNodeId !== node.id &&
-        (activeStatus === 'working' || activeStatus === 'opening' || activeStatus === 'waitingForAgent')
+        (activeStatus === 'working' ||
+          activeStatus === 'opening' ||
+          activeStatus === 'waitingForAgent')
       ) {
         this.sayToChat(
           `${node.displayName} agent: the mailbox stays open and answers code requests; the run is busy on another account right now, so I'll get back to setting it up after that.`,
@@ -1825,7 +1662,10 @@ export class PipelineOrchestrator {
         );
         return;
       }
-      this.sayToChat(`${node.displayName} agent: checking the mailbox session and continuing…`, viewKey);
+      this.sayToChat(
+        `${node.displayName} agent: checking the mailbox session and continuing…`,
+        viewKey,
+      );
       await this.resumeNode(node, handle, prep);
       return;
     }
@@ -1878,7 +1718,11 @@ export class PipelineOrchestrator {
       // Not the node the run waits on (e.g. "You decide" on the Gmail card while
       // Instagram is the active node). Never ignore it silently.
       if (mode === 'letAgentDecide') await this.letAgentDecideOffTurn(node, handle, prep);
-      else this.sayToChat(`${node.displayName} isn't waiting for you right now — nothing to confirm there.`, this.viewKey(node));
+      else
+        this.sayToChat(
+          `${node.displayName} isn't waiting for you right now — nothing to confirm there.`,
+          this.viewKey(node),
+        );
       return;
     }
     await this.syncRunFlags(handle, prep);
@@ -1992,7 +1836,12 @@ export class PipelineOrchestrator {
   }
 
   /** Stop-and-ask: needsHuman event + brandSetup status. Never carries secrets. */
-  private brandNeedsHuman(taskId: string, viewKey: string, reason: HumanReason, instructions: string): void {
+  private brandNeedsHuman(
+    taskId: string,
+    viewKey: string,
+    reason: HumanReason,
+    instructions: string,
+  ): void {
     this.send({ type: 'needsHuman', taskId, reason, instructions });
     this.brandStatus(viewKey, 'needsHuman');
   }
@@ -2029,7 +1878,11 @@ export class PipelineOrchestrator {
    * A DecisionPipelineAgent for one Brand account. Progress goes to
    * `currentAction` (never to the node view, so `registration` stays as is).
    */
-  private createBrandAgent(node: PipelineNode, taskId: string, viewKey: string): DecisionPipelineAgent {
+  private createBrandAgent(
+    _node: PipelineNode,
+    taskId: string,
+    viewKey: string,
+  ): DecisionPipelineAgent {
     return new DecisionPipelineAgent({
       openAiApiKey: this.llm.openAiApiKey,
       openAiModel: this.llm.openAiModel,
@@ -2055,15 +1908,27 @@ export class PipelineOrchestrator {
   ): Promise<void> {
     const problems = validateBrandInput(brand);
     if (problems.length > 0) {
-      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: `Invalid brand input: ${problems.join('; ')}` });
+      this.send({
+        type: 'error',
+        taskId: BRAND_RUN_TASK_ID,
+        reason: `Invalid brand input: ${problems.join('; ')}`,
+      });
       return;
     }
     if (!Array.isArray(viewKeys) || viewKeys.length === 0) {
-      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'No accounts selected for Brand setup' });
+      this.send({
+        type: 'error',
+        taskId: BRAND_RUN_TASK_ID,
+        reason: 'No accounts selected for Brand setup',
+      });
       return;
     }
     if (this.brandRunning) {
-      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'A Brand setup run is already in progress' });
+      this.send({
+        type: 'error',
+        taskId: BRAND_RUN_TASK_ID,
+        reason: 'A Brand setup run is already in progress',
+      });
       return;
     }
 
@@ -2080,7 +1945,11 @@ export class PipelineOrchestrator {
           await this.brandOneAccount(node, key, taskId, handle, prep, brand);
         } catch {
           // No exception text: it may carry page data. The account simply fails.
-          this.send({ type: 'error', taskId, reason: `Brand setup failed for ${node.displayName}` });
+          this.send({
+            type: 'error',
+            taskId,
+            reason: `Brand setup failed for ${node.displayName}`,
+          });
           this.brandStatus(key, 'failed');
         }
       }
@@ -2119,7 +1988,8 @@ export class PipelineOrchestrator {
 
       // Session check: the user signs in themselves; the agent never types credentials.
       const isAuthed = async (): Promise<boolean> =>
-        (await verifyAuthAfter('reconnect', sandbox, { workspaceId, step: 'brand-auth' })) === 'preserved';
+        (await verifyAuthAfter('reconnect', sandbox, { workspaceId, step: 'brand-auth' })) ===
+        'preserved';
       while (!(await isAuthed())) {
         this.brandNeedsHuman(
           taskId,
@@ -2127,7 +1997,8 @@ export class PipelineOrchestrator {
           'credentials',
           `Sign in to ${node.displayName} in the live view yourself, then press Done.`,
         );
-        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        if ((await this.waitForBrandUser(taskId)) === 'abort')
+          return fail(`Stopped by you on ${node.displayName}`);
         this.brandStatus(key, 'inProgress');
         await sandbox.waitReady();
       }
@@ -2141,7 +2012,8 @@ export class PipelineOrchestrator {
           'consent',
           `I can't find an upload control on the ${node.displayName} page. Upload the avatar manually in the live view, then press Done.`,
         );
-        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        if ((await this.waitForBrandUser(taskId)) === 'abort')
+          return fail(`Stopped by you on ${node.displayName}`);
         this.brandStatus(key, 'inProgress');
         const { avatar: _omit, ...withoutAvatar } = brand;
         runBrand = withoutAvatar;
@@ -2159,13 +2031,15 @@ export class PipelineOrchestrator {
           resuming,
         });
 
-        if (outcome.status === 'rateLimited') return fail(`${node.displayName} is rate-limiting requests: ${outcome.reason}`);
+        if (outcome.status === 'rateLimited')
+          return fail(`${node.displayName} is rate-limiting requests: ${outcome.reason}`);
         if (this.brandAborted.has(taskId)) return fail(`Stopped by you on ${node.displayName}`);
 
         if (outcome.status === 'completed') {
           this.brandAction(taskId, key, 'Reloading the page to check the result…');
           const reloaded = await sandbox.navigate(sandbox.service, { kind: 'reload' });
-          if (!reloaded.ok) return fail(`Could not reload the ${node.displayName} page to verify the result`);
+          if (!reloaded.ok)
+            return fail(`Could not reload the ${node.displayName} page to verify the result`);
           await sandbox.waitReady();
           const text = await sandbox.visibleText(20_000);
           if (brandApplied(text, runBrand)) {
@@ -2188,7 +2062,8 @@ export class PipelineOrchestrator {
                 ? 'consent'
                 : 'noKey';
         this.brandNeedsHuman(taskId, key, reason, humanCardText(reason));
-        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        if ((await this.waitForBrandUser(taskId)) === 'abort')
+          return fail(`Stopped by you on ${node.displayName}`);
         this.brandStatus(key, 'inProgress');
         await sandbox.waitReady();
       }
@@ -2238,9 +2113,17 @@ export class PipelineOrchestrator {
     // If the node that WAS active got moved out of the top slot, requeue it and
     // start the new top node (when idle). The moved node keeps its saved session.
     const newTopId = reordered[0]?.id;
-    if (prevTopId && newTopId && prevTopId !== newTopId && (this.waiting || !this.running) && handle && prep) {
+    if (
+      prevTopId &&
+      newTopId &&
+      prevTopId !== newTopId &&
+      (this.waiting || !this.running) &&
+      handle &&
+      prep
+    ) {
       const movedAway = this.nodes.find((n) => n.id === prevTopId);
-      if (movedAway) this.setStatus(movedAway, 'queued', 'moved down — will resume later from where it stopped');
+      if (movedAway)
+        this.setStatus(movedAway, 'queued', 'moved down — will resume later from where it stopped');
       this.waiting = null;
       this.paused = false;
       await this.runFrom(handle, prep);
@@ -2254,7 +2137,6 @@ export class PipelineOrchestrator {
   async startNodeNext(nodeId: string, handle: Handle, prep: PreparationConfig): Promise<void> {
     const targetIdx = this.nodes.findIndex((n) => n.id === nodeId);
     if (targetIdx === -1) return;
-    const target = this.nodes[targetIdx]!;
     const targetStatus = this.status.get(nodeId)?.status;
     if (targetStatus === 'done') return; // nothing to start
 
@@ -2266,13 +2148,17 @@ export class PipelineOrchestrator {
     if (activeId && activeId !== nodeId) {
       this.paused = true;
       const active = this.nodes.find((n) => n.id === activeId);
-      if (active) this.setStatus(active, 'queued', 'paused — a node was promoted ahead; will resume later');
+      if (active)
+        this.setStatus(active, 'queued', 'paused — a node was promoted ahead; will resume later');
       // Give a running loop a moment to notice the stop flag.
       if (this.running) await new Promise((r) => setTimeout(r, 400));
     }
 
     // Move the target to the front of the pending region and run it.
-    const [node] = this.nodes.splice(this.nodes.findIndex((n) => n.id === nodeId), 1);
+    const [node] = this.nodes.splice(
+      this.nodes.findIndex((n) => n.id === nodeId),
+      1,
+    );
     const doneCount = this.nodes.filter((n) => this.status.get(n.id)?.status === 'done').length;
     this.nodes.splice(doneCount, 0, node!);
     this.cursor = doneCount;
@@ -2293,7 +2179,7 @@ export class PipelineOrchestrator {
       this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
       this.waiting = node.id;
     }
-    this.sayToChat('⏸ Stopped. I won\'t do anything until you press Continue.');
+    this.sayToChat("⏸ Stopped. I won't do anything until you press Continue.");
   }
 
   /** Explicit Continue button: resume from where we stopped. */
@@ -2301,7 +2187,9 @@ export class PipelineOrchestrator {
     if (!this.paused) return;
     this.paused = false;
     await this.syncRunFlags(handle, prep);
-    const node = this.nodes.find((n) => n.id === (this.waiting ?? this.activeNodeId ?? this.nodes[this.cursor]?.id));
+    const node = this.nodes.find(
+      (n) => n.id === (this.waiting ?? this.activeNodeId ?? this.nodes[this.cursor]?.id),
+    );
     this.sayToChat('▶ Continuing…');
     if (node) await this.resumeNode(node, handle, prep);
   }
@@ -2415,7 +2303,7 @@ export class PipelineOrchestrator {
         this.sayToChat(`Okay — creating a new account${where}.`, this.viewKey(node));
         try {
           const sandbox = await this.openSandbox(node);
-          const url = this.urlForNode(node, prep, handle);
+          const url = this.urlForNode(node, prep);
           if (url.startsWith('http')) {
             await sandbox.run({ kind: 'navigate', url });
             await sandbox.waitReady();
@@ -2434,11 +2322,18 @@ export class PipelineOrchestrator {
     // STOP / PAUSE
     if (/^(stop|pause|wait|hold on|зупин|стоп|пауза|почекай)/.test(lower)) {
       this.paused = true;
-      return { reply: `Okay, I'll stop acting${where} and wait. Tell me "continue" when you want me to resume.`, handled: true };
+      return {
+        reply: `Okay, I'll stop acting${where} and wait. Tell me "continue" when you want me to resume.`,
+        handled: true,
+      };
     }
 
     // RESUME / CONTINUE
-    if (/^(resume|continue|retry|try again|go on|carry on|продовж|далі|продолжа|повтор|го)/.test(lower)) {
+    if (
+      /^(resume|continue|retry|try again|go on|carry on|продовж|далі|продолжа|повтор|го)/.test(
+        lower,
+      )
+    ) {
       this.paused = false;
       if (node) {
         this.sayToChat(`Resuming${where}…`, this.viewKey(node));
@@ -2465,7 +2360,10 @@ export class PipelineOrchestrator {
         if (this.blockedForNoIdentifier(node, prep)) {
           if (prior) this.override.set(node.id, prior);
           else this.override.delete(node.id);
-          return { reply: `I have no account identifier for${where || ' this step'} — tell me the email/login to sign in with.`, handled: true };
+          return {
+            reply: `I have no account identifier for${where || ' this step'} — tell me the email/login to sign in with.`,
+            handled: true,
+          };
         }
         // Persist the user-provided login so it flows to export/reuse.
         await this.registry.upsert(handle, node.id, {
@@ -2477,7 +2375,10 @@ export class PipelineOrchestrator {
           ...(creds.password ? { password: creds.password } : {}),
         });
         this.paused = false;
-        this.sayToChat(`Got it — I'll SIGN IN${where} with the login you gave me instead of creating a new account.`, this.viewKey(node));
+        this.sayToChat(
+          `Got it — I'll SIGN IN${where} with the login you gave me instead of creating a new account.`,
+          this.viewKey(node),
+        );
         void this.resumeNode(node, handle, prep);
         return { reply: `Switching to sign-in${where} with your credentials.`, handled: true };
       }
@@ -2515,18 +2416,29 @@ export class PipelineOrchestrator {
     } catch (e) {
       console.warn('[pipeline] could not persist autoConsent:', e instanceof Error ? e.message : e);
     }
-    await this.trace?.log('user-action', `autoConsent ${on ? 'on' : 'off'}`, { detail: { autoConsent: on } });
+    await this.trace?.log('user-action', `autoConsent ${on ? 'on' : 'off'}`, {
+      detail: { autoConsent: on },
+    });
 
     if (!on) {
-      return { reply: "Okay, I'll ask you before accepting any terms or creating an account.", handled: true };
+      return {
+        reply: "Okay, I'll ask you before accepting any terms or creating an account.",
+        handled: true,
+      };
     }
     const pausedId = [...this.pendingConsent.keys()].find((id) => id === this.waiting);
     const node = pausedId ? this.nodes.find((n) => n.id === pausedId) : undefined;
     if (node && !this.paused && !this.manualControl.has(node.id)) {
       this.pendingConsent.delete(node.id);
-      this.sayToChat(`Okay — accepting ${node.displayName}'s terms on your behalf and continuing.`, this.viewKey(node));
+      this.sayToChat(
+        `Okay — accepting ${node.displayName}'s terms on your behalf and continuing.`,
+        this.viewKey(node),
+      );
       void this.resumeNode(node, handle, prep);
-      return { reply: `I'll accept terms on your behalf from now on. Continuing on ${node.displayName}.`, handled: true };
+      return {
+        reply: `I'll accept terms on your behalf from now on. Continuing on ${node.displayName}.`,
+        handled: true,
+      };
     }
     return {
       reply: "I'll accept terms on your behalf from now on and tell you each time I do.",
@@ -2545,8 +2457,9 @@ export class PipelineOrchestrator {
       if (!run || run.handle !== handle) return;
       const saved = run.preparation.autoConsent === true;
       if ((prep.autoConsent === true) !== saved) prep.autoConsent = saved;
-    } catch {
-      /* keep the in-memory value */
+    } catch (e) {
+      // Keep the in-memory value, but log why the saved flag could not be read.
+      console.warn(`[pipeline] syncRunFlags failed: ${e instanceof Error ? e.message : e}`);
     }
   }
 
@@ -2578,7 +2491,11 @@ export class PipelineOrchestrator {
     this.manualGoalAtTakeover.set(nodeId, ov?.goal === 'login' ? 'login' : 'signup');
     this.manualOverrideAtTakeover.set(nodeId, ov ? { ...ov } : undefined);
     this.manualControl.add(nodeId);
-    this.setStatus(node, 'needsHuman', 'you have manual control — hand back to let the agent continue');
+    this.setStatus(
+      node,
+      'needsHuman',
+      'you have manual control — hand back to let the agent continue',
+    );
     this.waiting = nodeId;
     this.emitControlState(nodeId, 'manual');
     return { ok: true };
@@ -2627,7 +2544,11 @@ export class PipelineOrchestrator {
   }
 
   /** Resume driving a specific node after a chat command (pause/override/hint). */
-  private async resumeNode(node: PipelineNode, handle: Handle, prep: PreparationConfig): Promise<void> {
+  private async resumeNode(
+    node: PipelineNode,
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<void> {
     // Continue / chat commands do not bypass the Backoff_Window either.
     if (await this.backoffGate(node, handle)) return;
     if (this.waiting === node.id) this.waiting = null;

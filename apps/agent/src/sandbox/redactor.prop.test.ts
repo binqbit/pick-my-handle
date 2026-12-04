@@ -8,9 +8,7 @@ import { REDACTED, redactLaunchArgs, redactScreenshot, redactText } from './reda
  */
 
 // Secret values start with "Zq" so they can never appear in the lowercase-only filler.
-const secretToken = fc
-  .stringMatching(/^[A-Za-z0-9]{8,24}$/)
-  .map((s) => `Zq${s}`);
+const secretToken = fc.stringMatching(/^[A-Za-z0-9]{8,24}$/).map((s) => `Zq${s}`);
 const otpCode = fc.stringMatching(/^[0-9]{4,10}$/);
 
 // Filler: lowercase letters and spaces only (no digits, no uppercase), so it cannot contain a secret.
@@ -72,8 +70,16 @@ describe('Property 21: Redactor never leaks a secret and is fail-closed', () => 
 
   it('redactLaunchArgs masks secret values but keeps argument names', () => {
     // Feature: browser-session-reliability, Property 21: Redactor never leaks a secret and is fail-closed
-    const secretFlag = fc.constantFrom('--proxy-server', '--proxy-password', '--password', '--api-key', '--auth-token');
-    const plainArgs = fc.array(fc.constantFrom('--no-first-run', '--disable-gpu', '--lang=en-US'), { maxLength: 4 });
+    const secretFlag = fc.constantFrom(
+      '--proxy-server',
+      '--proxy-password',
+      '--password',
+      '--api-key',
+      '--auth-token',
+    );
+    const plainArgs = fc.array(fc.constantFrom('--no-first-run', '--disable-gpu', '--lang=en-US'), {
+      maxLength: 4,
+    });
     fc.assert(
       fc.property(
         plainArgs,
@@ -119,7 +125,11 @@ describe('Property 21: Redactor never leaks a secret and is fail-closed', () => 
         expect(t.ok).toBe(false);
         expect(t.value).toBe('');
 
-        const a = redactLaunchArgs(['--disable-gpu', `--password=${secret}`, bad as unknown as string]);
+        const a = redactLaunchArgs([
+          '--disable-gpu',
+          `--password=${secret}`,
+          bad as unknown as string,
+        ]);
         expect(a.ok).toBe(false);
         expect(a.value).toEqual([]);
 

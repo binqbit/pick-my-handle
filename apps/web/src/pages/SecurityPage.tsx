@@ -3,7 +3,11 @@ import { useLiveRegion } from '../a11y/useLiveRegion.js';
 import { usePageTransition } from '../motion/usePageTransition.js';
 import { usePipelineStatus } from '../state/PipelineStatusContext.js';
 import { useSecurityChecklist } from '../state/SecurityChecklistContext.js';
-import { deriveSecurityStatus, guidanceFor, securityProgress } from '../stages/security/guidance.js';
+import {
+  deriveSecurityStatus,
+  guidanceFor,
+  securityProgress,
+} from '../stages/security/guidance.js';
 import type { SecurityItemId } from '../stages/security/guidance.js';
 import { Badge, Card, Checkbox, StageEmpty, StageHeader } from '../ui';
 
@@ -50,7 +54,10 @@ export function SecurityPage() {
         subtitle="Чекліст для ручного виконання. Агент не змінює налаштування безпеки: позначайте пункти самі, коли виконаєте їх."
       />
       <div {...live.regionProps} />
-      <ul className="security-list" style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--s-4)' }}>
+      <ul
+        className="security-list"
+        style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--s-4)' }}
+      >
         {accounts.map((n) => {
           const guidance = guidanceFor(n.viewKey, n.kind);
           const checked = checklist[n.viewKey];
@@ -59,11 +66,21 @@ export function SecurityPage() {
           const toggle = (id: SecurityItemId, value: boolean, title: string) => {
             setChecked(n.viewKey, id, value);
             const next = done + (value ? 1 : -1);
-            live.announce(`${n.displayName}: ${title}, ${value ? 'виконано' : 'знято'}. Прогрес ${next} з ${total}.`);
+            live.announce(
+              `${n.displayName}: ${title}, ${value ? 'виконано' : 'знято'}. Прогрес ${next} з ${total}.`,
+            );
           };
           return (
             <Card as="li" key={n.nodeId} className="security-account" data-security-status={status}>
-              <div className="security-account__head" style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--s-3)', alignItems: 'center' }}>
+              <div
+                className="security-account__head"
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  gap: 'var(--s-3)',
+                  alignItems: 'center',
+                }}
+              >
                 <h2 style={{ margin: 0 }}>{n.displayName}</h2>
                 <Badge kind="category" data-value={status}>
                   {STATUS_LABEL[status]}
@@ -81,7 +98,15 @@ export function SecurityPage() {
                   </a>
                 )}
               </div>
-              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 'var(--s-2)' }}>
+              <ul
+                style={{
+                  listStyle: 'none',
+                  margin: 0,
+                  padding: 0,
+                  display: 'grid',
+                  gap: 'var(--s-2)',
+                }}
+              >
                 {guidance.items.map((item) => (
                   <li key={item.id}>
                     <Checkbox

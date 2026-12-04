@@ -12,10 +12,14 @@ const known = Object.keys(BRAND_SETTINGS_URLS);
 describe('Property 28: selectBrandSettingsUrl', () => {
   it('uses the table URL for known services, ignoring lastKnownUrl', () => {
     fc.assert(
-      fc.property(fc.constantFrom(...known), fc.option(fc.webUrl(), { nil: undefined }), (id, last) => {
-        expect(selectBrandSettingsUrl(id, last)).toBe(BRAND_SETTINGS_URLS[id]);
-        expect(selectBrandSettingsUrl(`service:${id}`, last)).toBe(BRAND_SETTINGS_URLS[id]);
-      }),
+      fc.property(
+        fc.constantFrom(...known),
+        fc.option(fc.webUrl(), { nil: undefined }),
+        (id, last) => {
+          expect(selectBrandSettingsUrl(id, last)).toBe(BRAND_SETTINGS_URLS[id]);
+          expect(selectBrandSettingsUrl(`service:${id}`, last)).toBe(BRAND_SETTINGS_URLS[id]);
+        },
+      ),
       { numRuns: 100 },
     );
   });
@@ -23,7 +27,9 @@ describe('Property 28: selectBrandSettingsUrl', () => {
   it('falls back to lastKnownUrl for unknown services, else undefined', () => {
     fc.assert(
       fc.property(
-        fc.string({ minLength: 1, maxLength: 12 }).filter((s) => !known.includes(s) && !s.startsWith('service:')),
+        fc
+          .string({ minLength: 1, maxLength: 12 })
+          .filter((s) => !known.includes(s) && !s.startsWith('service:')),
         fc.option(fc.webUrl(), { nil: undefined }),
         (id, last) => {
           expect(selectBrandSettingsUrl(id, last)).toBe(last);

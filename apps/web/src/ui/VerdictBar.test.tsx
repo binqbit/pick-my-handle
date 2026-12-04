@@ -18,7 +18,14 @@ const TEST: ResultSource = { kind: 'test' };
 let n = 0;
 function r(state: AvailabilityState, source: ResultSource = LIVE): AvailabilityResult {
   n += 1;
-  return { service: `svc${n}`, name: 'kiroween', state, source, checkedAt: 0, ...(state === 'invalid' || state === 'unverified' ? { reason: 'x' } : {}) };
+  return {
+    service: `svc${n}`,
+    name: 'kiroween',
+    state,
+    source,
+    checkedAt: 0,
+    ...(state === 'invalid' || state === 'unverified' ? { reason: 'x' } : {}),
+  };
 }
 function many(state: AvailabilityState, count: number, source: ResultSource = LIVE) {
   return Array.from({ length: count }, () => r(state, source));
@@ -30,7 +37,9 @@ describe('verdict helpers', () => {
   it('counts per state and builds the worded headline', () => {
     const counts = verdictCounts(MIXED);
     expect(counts).toEqual({ available: 7, taken: 3, invalid: 1, unverified: 1 });
-    expect(verdictHeadlineText(counts)).toBe('12 spirits answered. 7 free, 3 taken, 1 haunted by rules, 1 silent.');
+    expect(verdictHeadlineText(counts)).toBe(
+      '12 spirits answered. 7 free, 3 taken, 1 haunted by rules, 1 silent.',
+    );
   });
 
   it('says all-unverified results could not be verified', () => {
@@ -69,11 +78,20 @@ describe('VerdictBar', () => {
 
   it('renders headline, patterned segments, chips and the CTA', () => {
     const onContinue = vi.fn();
-    const { container } = render(<VerdictBar {...base} results={MIXED} searchKey="k-render" onContinue={onContinue} />);
+    const { container } = render(
+      <VerdictBar {...base} results={MIXED} searchKey="k-render" onContinue={onContinue} />,
+    );
     expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('12 spirits answered.');
-    expect(screen.getByRole('img')).toHaveAccessibleName('12 spirits answered. 7 free, 3 taken, 1 haunted by rules, 1 silent.');
+    expect(screen.getByRole('img')).toHaveAccessibleName(
+      '12 spirits answered. 7 free, 3 taken, 1 haunted by rules, 1 silent.',
+    );
     const segs = container.querySelectorAll('.ui-verdict__seg');
-    expect([...segs].map((s) => s.getAttribute('data-pattern'))).toEqual(['solid', 'hatched', 'dotted', 'dashed']);
+    expect([...segs].map((s) => s.getAttribute('data-pattern'))).toEqual([
+      'solid',
+      'hatched',
+      'dotted',
+      'dashed',
+    ]);
     expect(segs[0]).toHaveAttribute('data-fraction', String(7 / 12));
     expect(screen.getAllByRole('button', { pressed: false })).toHaveLength(4);
     expect(screen.getByRole('button', { pressed: true })).toHaveTextContent('All');
@@ -83,7 +101,15 @@ describe('VerdictBar', () => {
 
   it('chips filter and use a roving tabindex with arrow keys', () => {
     const onFilter = vi.fn();
-    render(<VerdictBar {...base} filter="taken" onFilter={onFilter} results={MIXED} searchKey="k-chips" />);
+    render(
+      <VerdictBar
+        {...base}
+        filter="taken"
+        onFilter={onFilter}
+        results={MIXED}
+        searchKey="k-chips"
+      />,
+    );
     const chips = screen.getAllByRole('button').filter((b) => b.hasAttribute('data-filter'));
     expect(chips.map((c) => c.tabIndex)).toEqual([-1, -1, 0, -1, -1]);
     chips[2]!.focus();
@@ -114,15 +140,22 @@ describe('VerdictBar', () => {
   });
 
   it('does not celebrate test-only or all-unverified results', () => {
-    const { rerender } = render(<VerdictBar {...base} results={many('available', 3, TEST)} searchKey="k-test" />);
+    const { rerender } = render(
+      <VerdictBar {...base} results={many('available', 3, TEST)} searchKey="k-test" />,
+    );
     expect(screen.queryByTestId('verdict-burst')).toBeNull();
     rerender(<VerdictBar {...base} results={many('unverified', 3)} searchKey="k-unv" />);
     expect(screen.queryByTestId('verdict-burst')).toBeNull();
-    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent('spirits answered, but none could be verified.');
+    expect(screen.getByRole('heading', { level: 2 })).toHaveTextContent(
+      'spirits answered, but none could be verified.',
+    );
   });
 
   it('skips the burst under reduced motion', () => {
-    localStorage.setItem(UI_PREFS_KEY, serializePrefs({ userOverride: 'reduce', fxQuality: 'high' }));
+    localStorage.setItem(
+      UI_PREFS_KEY,
+      serializePrefs({ userOverride: 'reduce', fxQuality: 'high' }),
+    );
     render(
       <MotionProvider>
         <VerdictBar {...base} results={MIXED} searchKey="k-reduced" />

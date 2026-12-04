@@ -1,6 +1,10 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { classifyBlockerCandidates, DEVICE_VERIFICATION_TEXT, type RawElement } from './analysis.js';
+import {
+  classifyBlockerCandidates,
+  DEVICE_VERIFICATION_TEXT,
+  type RawElement,
+} from './analysis.js';
 import type { BlockerCandidate, VisibilityFacts } from './types.js';
 
 /**
@@ -41,7 +45,14 @@ const V0_DEVICE_VERIFICATION_TEXT = new RegExp(
 );
 
 function v0IsOnScreen(f: VisibilityFacts): boolean {
-  return f.rendered && f.visible && f.inViewport && f.nonZeroSize && !f.ariaHiddenAncestor && !f.isInvisibleRecaptchaBadge;
+  return (
+    f.rendered &&
+    f.visible &&
+    f.inViewport &&
+    f.nonZeroSize &&
+    !f.ariaHiddenAncestor &&
+    !f.isInvisibleRecaptchaBadge
+  );
 }
 
 function v0IsVisibleBox(f: VisibilityFacts): boolean {
@@ -72,7 +83,12 @@ function classifyBlockerCandidates_v0(raw: readonly RawElement[]): BlockerCandid
       case 'iframe': {
         if (!el.src || !V0_CAPTCHA_CHALLENGE_SRC.test(el.src)) break;
         if (!v0IsOnScreen(f)) break;
-        push({ evidenceRef: el.ref, type: 'captcha', evidence: `visible CAPTCHA challenge iframe (${v0ShortSrc(el.src)})`, facts: f });
+        push({
+          evidenceRef: el.ref,
+          type: 'captcha',
+          evidence: `visible CAPTCHA challenge iframe (${v0ShortSrc(el.src)})`,
+          facts: f,
+        });
         break;
       }
       case 'container': {
@@ -92,16 +108,34 @@ function classifyBlockerCandidates_v0(raw: readonly RawElement[]): BlockerCandid
         const descriptor = el.descriptor ?? '';
         const isPasswordType = el.inputType === 'password';
         if (V0_PAYMENT_AUTOCOMPLETE.test(descriptor) || V0_PAYMENT_DESCRIPTOR.test(descriptor)) {
-          push({ evidenceRef: el.ref, type: 'payment', evidence: `visible payment field (${descriptor.trim().slice(0, 60)})`, facts: f });
-        } else if (!isPasswordType && (V0_OTP_AUTOCOMPLETE.test(descriptor) || V0_OTP_DESCRIPTOR.test(descriptor))) {
-          push({ evidenceRef: el.ref, type: 'code', evidence: `visible one-time-code input (${descriptor.trim().slice(0, 60)})`, facts: f });
+          push({
+            evidenceRef: el.ref,
+            type: 'payment',
+            evidence: `visible payment field (${descriptor.trim().slice(0, 60)})`,
+            facts: f,
+          });
+        } else if (
+          !isPasswordType &&
+          (V0_OTP_AUTOCOMPLETE.test(descriptor) || V0_OTP_DESCRIPTOR.test(descriptor))
+        ) {
+          push({
+            evidenceRef: el.ref,
+            type: 'code',
+            evidence: `visible one-time-code input (${descriptor.trim().slice(0, 60)})`,
+            facts: f,
+          });
         }
         break;
       }
       case 'text': {
         if (!el.text || !V0_DEVICE_VERIFICATION_TEXT.test(el.text)) break;
         if (!v0IsVisibleBox(f)) break;
-        push({ evidenceRef: el.ref, type: 'deviceVerification', evidence: `visible text: "${el.text.slice(0, 120)}"`, facts: f });
+        push({
+          evidenceRef: el.ref,
+          type: 'deviceVerification',
+          evidence: `visible text: "${el.text.slice(0, 120)}"`,
+          facts: f,
+        });
         break;
       }
       default:
@@ -120,13 +154,23 @@ const PLATFORM_CHALLENGE_TEXT =
   /unusual activity|suspicious activity|(are you|verify (that )?you('re| are)) (a )?(human|robot)|not a robot|checking (if the site connection is secure|your browser)|press and hold|(your )?account (has been |is )?(locked|suspended|disabled|restricted)|we('ve)? (detected|noticed) (unusual|suspicious)/i;
 const RATE_LIMIT_TEXT =
   /too many (attempts|requests|tries|sign.?ups)|rate.?limit|try again (later|in \d+ ?(seconds?|minutes?|hours?))|you('ve| have) been (temporarily )?(blocked|limited)|slow down/i;
-const CONSENT_NOTICE_TEXT = /by (clicking|continuing|signing up|creating|registering|tapping|joining).{0,80}(agree|accept|terms|polic)/i;
+const CONSENT_NOTICE_TEXT =
+  /by (clicking|continuing|signing up|creating|registering|tapping|joining).{0,80}(agree|accept|terms|polic)/i;
 const PHONE_DESCRIPTOR = /phone|mobile|\btel/i;
 
 function outsideBugCondition(el: RawElement): boolean {
   const text = el.text ?? '';
-  if (PLATFORM_CHALLENGE_TEXT.test(text) || RATE_LIMIT_TEXT.test(text) || CONSENT_NOTICE_TEXT.test(text)) return false;
-  if (el.source === 'input' && (el.inputType === 'tel' || PHONE_DESCRIPTOR.test(el.descriptor ?? ''))) return false;
+  if (
+    PLATFORM_CHALLENGE_TEXT.test(text) ||
+    RATE_LIMIT_TEXT.test(text) ||
+    CONSENT_NOTICE_TEXT.test(text)
+  )
+    return false;
+  if (
+    el.source === 'input' &&
+    (el.inputType === 'tel' || PHONE_DESCRIPTOR.test(el.descriptor ?? ''))
+  )
+    return false;
   return true;
 }
 
@@ -213,25 +257,37 @@ function withDeviceMatch(el: RawElement): RawElement {
   return el;
 }
 
-const rawElementArb: fc.Arbitrary<RawElement> = fc.oneof(
-  fc.record({ source: fc.constant('interactable' as const), tag: tagArb, facts: factsArb }),
-  fc.record({ source: fc.constant('iframe' as const), tag: fc.constant('iframe'), src: srcArb, facts: factsArb }),
-  fc.record({
-    source: fc.constant('container' as const),
-    tag: tagArb,
-    className: fc.constantFrom('g-recaptcha', 'h-captcha', 'cf-turnstile', ''),
-    dataSize: fc.constantFrom('', 'invisible', 'normal', 'compact', 'INVISIBLE'),
-    facts: factsArb,
-  }),
-  fc.record({
-    source: fc.constant('input' as const),
-    tag: fc.constantFrom('input', 'textarea'),
-    descriptor: descriptorArb,
-    inputType: fc.constantFrom('text', 'email', 'password', 'number'),
-    facts: factsArb,
-  }),
-  fc.record({ source: fc.constant('text' as const), tag: tagArb, text: textArb, facts: factsArb }),
-).map((e) => ({ ref: '', ...e }) as RawElement);
+const rawElementArb: fc.Arbitrary<RawElement> = fc
+  .oneof(
+    fc.record({ source: fc.constant('interactable' as const), tag: tagArb, facts: factsArb }),
+    fc.record({
+      source: fc.constant('iframe' as const),
+      tag: fc.constant('iframe'),
+      src: srcArb,
+      facts: factsArb,
+    }),
+    fc.record({
+      source: fc.constant('container' as const),
+      tag: tagArb,
+      className: fc.constantFrom('g-recaptcha', 'h-captcha', 'cf-turnstile', ''),
+      dataSize: fc.constantFrom('', 'invisible', 'normal', 'compact', 'INVISIBLE'),
+      facts: factsArb,
+    }),
+    fc.record({
+      source: fc.constant('input' as const),
+      tag: fc.constantFrom('input', 'textarea'),
+      descriptor: descriptorArb,
+      inputType: fc.constantFrom('text', 'email', 'password', 'number'),
+      facts: factsArb,
+    }),
+    fc.record({
+      source: fc.constant('text' as const),
+      tag: tagArb,
+      text: textArb,
+      facts: factsArb,
+    }),
+  )
+  .map((e) => ({ ref: '', ...e }) as RawElement);
 
 const rawListArb = fc
   .array(rawElementArb, { maxLength: 15 })
@@ -239,7 +295,10 @@ const rawListArb = fc
   // Some refs repeat on purpose to exercise the de-duplication.
   .chain((els) =>
     fc
-      .array(fc.integer({ min: 0, max: Math.max(0, els.length - 1) }), { minLength: els.length, maxLength: els.length })
+      .array(fc.integer({ min: 0, max: Math.max(0, els.length - 1) }), {
+        minLength: els.length,
+        maxLength: els.length,
+      })
       .map((ids) => els.map((e, i) => withDeviceMatch({ ...e, ref: `pmh-blk-${ids[i]}` }))),
   );
 
@@ -259,9 +318,24 @@ describe('Property 2 (preservation): classifier equivalence outside the bug cond
 // that are not on screen. Zero candidates.
 // ---------------------------------------------------------------------------
 
-type Placement = 'title' | 'url' | 'displayNone' | 'opacity0' | 'ariaHidden' | 'grecaptchaBadge' | 'dataSizeInvisible';
+type Placement =
+  | 'title'
+  | 'url'
+  | 'displayNone'
+  | 'opacity0'
+  | 'ariaHidden'
+  | 'grecaptchaBadge'
+  | 'dataSizeInvisible';
 
-const PLACEMENTS: Placement[] = ['title', 'url', 'displayNone', 'opacity0', 'ariaHidden', 'grecaptchaBadge', 'dataSizeInvisible'];
+const PLACEMENTS: Placement[] = [
+  'title',
+  'url',
+  'displayNone',
+  'opacity0',
+  'ariaHidden',
+  'grecaptchaBadge',
+  'dataSizeInvisible',
+];
 
 const CHALLENGE_SRC = fc.constantFrom(
   'https://www.google.com/recaptcha/api2/bframe?hl=en',
@@ -285,15 +359,30 @@ function factsFor(p: Placement): VisibilityFacts {
 }
 
 /** Raw elements for one placement of the word "captcha". */
-function placementRaw(p: Placement, kind: 'iframe' | 'container' | 'text', src: string, i: number): RawElement[] {
+function placementRaw(
+  p: Placement,
+  kind: 'iframe' | 'container' | 'text',
+  src: string,
+  i: number,
+): RawElement[] {
   const ref = `pmh-blk-${i}`;
   if (p === 'title' || p === 'url') return []; // title/URL are never collected as elements
   if (p === 'dataSizeInvisible') {
-    return [{ ref, source: 'container', tag: 'div', className: 'g-recaptcha', dataSize: 'invisible', facts: VISIBLE }];
+    return [
+      {
+        ref,
+        source: 'container',
+        tag: 'div',
+        className: 'g-recaptcha',
+        dataSize: 'invisible',
+        facts: VISIBLE,
+      },
+    ];
   }
   const facts = factsFor(p);
   if (kind === 'iframe') return [{ ref, source: 'iframe', tag: 'iframe', src, facts }];
-  if (kind === 'container') return [{ ref, source: 'container', tag: 'div', className: 'g-recaptcha', facts }];
+  if (kind === 'container')
+    return [{ ref, source: 'container', tag: 'div', className: 'g-recaptcha', facts }];
   return [{ ref, source: 'text', tag: 'div', text: 'captcha required', facts }];
 }
 
@@ -301,8 +390,21 @@ function placementRaw(p: Placement, kind: 'iframe' | 'container' | 'text', src: 
 const REDDIT_PAGE: RawElement[] = [
   { ref: 'pmh1', source: 'interactable', tag: 'button', facts: VISIBLE },
   { ref: 'pmh4', source: 'interactable', tag: 'input', facts: VISIBLE },
-  { ref: 'pmh4', source: 'input', tag: 'input', descriptor: 'email', inputType: 'email', facts: VISIBLE },
-  { ref: 'pmh-blk-t', source: 'text', tag: 'p', text: 'This site is protected by reCAPTCHA', facts: VISIBLE },
+  {
+    ref: 'pmh4',
+    source: 'input',
+    tag: 'input',
+    descriptor: 'email',
+    inputType: 'email',
+    facts: VISIBLE,
+  },
+  {
+    ref: 'pmh-blk-t',
+    source: 'text',
+    tag: 'p',
+    text: 'This site is protected by reCAPTCHA',
+    facts: VISIBLE,
+  },
 ];
 
 describe('Property 2 (preservation): Reddit false CAPTCHA yields no candidates', () => {
@@ -310,11 +412,18 @@ describe('Property 2 (preservation): Reddit false CAPTCHA yields no candidates',
     fc.assert(
       fc.property(
         fc.array(
-          fc.tuple(fc.constantFrom(...PLACEMENTS), fc.constantFrom('iframe' as const, 'container' as const, 'text' as const), CHALLENGE_SRC),
+          fc.tuple(
+            fc.constantFrom(...PLACEMENTS),
+            fc.constantFrom('iframe' as const, 'container' as const, 'text' as const),
+            CHALLENGE_SRC,
+          ),
           { minLength: 1, maxLength: 7 },
         ),
         (placements) => {
-          const raw = [...REDDIT_PAGE, ...placements.flatMap(([p, k, src], i) => placementRaw(p, k, src, i))];
+          const raw = [
+            ...REDDIT_PAGE,
+            ...placements.flatMap(([p, k, src], i) => placementRaw(p, k, src, i)),
+          ];
           expect(classifyBlockerCandidates(raw)).toEqual([]);
           expect(classifyBlockerCandidates_v0(raw)).toEqual([]);
         },

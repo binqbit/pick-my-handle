@@ -14,10 +14,12 @@ const outcomeArb: fc.Arbitrary<Outcome> = fc.oneof(
   fc.constant({ kind: 'timeout' as const }),
   fc.oneof(
     // 2xx with a body that is not an IP
-    fc.constantFrom('', 'not-an-ip', '{"ip":42}', '{broken', '999.1.1.1', '{"addr":"1.2.3.4"}')
+    fc
+      .constantFrom('', 'not-an-ip', '{"ip":42}', '{broken', '999.1.1.1', '{"addr":"1.2.3.4"}')
       .map((body) => ({ kind: 'invalid' as const, status: 200, body })),
     // non-2xx with an otherwise valid IP body
-    fc.constantFrom(404, 500, 502, 503)
+    fc
+      .constantFrom(404, 500, 502, 503)
       .map((status) => ({ kind: 'invalid' as const, status, body: '1.2.3.4' })),
   ),
 );

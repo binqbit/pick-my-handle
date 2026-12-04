@@ -39,7 +39,9 @@ export function isExhausted(state: LadderState): boolean {
 }
 
 function sameAction(a: FormActionCmd, b: FormActionCmd): boolean {
-  return a.kind === b.kind && (a.ref ?? '') === (b.ref ?? '') && (a.value ?? '') === (b.value ?? '');
+  return (
+    a.kind === b.kind && (a.ref ?? '') === (b.ref ?? '') && (a.value ?? '') === (b.value ?? '')
+  );
 }
 
 /**
@@ -83,7 +85,9 @@ export function wouldRepeatFailedAction(state: LadderState, candidate: FormActio
  * Pick another visible option for the `useAnotherOption` step: email first,
  * and only if none exists, google/apple/phone. Clickable buttons/links only.
  */
-export function pickAnotherOption(candidates: InteractableSnapshot['items']): Interactable | undefined {
+export function pickAnotherOption(
+  candidates: InteractableSnapshot['items'],
+): Interactable | undefined {
   const clickable = candidates.filter((c) => c.kind === 'button' && !c.disabled);
   return (
     clickable.find((c) => /email/i.test(c.label)) ??

@@ -42,7 +42,9 @@
     animation: ui-live-iris-open var(--d-slow) var(--ease-out);
   }
 
-  .ui-live-frame[data-mode='control'] { --live-edge: var(--pumpkin-500); }
+  .ui-live-frame[data-mode='control'] {
+    --live-edge: var(--pumpkin-500);
+  }
 
   .ui-live-frame.is-closing {
     pointer-events: none;
@@ -50,12 +52,20 @@
   }
 
   @keyframes ui-live-iris-open {
-    from { clip-path: circle(0px at var(--iris-x) var(--iris-y)); }
-    to { clip-path: circle(var(--iris-r) at var(--iris-x) var(--iris-y)); }
+    from {
+      clip-path: circle(0px at var(--iris-x) var(--iris-y));
+    }
+    to {
+      clip-path: circle(var(--iris-r) at var(--iris-x) var(--iris-y));
+    }
   }
   @keyframes ui-live-iris-close {
-    from { clip-path: circle(var(--iris-r) at var(--iris-x) var(--iris-y)); }
-    to { clip-path: circle(0px at var(--iris-x) var(--iris-y)); }
+    from {
+      clip-path: circle(var(--iris-r) at var(--iris-x) var(--iris-y));
+    }
+    to {
+      clip-path: circle(0px at var(--iris-x) var(--iris-y));
+    }
   }
 
   /* Corner sigils: a small rune diamond with a quarter-ring, purely decorative. */
@@ -67,15 +77,34 @@
     color: var(--live-edge);
     background:
       radial-gradient(circle at 50% 50%, currentColor 0 2px, transparent 2.5px),
-      conic-gradient(from 45deg, transparent 0 25%, currentColor 25% 26%, transparent 26% 74%, currentColor 74% 75%, transparent 75%);
+      conic-gradient(
+        from 45deg,
+        transparent 0 25%,
+        currentColor 25% 26%,
+        transparent 26% 74%,
+        currentColor 74% 75%,
+        transparent 75%
+      );
     border: var(--border-w) solid currentColor;
     border-radius: 50%;
     opacity: 0.75;
   }
-  .ui-live-frame__sigil--tl { inset-block-start: -9px; inset-inline-start: -9px; }
-  .ui-live-frame__sigil--tr { inset-block-start: -9px; inset-inline-end: -9px; }
-  .ui-live-frame__sigil--bl { inset-block-end: -9px; inset-inline-start: -9px; }
-  .ui-live-frame__sigil--br { inset-block-end: -9px; inset-inline-end: -9px; }
+  .ui-live-frame__sigil--tl {
+    inset-block-start: -9px;
+    inset-inline-start: -9px;
+  }
+  .ui-live-frame__sigil--tr {
+    inset-block-start: -9px;
+    inset-inline-end: -9px;
+  }
+  .ui-live-frame__sigil--bl {
+    inset-block-end: -9px;
+    inset-inline-start: -9px;
+  }
+  .ui-live-frame__sigil--br {
+    inset-block-end: -9px;
+    inset-inline-end: -9px;
+  }
 
   .ui-live-frame__head {
     display: flex;
@@ -110,8 +139,12 @@
     border-color: rgb(255 122 26 / 0.6);
     background: rgb(60 22 6 / 0.65);
   }
-  .ui-live-frame__mode-label { font-weight: 800; }
-  .ui-live-frame__mode-hint { color: var(--ink-300); }
+  .ui-live-frame__mode-label {
+    font-weight: 800;
+  }
+  .ui-live-frame__mode-hint {
+    color: var(--ink-300);
+  }
 
   /* Watch: an open eye ring. Control: a solid diamond (the user's hand). */
   .ui-live-frame__mode-pip {
@@ -127,7 +160,9 @@
     transform: rotate(45deg);
   }
 
-  .ui-live-frame__close { margin-inline-start: auto; }
+  .ui-live-frame__close {
+    margin-inline-start: auto;
+  }
 
   .ui-live-frame__glass {
     position: relative;
@@ -138,14 +173,24 @@
 
   /* Reduced motion: opacity fade in and out, no iris. */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .ui-live-frame { animation: m-fade-in 120ms linear; }
-    :root:not([data-motion='full']) .ui-live-frame.is-closing { animation: m-fade-out 120ms linear forwards; }
+    :root:not([data-motion='full']) .ui-live-frame {
+      animation: m-fade-in 120ms linear;
+    }
+    :root:not([data-motion='full']) .ui-live-frame.is-closing {
+      animation: m-fade-out 120ms linear forwards;
+    }
   }
-  :root[data-motion='reduce'] .ui-live-frame { animation: m-fade-in 120ms linear; }
-  :root[data-motion='reduce'] .ui-live-frame.is-closing { animation: m-fade-out 120ms linear forwards; }
+  :root[data-motion='reduce'] .ui-live-frame {
+    animation: m-fade-in 120ms linear;
+  }
+  :root[data-motion='reduce'] .ui-live-frame.is-closing {
+    animation: m-fade-out 120ms linear forwards;
+  }
 
   @media (prefers-contrast: more) {
-    .ui-live-frame { box-shadow: none; }
+    .ui-live-frame {
+      box-shadow: none;
+    }
   }
 
   @media (forced-colors: active) {
@@ -154,7 +199,12 @@
       background: Canvas;
       box-shadow: none;
     }
-    .ui-live-frame__sigil { display: none; }
-    .ui-live-frame__mode { border-color: CanvasText; background: Canvas; }
+    .ui-live-frame__sigil {
+      display: none;
+    }
+    .ui-live-frame__mode {
+      border-color: CanvasText;
+      background: Canvas;
+    }
   }
 }

@@ -36,7 +36,10 @@ const CHROME = findChrome();
 // SandboxManager refuses to launch Chrome as root (Req 10.4), so the whole
 // suite is skipped there instead of failing in beforeAll.
 const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
-if (IS_ROOT) console.warn('[origin.integration] running as root: skipping (sandbox launch is refused for root)');
+if (IS_ROOT)
+  console.warn(
+    '[origin.integration] running as root: skipping (sandbox launch is refused for root)',
+  );
 /**
  * Req 9.5: a redirect chain of up to 20 hops is followed. Counted as 20
  * requests: /r/19 -> ... -> /r/1 -> /final (19 redirect responses + the final
@@ -158,7 +161,9 @@ describe.skipIf(!CHROME || IS_ROOT)('origin, frames and network (real Chrome)', 
       const end = Date.now();
       const inWindow = frames.filter((t) => t >= start && t <= end).length;
       const fps = inWindow / ((end - start) / 1000);
-      console.info(`[origin.integration] screencast: ${inWindow} frames in ${end - start} ms = ${fps.toFixed(1)} fps`);
+      console.info(
+        `[origin.integration] screencast: ${inWindow} frames in ${end - start} ms = ${fps.toFixed(1)} fps`,
+      );
       expect(fps).toBeGreaterThanOrEqual(5);
 
       // Stop the counter so the page is static, then make one change and time
@@ -181,8 +186,12 @@ describe.skipIf(!CHROME || IS_ROOT)('origin, frames and network (real Chrome)', 
   }, 30_000);
 
   it('session logs 0 interception routes (Req 9.5, 9.6)', async () => {
-    expect(await waitFor(() => diagLines.some((l) => l.event === 'interception-routes'))).toBe(true);
-    const entries = diagLines.filter((l) => l.event === 'interception-routes' && l.workspaceId === WS);
+    expect(await waitFor(() => diagLines.some((l) => l.event === 'interception-routes'))).toBe(
+      true,
+    );
+    const entries = diagLines.filter(
+      (l) => l.event === 'interception-routes' && l.workspaceId === WS,
+    );
     expect(entries.length).toBeGreaterThan(0);
     for (const e of entries) expect(e.registeredRoutes).toBe(0);
     expect(diagLines.some((l) => l.event === 'interception-route-registered')).toBe(false);
@@ -221,7 +230,11 @@ describe.skipIf(!CHROME || IS_ROOT)('origin, frames and network (real Chrome)', 
     expect(launchLine).toBeDefined();
     expect(launchLine).toContain('chromiumSandbox=true');
 
-    expect(await waitFor(() => diagLines.some((l) => l.event === 'session-start' && l.workspaceId === WS))).toBe(true);
+    expect(
+      await waitFor(() =>
+        diagLines.some((l) => l.event === 'session-start' && l.workspaceId === WS),
+      ),
+    ).toBe(true);
     const start = diagLines.find((l) => l.event === 'session-start' && l.workspaceId === WS)!;
     expect(String(start.chromiumSandbox)).toMatch(/^enabled/);
     expect(String(start.launchArgs ?? '')).not.toContain('--no-sandbox');

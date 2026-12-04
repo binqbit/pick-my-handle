@@ -14,16 +14,27 @@ type RawCheck = { kind: 'available' | 'taken' | 'invalid' | 'unverified'; reason
  */
 export const MANDATORY_TLDS = ['com', 'io', 'co'] as const;
 
-/** The full default set when the agent doesn't tailor extras. */
-export const BASE_TLDS = ['com', 'io', 'co', 'dev', 'app', 'net'] as const;
-
 /** Hard cap on how many domains we check per run. */
 export const MAX_TLDS = 10;
 
 /** A pool of good extra TLDs the agent can pick from to fit a brand. */
 export const EXTRA_TLD_POOL = [
-  'dev', 'app', 'net', 'ai', 'xyz', 'tech', 'studio', 'design',
-  'shop', 'store', 'gg', 'so', 'me', 'club', 'live', 'org',
+  'dev',
+  'app',
+  'net',
+  'ai',
+  'xyz',
+  'tech',
+  'studio',
+  'design',
+  'shop',
+  'store',
+  'gg',
+  'so',
+  'me',
+  'club',
+  'live',
+  'org',
 ] as const;
 
 /**

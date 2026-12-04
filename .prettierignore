@@ -1,0 +1,14 @@
+.pmh/
+dist/
+build/
+coverage/
+node_modules/
+*.tsbuildinfo
+pnpm-lock.yaml
+.kiro/
+.env
+.env.*
+*.local.json
+docs/
+README.md
+pnpm-workspace.yaml

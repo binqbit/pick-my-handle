@@ -15,7 +15,11 @@ vi.mock('../stages/brand/avatar.js', async (orig) => {
   const real = await orig<typeof import('../stages/brand/avatar.js')>();
   return {
     ...real,
-    rasterizeAvatar: vi.fn(async () => ({ mime: 'image/png', dataBase64: 'AAAA', source: 'generated' })),
+    rasterizeAvatar: vi.fn(async () => ({
+      mime: 'image/png',
+      dataBase64: 'AAAA',
+      source: 'generated',
+    })),
   };
 });
 
@@ -50,7 +54,11 @@ const PLAN: LaunchPlan = {
   confirmed: true,
 };
 
-function node(nodeId: string, displayName: string, status: PipelineNodeView['status']): PipelineNodeView {
+function node(
+  nodeId: string,
+  displayName: string,
+  status: PipelineNodeView['status'],
+): PipelineNodeView {
   return { nodeId, kind: 'service', displayName, viewKey: nodeId, status, detail: '' };
 }
 
@@ -62,7 +70,13 @@ beforeEach(() => {
   localStorage.clear();
   localStorage.setItem(
     'pmh.launch.v1',
-    JSON.stringify({ handle: 'nightowl', description: '', results: {}, plan: PLAN, preparation: null }),
+    JSON.stringify({
+      handle: 'nightowl',
+      description: '',
+      results: {},
+      plan: PLAN,
+      preparation: null,
+    }),
   );
   globalThis.WebSocket = FakeSocket as unknown as typeof WebSocket;
   let n = 0;
@@ -76,7 +90,9 @@ afterEach(() => {
   revokeObjectURL.mockReset();
 });
 
-async function setup(nodes: PipelineNodeView[] = [node('github', 'GitHub', 'done'), node('npm', 'npm', 'done')]) {
+async function setup(
+  nodes: PipelineNodeView[] = [node('github', 'GitHub', 'done'), node('npm', 'npm', 'done')],
+) {
   render(
     <MotionProvider>
       <AgentProvider>
@@ -136,14 +152,18 @@ describe('BrandPage', () => {
     const field = screen.getByLabelText('Опис');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field.getAttribute('aria-describedby')).toBeTruthy();
-    expect(document.getElementById(field.getAttribute('aria-describedby')!)).toHaveTextContent(/задовгий/);
+    expect(document.getElementById(field.getAttribute('aria-describedby')!)).toHaveTextContent(
+      /задовгий/,
+    );
     expect(startBtn()).toBeDisabled();
   });
 
   it('flags a disallowed link next to the links field', async () => {
     await setup();
     fillDescription();
-    fireEvent.change(screen.getByLabelText(/Посилання/), { target: { value: 'ftp://example.com' } });
+    fireEvent.change(screen.getByLabelText(/Посилання/), {
+      target: { value: 'ftp://example.com' },
+    });
     expect(screen.getByLabelText(/Посилання/)).toHaveAttribute('aria-invalid', 'true');
     expect(startBtn()).toBeDisabled();
   });
@@ -158,7 +178,9 @@ describe('BrandPage', () => {
     fireEvent.click(approve);
     expect(approve).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Інший варіант' }));
-    await waitFor(() => expect(screen.getByRole('checkbox', { name: /Схвалюю цей аватар/ })).not.toBeChecked());
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: /Схвалюю цей аватар/ })).not.toBeChecked(),
+    );
   });
 
   it('disables start and warns when the agent is offline, but the form stays editable', async () => {
@@ -191,7 +213,12 @@ describe('BrandPage', () => {
 
   it('shows status and current action on cards, and sends userCompleted / abort', async () => {
     const socket = await setup();
-    socket.emit({ type: 'currentAction', taskId: 'brand:github', service: 'github', description: 'Заповнюю профіль' });
+    socket.emit({
+      type: 'currentAction',
+      taskId: 'brand:github',
+      service: 'github',
+      description: 'Заповнюю профіль',
+    });
     socket.emit({
       type: 'status',
       service: 'github',
@@ -199,7 +226,12 @@ describe('BrandPage', () => {
       value: 'needsHuman',
       source: { kind: 'platform', via: 'browser' },
     });
-    socket.emit({ type: 'needsHuman', taskId: 'brand:github', reason: 'credentials', instructions: 'Увійдіть у live view' });
+    socket.emit({
+      type: 'needsHuman',
+      taskId: 'brand:github',
+      reason: 'credentials',
+      instructions: 'Увійдіть у live view',
+    });
     expect(screen.getByText('Заповнюю профіль')).toBeInTheDocument();
     expect(screen.getByText('Потрібна ваша участь')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Зупинити' }));
@@ -230,7 +262,8 @@ describe('BrandPage', () => {
     await setup();
     fireEvent.click(screen.getByLabelText('Завантажити'));
     const input = await screen.findByLabelText(/Файл PNG або JPEG/);
-    const png = (name: string) => new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
+    const png = (name: string) =>
+      new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
     fireEvent.change(input, { target: { files: [png('a.png')] } });
     await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
     expect(revokeObjectURL).not.toHaveBeenCalled();
@@ -243,7 +276,9 @@ describe('BrandPage', () => {
     await setup();
     fireEvent.click(screen.getByLabelText('Завантажити'));
     const input = await screen.findByLabelText(/Файл PNG або JPEG/);
-    fireEvent.change(input, { target: { files: [new File(['x'], 'a.gif', { type: 'image/gif' })] } });
+    fireEvent.change(input, {
+      target: { files: [new File(['x'], 'a.gif', { type: 'image/gif' })] },
+    });
     expect(await screen.findByRole('alert')).toHaveTextContent(/PNG або JPEG/);
     expect(createObjectURL).not.toHaveBeenCalled();
   });

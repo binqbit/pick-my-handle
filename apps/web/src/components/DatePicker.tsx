@@ -25,8 +25,18 @@ interface DatePickerProps {
 }
 
 const MONTHS = [
-  'January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December',
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
 ];
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
@@ -43,14 +53,24 @@ function parseIso(s: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 function sameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
 }
 /** Monday-first weekday index (0=Mon … 6=Sun). */
 function mondayIndex(d: Date): number {
   return (d.getDay() + 6) % 7;
 }
 
-export function DatePicker({ value, onChange, placeholder = 'Select date', max, min }: DatePickerProps) {
+export function DatePicker({
+  value,
+  onChange,
+  placeholder = 'Select date',
+  max,
+  min,
+}: DatePickerProps) {
   const selected = useMemo(() => parseIso(value), [value]);
   const today = useMemo(() => new Date(), []);
   const maxDate = max ?? today;
@@ -67,7 +87,8 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   useAnchoredPosition(open, fieldRef, popRef, 'bottom', 'start', POP_GAP);
 
   const setView = (next: Date) => {
-    const delta = (next.getFullYear() - view.getFullYear()) * 12 + (next.getMonth() - view.getMonth());
+    const delta =
+      (next.getFullYear() - view.getFullYear()) * 12 + (next.getMonth() - view.getMonth());
     setSlide(delta > 0 ? 'next' : delta < 0 ? 'prev' : 'none');
     setViewState(next);
   };
@@ -99,8 +120,7 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   for (let i = 0; i < lead; i++) cells.push(null);
   for (let d = 1; d <= daysInMonth; d++) cells.push(new Date(year, month, d));
 
-  const outOfRange = (d: Date) =>
-    (max ? d > maxDate : false) || (min ? d < min : false);
+  const outOfRange = (d: Date) => (max ? d > maxDate : false) || (min ? d < min : false);
 
   const pick = (d: Date) => {
     onChange(toIso(d));
@@ -120,13 +140,23 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
         onClick={() => setOpen((o) => !o)}
       >
         <span className={selected ? '' : 'ph'}>
-          {selected ? `${selected.getDate()} ${MONTHS[selected.getMonth()]} ${selected.getFullYear()}` : placeholder}
+          {selected
+            ? `${selected.getDate()} ${MONTHS[selected.getMonth()]} ${selected.getFullYear()}`
+            : placeholder}
         </span>
-        <span className="pmh-dp-cal" aria-hidden="true">📅</span>
+        <span className="pmh-dp-cal" aria-hidden="true">
+          📅
+        </span>
       </button>
 
       {createPortal(
-        <Presence show={open} ref={popRef} className="pmh-dp-pop" role="dialog" aria-label="Choose date">
+        <Presence
+          show={open}
+          ref={popRef}
+          className="pmh-dp-pop"
+          role="dialog"
+          aria-label="Choose date"
+        >
           <div className="pmh-dp-head">
             <button
               type="button"
@@ -143,7 +173,9 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
                 onChange={(e) => setView(new Date(year, Number(e.target.value), 1))}
               >
                 {MONTHS.map((m, i) => (
-                  <option key={m} value={i}>{m}</option>
+                  <option key={m} value={i}>
+                    {m}
+                  </option>
                 ))}
               </select>
               <select
@@ -152,7 +184,9 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
                 onChange={(e) => setView(new Date(Number(e.target.value), month, 1))}
               >
                 {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
                 ))}
               </select>
             </div>
@@ -168,7 +202,9 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
 
           <div className="pmh-dp-grid pmh-dp-wd">
             {WEEKDAYS.map((w) => (
-              <span key={w} className="pmh-dp-wdlabel">{w}</span>
+              <span key={w} className="pmh-dp-wdlabel">
+                {w}
+              </span>
             ))}
           </div>
           <div className="pmh-dp-grid pmh-dp-days" key={`${year}-${month}`} data-slide={slide}>

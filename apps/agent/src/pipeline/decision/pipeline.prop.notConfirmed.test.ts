@@ -27,7 +27,14 @@ import {
 } from './pipeline.testkit.js';
 import type { BlockerType, VerifierResult } from './types.js';
 
-const blockerTypeArb = fc.constantFrom<BlockerType>('captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment');
+const blockerTypeArb = fc.constantFrom<BlockerType>(
+  'captcha',
+  'challenge',
+  'code',
+  'phone',
+  'deviceVerification',
+  'payment',
+);
 
 /** A not_confirmed verdict, a failed call (throw / non-2xx), or garbage. */
 type Scenario =
@@ -58,7 +65,12 @@ const notConfirmedArb: fc.Arbitrary<Scenario> = fc.oneof(
 function verifierStep(s: Scenario): VerifierStep {
   switch (s.kind) {
     case 'verdict':
-      return { verdict: 'not_confirmed', type: s.type, reason: s.reason, whatIsVisible: s.whatIsVisible };
+      return {
+        verdict: 'not_confirmed',
+        type: s.type,
+        reason: s.reason,
+        whatIsVisible: s.whatIsVisible,
+      };
     case 'throw':
       return new Error(s.message);
     case 'http':
@@ -73,7 +85,10 @@ function stallPlanner(claimType: BlockerType | null): (call: LlmCall) => Planner
   return (call) => {
     const cand = call.input?.blockerCandidates[0];
     if (claimType && cand) {
-      return { actions: [{ kind: 'scroll', dy: 50 }], blockerClaim: { type: claimType, evidenceRef: cand.evidenceRef } };
+      return {
+        actions: [{ kind: 'scroll', dy: 50 }],
+        blockerClaim: { type: claimType, evidenceRef: cand.evidenceRef },
+      };
     }
     return { actions: [{ kind: 'scroll', dy: 50 }] };
   };
@@ -93,36 +108,46 @@ describe('**Feature: agent-decision-rework, Property 6: Not-confirmed verdicts n
       // The Planner either does not claim or keeps claiming the candidate as
       // what it is (captcha). Rejections are keyed type:evidenceRef:pageSignature
       // (design.md), so a claim of a different type is a different claim.
-      fc.asyncProperty(fc.constantFrom<BlockerType | null>(null, 'captcha'), notConfirmedArb, async (claimType, scenario) => {
-        const fake = fakeSandbox({
-          interactables: [inputItem('pmh1', 'Email', { inputType: 'email', value: 'me@example.test' })],
-          raw: [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)],
-        });
-        const { agent, llm, records } = makeAgent({
-          planner: stallPlanner(claimType),
-          verifier: () => verifierStep(scenario),
-        });
+      fc.asyncProperty(
+        fc.constantFrom<BlockerType | null>(null, 'captcha'),
+        notConfirmedArb,
+        async (claimType, scenario) => {
+          const fake = fakeSandbox({
+            interactables: [
+              inputItem('pmh1', 'Email', { inputType: 'email', value: 'me@example.test' }),
+            ],
+            raw: [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)],
+          });
+          const { agent, llm, records } = makeAgent({
+            planner: stallPlanner(claimType),
+            verifier: () => verifierStep(scenario),
+          });
 
-        const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 8);
+          const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 8);
 
-        // Verified once, before the first planner call, and never produced a hand-off.
-        expect(llm.verifierCount).toBe(1);
-        expect(llm.calls[0]!.kind).toBe('verifier');
-        expect(outcome.status).not.toBe('handoff');
-        expect(records.some((r) => r.event === 'handoffRequested')).toBe(false);
-        expect(agent.getLastHandoff()).toBeUndefined();
+          // Verified once, before the first planner call, and never produced a hand-off.
+          expect(llm.verifierCount).toBe(1);
+          expect(llm.calls[0]!.kind).toBe('verifier');
+          expect(outcome.status).not.toBe('handoff');
+          expect(records.some((r) => r.event === 'handoffRequested')).toBe(false);
+          expect(agent.getLastHandoff()).toBeUndefined();
 
-        const verdictRec = records.find((r) => r.event === 'verificationCompleted');
-        const verdict = verdictRec!.args[1] as VerifierResult;
-        expect(verdict.verdict).toBe('not_confirmed');
-        if (scenario.kind === 'verdict') expect(verdict.reason).toBe(scenario.reason);
+          const verdictRec = records.find((r) => r.event === 'verificationCompleted');
+          const verdict = verdictRec!.args[1] as VerifierResult;
+          expect(verdict.verdict).toBe('not_confirmed');
+          if (scenario.kind === 'verdict') expect(verdict.reason).toBe(scenario.reason);
 
-        // Planner call 0 (same turn) carries the rejection; later calls do not.
-        expect(llm.plannerCount).toBe(8);
-        const calls = llm.plannerCalls;
-        expect(calls[0]!.input!.previousBlockerRejected).toEqual({ type: 'captcha', reason: verdict.reason });
-        for (let i = 1; i < calls.length; i++) expect(calls[i]!.input!.previousBlockerRejected).toBeUndefined();
-      }),
+          // Planner call 0 (same turn) carries the rejection; later calls do not.
+          expect(llm.plannerCount).toBe(8);
+          const calls = llm.plannerCalls;
+          expect(calls[0]!.input!.previousBlockerRejected).toEqual({
+            type: 'captcha',
+            reason: verdict.reason,
+          });
+          for (let i = 1; i < calls.length; i++)
+            expect(calls[i]!.input!.previousBlockerRejected).toBeUndefined();
+        },
+      ),
       { numRuns: 100 },
     );
   });

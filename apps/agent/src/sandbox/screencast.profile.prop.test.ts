@@ -1,6 +1,14 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import fc from 'fast-check';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { NavigationState, SandboxInput, ServiceId } from '@pmh/core';
@@ -19,12 +27,16 @@ class FakeCdp {
   off(): void {}
   send(method: string): Promise<unknown> {
     this.calls.push(method);
-    if (this.mode === 'failInput' && method.startsWith('Input.')) return Promise.reject(new Error('cdp input failed'));
-    if (this.mode === 'failStop' && method === 'Page.stopScreencast') return Promise.reject(new Error('cdp gone'));
+    if (this.mode === 'failInput' && method.startsWith('Input.'))
+      return Promise.reject(new Error('cdp input failed'));
+    if (this.mode === 'failStop' && method === 'Page.stopScreencast')
+      return Promise.reject(new Error('cdp gone'));
     return Promise.resolve(undefined);
   }
   detach(): Promise<void> {
-    return this.mode === 'failStop' ? Promise.reject(new Error('detach failed')) : Promise.resolve();
+    return this.mode === 'failStop'
+      ? Promise.reject(new Error('detach failed'))
+      : Promise.resolve();
   }
 }
 
@@ -52,7 +64,12 @@ function fakeOpenSandbox() {
       closes.context++;
     },
   };
-  const nav: NavigationState = { url: 'https://example.com/', canGoBack: false, canGoForward: false, loading: false } as NavigationState;
+  const nav: NavigationState = {
+    url: 'https://example.com/',
+    canGoBack: false,
+    canGoForward: false,
+    loading: false,
+  } as NavigationState;
   const sandbox = {
     getPage: () => page,
     getContext: () => context,
@@ -67,7 +84,10 @@ function fakeOpenSandbox() {
     setNext: (m: CdpMode | 'failOpen') => {
       next = m;
     },
-    isOpen: () => sandbox.getPage() !== null && sandbox.getContext() !== null && closes.page + closes.context + closes.sandbox === 0,
+    isOpen: () =>
+      sandbox.getPage() !== null &&
+      sandbox.getContext() !== null &&
+      closes.page + closes.context + closes.sandbox === 0,
   };
 }
 
@@ -93,9 +113,20 @@ const coord = fc.integer({ min: 0, max: 2000 });
 const inputArb: fc.Arbitrary<SandboxInput> = fc.oneof(
   fc.record({ kind: fc.constant('mousemove' as const), x: coord, y: coord }),
   fc.record({ kind: fc.constant('click' as const), x: coord, y: coord }),
-  fc.record({ kind: fc.constant('scroll' as const), x: coord, y: coord, deltaY: fc.integer({ min: -500, max: 500 }) }),
-  fc.record({ kind: fc.constant('key' as const), key: fc.constantFrom('Enter', 'Backspace', 'a', 'F5') }),
-  fc.record({ kind: fc.constant('text' as const), text: fc.string({ minLength: 1, maxLength: 20 }) }),
+  fc.record({
+    kind: fc.constant('scroll' as const),
+    x: coord,
+    y: coord,
+    deltaY: fc.integer({ min: -500, max: 500 }),
+  }),
+  fc.record({
+    kind: fc.constant('key' as const),
+    key: fc.constantFrom('Enter', 'Backspace', 'a', 'F5'),
+  }),
+  fc.record({
+    kind: fc.constant('text' as const),
+    text: fc.string({ minLength: 1, maxLength: 20 }),
+  }),
 );
 const serviceArb = fc.constantFrom('github', 'x', 'reddit') as fc.Arbitrary<string>;
 
@@ -125,11 +156,22 @@ describe('ScreencastManager — Stream_Connection operations never touch the Wor
     root = mkdtempSync(join(tmpdir(), 'pmh-screencast-profile-'));
     profileDir = join(root, 'profile');
     mkdirSync(join(profileDir, 'Default', 'Local Storage'), { recursive: true });
-    writeFileSync(join(profileDir, 'Default', 'Cookies'), Buffer.from([0x53, 0x51, 0x4c, 0x00, 0x01, 0xff]));
-    writeFileSync(join(profileDir, 'Default', 'Preferences'), JSON.stringify({ profile: { name: 'pmh' } }));
-    writeFileSync(join(profileDir, 'Default', 'Local Storage', 'leveldb.log'), 'session-token-entry');
+    writeFileSync(
+      join(profileDir, 'Default', 'Cookies'),
+      Buffer.from([0x53, 0x51, 0x4c, 0x00, 0x01, 0xff]),
+    );
+    writeFileSync(
+      join(profileDir, 'Default', 'Preferences'),
+      JSON.stringify({ profile: { name: 'pmh' } }),
+    );
+    writeFileSync(
+      join(profileDir, 'Default', 'Local Storage', 'leveldb.log'),
+      'session-token-entry',
+    );
     writeFileSync(join(profileDir, 'Local State'), '{"os_crypt":{}}');
-    expect(writeProfileMeta(profileDir, 'ws-prop2' as WorkspaceId, new Date('2026-01-02T03:04:05.000Z'))).toBe(true);
+    expect(
+      writeProfileMeta(profileDir, 'ws-prop2' as WorkspaceId, new Date('2026-01-02T03:04:05.000Z')),
+    ).toBe(true);
     expect(readProfileMeta(profileDir)).not.toBeNull();
   });
 
@@ -152,7 +194,12 @@ describe('ScreencastManager — Stream_Connection operations never touch the Wor
               case 'open':
                 fake.setNext(o.cdp);
                 await manager
-                  .open(o.service as ServiceId, fake.sandbox, () => undefined, o.withNav ? () => undefined : undefined)
+                  .open(
+                    o.service as ServiceId,
+                    fake.sandbox,
+                    () => undefined,
+                    o.withNav ? () => undefined : undefined,
+                  )
                   .catch(() => undefined);
                 break;
               case 'close':

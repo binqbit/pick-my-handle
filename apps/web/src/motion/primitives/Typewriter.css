@@ -24,11 +24,17 @@
   }
 
   @keyframes m-typewriter-blink {
-    50% { opacity: 0; }
+    50% {
+      opacity: 0;
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .m-typewriter-caret { animation: none; }
+    :root:not([data-motion='full']) .m-typewriter-caret {
+      animation: none;
+    }
   }
-  :root[data-motion='reduce'] .m-typewriter-caret { animation: none; }
+  :root[data-motion='reduce'] .m-typewriter-caret {
+    animation: none;
+  }
 }

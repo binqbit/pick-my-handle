@@ -70,13 +70,19 @@ export function parallaxOffset({ px, py, scrollY }: ParallaxInput): { x: number;
  * shortened by the mood's `flashChance` (bats per minute, 1 = neutral) and
  * clamped back into 40 to 90 s. Returns null when bats are off for the mood.
  */
-export function nextBatDelayMs(flashChance: number, rand: () => number = Math.random): number | null {
+export function nextBatDelayMs(
+  flashChance: number,
+  rand: () => number = Math.random,
+): number | null {
   if (!Number.isFinite(flashChance) || flashChance <= 0) return null;
   const base = BAT_MIN_DELAY_MS + clamp(rand(), 0, 1) * (BAT_MAX_DELAY_MS - BAT_MIN_DELAY_MS);
   return Math.round(clamp(base / flashChance, BAT_MIN_DELAY_MS, BAT_MAX_DELAY_MS));
 }
 
-type IdleWindow = Pick<Window, 'requestAnimationFrame' | 'cancelAnimationFrame' | 'setTimeout' | 'clearTimeout'> &
+type IdleWindow = Pick<
+  Window,
+  'requestAnimationFrame' | 'cancelAnimationFrame' | 'setTimeout' | 'clearTimeout'
+> &
   Partial<Pick<Window, 'requestIdleCallback' | 'cancelIdleCallback'>>;
 
 /**

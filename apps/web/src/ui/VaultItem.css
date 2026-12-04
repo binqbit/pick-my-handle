@@ -32,15 +32,21 @@
     color: var(--ink-300);
     transition: opacity var(--d-fast) var(--ease-out);
   }
-  .ui-vault.is-open .ui-vault__lock { color: var(--pumpkin-300); }
+  .ui-vault.is-open .ui-vault__lock {
+    color: var(--pumpkin-300);
+  }
   .ui-vault__shackle {
     transform-box: view-box;
     transform-origin: 16px 11px;
     transform: none;
     transition: transform var(--d-base) var(--ease-spring);
   }
-  .ui-vault.is-open .ui-vault__shackle { transform: translateY(-2.5px) rotate(-28deg); }
-  .ui-vault__shackle-open { opacity: 0; }
+  .ui-vault.is-open .ui-vault__shackle {
+    transform: translateY(-2.5px) rotate(-28deg);
+  }
+  .ui-vault__shackle-open {
+    opacity: 0;
+  }
 
   .ui-vault__row {
     display: flex;
@@ -61,8 +67,13 @@
     font-family: var(--font-mono);
     overflow-wrap: anywhere;
   }
-  .ui-vault__secret { animation: vault-fade var(--d-fast) var(--ease-out) 1 both; }
-  .ui-vault__mask { letter-spacing: 0.1em; color: var(--ink-500); }
+  .ui-vault__secret {
+    animation: vault-fade var(--d-fast) var(--ease-out) 1 both;
+  }
+  .ui-vault__mask {
+    letter-spacing: 0.1em;
+    color: var(--ink-500);
+  }
 
   .ui-vault__controls {
     display: inline-flex;
@@ -72,7 +83,9 @@
   }
 
   /* Draining ring: full at reveal, empty at the 15 s re-mask (duration set inline). */
-  .ui-vault__ring { flex: none; }
+  .ui-vault__ring {
+    flex: none;
+  }
   /* Reduced motion: plain countdown text replaces the animated ring. */
   .ui-vault__countdown {
     flex: none;
@@ -82,7 +95,11 @@
     font-variant-numeric: tabular-nums;
     color: var(--ink-300);
   }
-  .ui-vault__ring-track { fill: none; stroke: var(--void-500); stroke-width: 2.5; }
+  .ui-vault__ring-track {
+    fill: none;
+    stroke: var(--void-500);
+    stroke-width: 2.5;
+  }
   .ui-vault__ring-fill {
     fill: none;
     stroke: var(--pumpkin-500);
@@ -109,8 +126,13 @@
     color: var(--ink-300);
     cursor: pointer;
   }
-  .ui-vault__copy:hover { color: var(--ink-100); border-color: var(--void-400); }
-  .ui-vault__copy.is-copied { color: var(--ecto-400); }
+  .ui-vault__copy:hover {
+    color: var(--ink-100);
+    border-color: var(--void-400);
+  }
+  .ui-vault__copy.is-copied {
+    color: var(--ecto-400);
+  }
   .ui-vault__copy-glyph {
     grid-area: 1 / 1;
     display: inline-grid;
@@ -118,9 +140,18 @@
       transform var(--d-fast) var(--ease-out),
       opacity var(--d-fast) var(--ease-out);
   }
-  .ui-vault__copy-glyph--done { opacity: 0; transform: scale(0.4) rotate(-30deg); }
-  .ui-vault__copy.is-copied .ui-vault__copy-glyph--idle { opacity: 0; transform: scale(0.4) rotate(30deg); }
-  .ui-vault__copy.is-copied .ui-vault__copy-glyph--done { opacity: 1; transform: none; }
+  .ui-vault__copy-glyph--done {
+    opacity: 0;
+    transform: scale(0.4) rotate(-30deg);
+  }
+  .ui-vault__copy.is-copied .ui-vault__copy-glyph--idle {
+    opacity: 0;
+    transform: scale(0.4) rotate(30deg);
+  }
+  .ui-vault__copy.is-copied .ui-vault__copy-glyph--done {
+    opacity: 1;
+    transform: none;
+  }
 
   .ui-vault__sr {
     position: absolute !important;
@@ -135,26 +166,55 @@
   }
 
   @keyframes vault-drain {
-    from { stroke-dashoffset: 0; }
-    to { stroke-dashoffset: var(--vault-ring-c); }
+    from {
+      stroke-dashoffset: 0;
+    }
+    to {
+      stroke-dashoffset: var(--vault-ring-c);
+    }
   }
   @keyframes vault-fade {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
   }
 
   /* Reduced motion: no shackle swing or glyph spin; the open shackle cross-fades in. */
   .ui-vault.is-reduced .ui-vault__shackle,
-  .ui-vault.is-reduced.is-open .ui-vault__shackle { transform: none; transition: opacity var(--d-fast) linear; }
-  .ui-vault.is-reduced.is-open .ui-vault__shackle { opacity: 0; }
-  .ui-vault.is-reduced .ui-vault__shackle-open { transition: opacity var(--d-fast) linear; }
-  .ui-vault.is-reduced.is-open .ui-vault__shackle-open { opacity: 1; }
-  .ui-vault.is-reduced .ui-vault__copy-glyph { transform: none; transition: opacity var(--d-fast) linear; }
+  .ui-vault.is-reduced.is-open .ui-vault__shackle {
+    transform: none;
+    transition: opacity var(--d-fast) linear;
+  }
+  .ui-vault.is-reduced.is-open .ui-vault__shackle {
+    opacity: 0;
+  }
+  .ui-vault.is-reduced .ui-vault__shackle-open {
+    transition: opacity var(--d-fast) linear;
+  }
+  .ui-vault.is-reduced.is-open .ui-vault__shackle-open {
+    opacity: 1;
+  }
+  .ui-vault.is-reduced .ui-vault__copy-glyph {
+    transform: none;
+    transition: opacity var(--d-fast) linear;
+  }
 
   @media (forced-colors: active) {
-    .ui-vault { border-color: CanvasText; }
-    .ui-vault__ring-fill { stroke: Highlight; }
-    .ui-vault__ring-track { stroke: CanvasText; }
-    .ui-vault__copy { border-color: ButtonText; color: ButtonText; }
+    .ui-vault {
+      border-color: CanvasText;
+    }
+    .ui-vault__ring-fill {
+      stroke: Highlight;
+    }
+    .ui-vault__ring-track {
+      stroke: CanvasText;
+    }
+    .ui-vault__copy {
+      border-color: ButtonText;
+      color: ButtonText;
+    }
   }
 }

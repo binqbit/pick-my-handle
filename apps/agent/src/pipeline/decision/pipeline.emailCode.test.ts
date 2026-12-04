@@ -34,20 +34,31 @@ describe('parsePlannerOutput: emailCodeRequest', () => {
       '{"actions":[],"emailCodeRequest":{"service":"Instagram","sentTo":"k***t@gmail.com","kind":"code"}}',
       [],
     );
-    expect(out?.emailCodeRequest).toEqual({ service: 'Instagram', sentTo: 'k***t@gmail.com', kind: 'code' });
+    expect(out?.emailCodeRequest).toEqual({
+      service: 'Instagram',
+      sentTo: 'k***t@gmail.com',
+      kind: 'code',
+    });
   });
 
   it('defaults kind to code, keeps link, drops empty fields', () => {
-    expect(parsePlannerOutput('{"actions":[],"emailCodeRequest":{}}', [])?.emailCodeRequest).toEqual({ kind: 'code' });
     expect(
-      parsePlannerOutput('{"actions":[],"emailCodeRequest":{"kind":"link","service":"  "}}', [])?.emailCodeRequest,
+      parsePlannerOutput('{"actions":[],"emailCodeRequest":{}}', [])?.emailCodeRequest,
+    ).toEqual({ kind: 'code' });
+    expect(
+      parsePlannerOutput('{"actions":[],"emailCodeRequest":{"kind":"link","service":"  "}}', [])
+        ?.emailCodeRequest,
     ).toEqual({ kind: 'link' });
   });
 
   it('is absent when not given or malformed', () => {
     expect(parsePlannerOutput('{"actions":[]}', [])?.emailCodeRequest).toBeUndefined();
-    expect(parsePlannerOutput('{"actions":[],"emailCodeRequest":"yes"}', [])?.emailCodeRequest).toBeUndefined();
-    expect(parsePlannerOutput('{"actions":[],"emailCodeRequest":[1]}', [])?.emailCodeRequest).toBeUndefined();
+    expect(
+      parsePlannerOutput('{"actions":[],"emailCodeRequest":"yes"}', [])?.emailCodeRequest,
+    ).toBeUndefined();
+    expect(
+      parsePlannerOutput('{"actions":[],"emailCodeRequest":[1]}', [])?.emailCodeRequest,
+    ).toBeUndefined();
   });
 
   it('prompt describes the role and the email-code rule', () => {
@@ -77,12 +88,24 @@ describe('DecisionPipelineAgent: email codes', () => {
       text: `Enter the confirmation code we sent to ${EMAIL}`,
     });
     const { agent, llm, records } = makeAgent({
-      planner: [{ actions: [], emailCodeRequest: { kind: 'code', service: 'Instagram' }, note: 'code sent' }],
+      planner: [
+        {
+          actions: [],
+          emailCodeRequest: { kind: 'code', service: 'Instagram' },
+          note: 'code sent',
+        },
+      ],
     });
 
-    const out = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, serviceName: 'Instagram' });
+    const out = await agent.drive(fake.sandbox, brandProfile(), {
+      ...DRIVE_EXTRA,
+      serviceName: 'Instagram',
+    });
 
-    expect(out).toMatchObject({ status: 'emailCodeNeeded', request: { kind: 'code', service: 'Instagram', sentTo: EMAIL } });
+    expect(out).toMatchObject({
+      status: 'emailCodeNeeded',
+      request: { kind: 'code', service: 'Instagram', sentTo: EMAIL },
+    });
     expect(llm.plannerCount).toBe(1);
     expect(llm.verifierCount).toBe(0);
     expect(records.filter((r) => r.event === 'ladderAdvanced')).toHaveLength(0);
@@ -95,9 +118,14 @@ describe('DecisionPipelineAgent: email codes', () => {
       interactables: [buttonItem('pmh9', 'Next')],
       text: `Enter the confirmation code we sent to ${EMAIL}. Resend code.`,
     });
-    const { agent, llm } = makeAgent({ planner: [{ actions: [], note: 'Waiting for email verification.' }] });
+    const { agent, llm } = makeAgent({
+      planner: [{ actions: [], note: 'Waiting for email verification.' }],
+    });
 
-    const out = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, serviceName: 'Instagram' });
+    const out = await agent.drive(fake.sandbox, brandProfile(), {
+      ...DRIVE_EXTRA,
+      serviceName: 'Instagram',
+    });
 
     expect(out.status).toBe('emailCodeNeeded');
     expect(llm.plannerCount).toBe(1);
@@ -124,7 +152,9 @@ describe('DecisionPipelineAgent: email codes', () => {
       raw: [codeInput()],
       text: 'Enter the 6-digit code we sent by SMS to your phone',
     });
-    const { agent } = makeAgent({ verifier: [{ verdict: 'confirmed', type: 'code', whatIsVisible: 'an SMS code' }] });
+    const { agent } = makeAgent({
+      verifier: [{ verdict: 'confirmed', type: 'code', whatIsVisible: 'an SMS code' }],
+    });
 
     const out = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA);
 
@@ -155,7 +185,10 @@ describe('DecisionPipelineAgent: email codes', () => {
             : { actions: [], done: true },
     });
 
-    const out = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, emailCode: '482913' });
+    const out = await agent.drive(fake.sandbox, brandProfile(), {
+      ...DRIVE_EXTRA,
+      emailCode: '482913',
+    });
 
     expect(llm.plannerCalls[0]!.input!.facts.emailCode).toBe('482913');
     expect(llm.verifierCount).toBe(0); // no hand-off attempt on the code we already have
@@ -182,14 +215,22 @@ describe('DecisionPipelineAgent: email codes', () => {
       ],
     });
 
-    const out = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, emailCode: '111111' });
+    const out = await agent.drive(fake.sandbox, brandProfile(), {
+      ...DRIVE_EXTRA,
+      emailCode: '111111',
+    });
 
     expect(out).toMatchObject({ status: 'emailCodeNeeded', previousCodeRejected: true });
   });
 
   it('brand goal never asks the mailbox', async () => {
-    const fake = fakeSandbox({ interactables: [buttonItem('pmh2', 'Save')], text: `We sent a code to ${EMAIL}` });
-    const { agent } = makeAgent({ planner: [{ actions: [], emailCodeRequest: { kind: 'code' }, done: true }] });
+    const fake = fakeSandbox({
+      interactables: [buttonItem('pmh2', 'Save')],
+      text: `We sent a code to ${EMAIL}`,
+    });
+    const { agent } = makeAgent({
+      planner: [{ actions: [], emailCodeRequest: { kind: 'code' }, done: true }],
+    });
     const out = await agent.drive(fake.sandbox, brandProfile(), {
       ...DRIVE_EXTRA,
       goal: 'brand',

@@ -23,14 +23,24 @@
     gap: var(--s-6);
     align-items: start;
   }
-  .prep-main { grid-area: main; display: flex; flex-direction: column; gap: var(--s-4); min-inline-size: 0; }
+  .prep-main {
+    grid-area: main;
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+    min-inline-size: 0;
+  }
   .prep-aside {
     grid-area: aside;
     position: sticky;
     top: var(--s-6);
   }
 
-  .prep-shelf { display: flex; flex-direction: column; gap: var(--s-4); }
+  .prep-shelf {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+  }
 
   /* ── Ingredient cards (apothecary labels) ──────────────────────────── */
   .prep-ingredient.ui-card[data-surface] {
@@ -96,7 +106,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--s-3) var(--s-4);
   }
-  .prep-grid__wide { grid-column: 1 / -1; }
+  .prep-grid__wide {
+    grid-column: 1 / -1;
+  }
 
   /* Fields whose control is not a floating-label Input (date picker, select). */
   .prep-static {
@@ -111,17 +123,38 @@
     font-weight: 600;
     letter-spacing: 0.02em;
   }
-  .prep-static__label .req { color: var(--stage-glow); }
-  .prep-static[data-invalid] .pmh-dp-field { border-color: var(--state-taken); }
-  .prep-select.pmh-input { min-block-size: 48px; }
+  .prep-static__label .req {
+    color: var(--stage-glow);
+  }
+  .prep-static[data-invalid] .pmh-dp-field {
+    border-color: var(--state-taken);
+  }
+  .prep-select.pmh-input {
+    min-block-size: 48px;
+  }
 
-  .prep-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); }
-  .prep-gap { margin-block-start: var(--s-3); }
-  .prep-cred { display: flex; flex-direction: column; gap: var(--s-3); margin-block-start: var(--s-3); }
-  .prep-cred .prep-ingredient__hint.pmh-prep-hint { margin: 0; }
+  .prep-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+  }
+  .prep-gap {
+    margin-block-start: var(--s-3);
+  }
+  .prep-cred {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-3);
+    margin-block-start: var(--s-3);
+  }
+  .prep-cred .prep-ingredient__hint.pmh-prep-hint {
+    margin: 0;
+  }
 
   /* ── Errors (existing pmh-errors list, restyled) ───────────────────── */
-  .prep-alert:empty { display: none; }
+  .prep-alert:empty {
+    display: none;
+  }
   .prep-errors.pmh-errors {
     display: flex;
     flex-direction: column;
@@ -135,14 +168,31 @@
     color: var(--ink-100);
     animation: prep-shake 280ms var(--ease-out) 1;
   }
-  .prep-errors.pmh-errors li { display: flex; align-items: center; gap: var(--s-2); margin: 0; }
-  .prep-errors.pmh-errors svg { color: var(--state-taken); flex: none; }
+  .prep-errors.pmh-errors li {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    margin: 0;
+  }
+  .prep-errors.pmh-errors svg {
+    color: var(--state-taken);
+    flex: none;
+  }
 
   @keyframes prep-shake {
-    0%, 100% { transform: none; }
-    25% { transform: translate3d(calc(-4px * var(--motion-k)), 0, 0); }
-    50% { transform: translate3d(calc(4px * var(--motion-k)), 0, 0); }
-    75% { transform: translate3d(calc(-2px * var(--motion-k)), 0, 0); }
+    0%,
+    100% {
+      transform: none;
+    }
+    25% {
+      transform: translate3d(calc(-4px * var(--motion-k)), 0, 0);
+    }
+    50% {
+      transform: translate3d(calc(4px * var(--motion-k)), 0, 0);
+    }
+    75% {
+      transform: translate3d(calc(-2px * var(--motion-k)), 0, 0);
+    }
   }
 
   .prep-actions.pmh-prep-actions {
@@ -152,8 +202,14 @@
     gap: var(--s-4);
     flex-wrap: wrap;
   }
-  .prep-tip { display: block; max-inline-size: 30ch; white-space: normal; }
-  .prep-tip__head { font-weight: 700; }
+  .prep-tip {
+    display: block;
+    max-inline-size: 30ch;
+    white-space: normal;
+  }
+  .prep-tip__head {
+    font-weight: 700;
+  }
 
   /* ── CauldronProgress ──────────────────────────────────────────────── */
   .prep-cauldron {
@@ -168,11 +224,30 @@
     background: var(--void-800);
     text-align: center;
   }
-  .prep-cauldron__art { inline-size: 100%; max-inline-size: 160px; block-size: auto; overflow: visible; }
+  .prep-cauldron__art {
+    inline-size: 100%;
+    max-inline-size: 160px;
+    block-size: auto;
+    overflow: visible;
+  }
 
-  .prep-cauldron__bowl { fill: none; stroke: var(--ink-300); stroke-width: 2.5; stroke-linejoin: round; }
-  .prep-cauldron__rim { fill: var(--void-600); stroke: var(--ink-300); stroke-width: 2; }
-  .prep-cauldron__legs { fill: none; stroke: var(--ink-300); stroke-width: 3; stroke-linecap: round; }
+  .prep-cauldron__bowl {
+    fill: none;
+    stroke: var(--ink-300);
+    stroke-width: 2.5;
+    stroke-linejoin: round;
+  }
+  .prep-cauldron__rim {
+    fill: var(--void-600);
+    stroke: var(--ink-300);
+    stroke-width: 2;
+  }
+  .prep-cauldron__legs {
+    fill: none;
+    stroke: var(--ink-300);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
 
   /* Liquid grows from the bowl floor: scaleY around the bottom edge. */
   .prep-cauldron__liquid,
@@ -199,10 +274,20 @@
     animation: prep-bubble var(--bubble-dur, 2s) linear infinite;
   }
   @keyframes prep-bubble {
-    0% { opacity: 0; transform: translate3d(0, 0, 0) scale(0.6); }
-    15% { opacity: 0.9; }
-    85% { opacity: 0.7; }
-    100% { opacity: 0; transform: translate3d(0, var(--rise, -20px), 0) scale(1.1); }
+    0% {
+      opacity: 0;
+      transform: translate3d(0, 0, 0) scale(0.6);
+    }
+    15% {
+      opacity: 0.9;
+    }
+    85% {
+      opacity: 0.7;
+    }
+    100% {
+      opacity: 0;
+      transform: translate3d(0, var(--rise, -20px), 0) scale(1.1);
+    }
   }
 
   .prep-cauldron__glow {
@@ -221,8 +306,12 @@
     animation: prep-glow 2.8s var(--ease-inout) 4 alternate;
   }
   @keyframes prep-glow {
-    from { opacity: 0.25; }
-    to { opacity: 0.45; }
+    from {
+      opacity: 0.25;
+    }
+    to {
+      opacity: 0.45;
+    }
   }
 
   .prep-cauldron__percent {
@@ -232,8 +321,14 @@
     font-variant-numeric: tabular-nums;
     color: var(--ink-100);
   }
-  .prep-cauldron.is-complete .prep-cauldron__percent { color: var(--stage-glow); }
-  .prep-cauldron__caption { margin: 0; color: var(--ink-300); font-size: var(--fs-small); }
+  .prep-cauldron.is-complete .prep-cauldron__percent {
+    color: var(--stage-glow);
+  }
+  .prep-cauldron__caption {
+    margin: 0;
+    color: var(--ink-300);
+    font-size: var(--fs-small);
+  }
 
   /* ── Responsive ────────────────────────────────────────────────────── */
   @media (max-width: 860px) {
@@ -242,29 +337,61 @@
       grid-template-areas: 'aside' 'main';
       gap: var(--s-4);
     }
-    .prep-aside { position: static; }
-    .prep-cauldron { flex-direction: row; justify-content: flex-start; gap: var(--s-4); text-align: start; }
-    .prep-cauldron__art { max-inline-size: 72px; }
+    .prep-aside {
+      position: static;
+    }
+    .prep-cauldron {
+      flex-direction: row;
+      justify-content: flex-start;
+      gap: var(--s-4);
+      text-align: start;
+    }
+    .prep-cauldron__art {
+      max-inline-size: 72px;
+    }
   }
   @media (max-width: 560px) {
-    .prep-grid { grid-template-columns: minmax(0, 1fr); }
+    .prep-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
 
   /* ── Reduced motion: static fill, no bubbles, no pulse ─────────────── */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full']) .prep-cauldron__bubble { display: none; }
+    :root:not([data-motion='full']) .prep-cauldron__bubble {
+      display: none;
+    }
     :root:not([data-motion='full']) .prep-cauldron__liquid,
-    :root:not([data-motion='full']) .prep-cauldron__surface { transition: none; }
-    :root:not([data-motion='full']) .prep-cauldron.is-complete .prep-cauldron__glow { animation: none; }
+    :root:not([data-motion='full']) .prep-cauldron__surface {
+      transition: none;
+    }
+    :root:not([data-motion='full']) .prep-cauldron.is-complete .prep-cauldron__glow {
+      animation: none;
+    }
   }
-  :root[data-motion='reduce'] .prep-cauldron__bubble { display: none; }
+  :root[data-motion='reduce'] .prep-cauldron__bubble {
+    display: none;
+  }
   :root[data-motion='reduce'] .prep-cauldron__liquid,
-  :root[data-motion='reduce'] .prep-cauldron__surface { transition: none; }
-  :root[data-motion='reduce'] .prep-cauldron.is-complete .prep-cauldron__glow { animation: none; }
+  :root[data-motion='reduce'] .prep-cauldron__surface {
+    transition: none;
+  }
+  :root[data-motion='reduce'] .prep-cauldron.is-complete .prep-cauldron__glow {
+    animation: none;
+  }
 
   @media (forced-colors: active) {
-    .prep-cauldron__liquid, .prep-cauldron__surface { fill: Highlight; }
-    .prep-cauldron__bowl, .prep-cauldron__rim, .prep-cauldron__legs { stroke: CanvasText; }
-    .prep-cauldron.is-complete { box-shadow: none; }
+    .prep-cauldron__liquid,
+    .prep-cauldron__surface {
+      fill: Highlight;
+    }
+    .prep-cauldron__bowl,
+    .prep-cauldron__rim,
+    .prep-cauldron__legs {
+      stroke: CanvasText;
+    }
+    .prep-cauldron.is-complete {
+      box-shadow: none;
+    }
   }
 }

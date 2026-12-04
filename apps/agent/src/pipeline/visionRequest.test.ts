@@ -48,7 +48,9 @@ describe('sendWithImageFallback', () => {
     const seen: UserMessage[] = [];
     const out = await sendWithImageFallback('t', 'QUJD', async (m) => {
       seen.push(m);
-      return hasImage(m) ? { status: 400, body: 'image input not supported' } : { status: 200, body: 'ok' };
+      return hasImage(m)
+        ? { status: 400, body: 'image input not supported' }
+        : { status: 200, body: 'ok' };
     });
     expect(seen.map(hasImage)).toEqual([true, false]);
     expect(out).toMatchObject({ status: 200, body: 'ok', usedImage: false, imageRejected: true });
@@ -73,7 +75,10 @@ describe('sendWithImageFallback', () => {
 describe('redactImages', () => {
   it('replaces data-URL images with a size placeholder and leaves the rest', () => {
     const b64 = 'A'.repeat(400);
-    const input = { n: 1, parts: [{ type: 'text', text: 'x' }, { image_url: { url: `data:image/jpeg;base64,${b64}` } }] };
+    const input = {
+      n: 1,
+      parts: [{ type: 'text', text: 'x' }, { image_url: { url: `data:image/jpeg;base64,${b64}` } }],
+    };
     const out = redactImages(input);
     expect(JSON.stringify(out)).not.toContain(b64);
     expect(out.parts[1]).toEqual({ image_url: { url: '[image 300 bytes]' } });

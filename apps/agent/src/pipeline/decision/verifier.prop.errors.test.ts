@@ -3,7 +3,12 @@ import fc from 'fast-check';
 import { runVerificationPass } from './verifier.js';
 import type { BlockerType, LlmClient, VerifierRequest } from './types.js';
 
-const blockerTypeArb = fc.constantFrom<BlockerType>('captcha', 'code', 'deviceVerification', 'payment');
+const blockerTypeArb = fc.constantFrom<BlockerType>(
+  'captcha',
+  'code',
+  'deviceVerification',
+  'payment',
+);
 
 const requestArb: fc.Arbitrary<VerifierRequest> = fc.record({
   blockerClaim: fc.record({ type: blockerTypeArb, evidenceRef: fc.string() }),
@@ -34,9 +39,9 @@ const nonSchemaJsonArb = fc.oneof(
     '{"choices":[{"message":{"content":null}}]}',
     'null',
   ),
-  fc.string().chain((s) =>
-    fc.constantFrom(s, s.slice(0, Math.floor(s.length / 2)), JSON.stringify(s)),
-  ),
+  fc
+    .string()
+    .chain((s) => fc.constantFrom(s, s.slice(0, Math.floor(s.length / 2)), JSON.stringify(s))),
 );
 
 const garbageBodyArb = fc.oneof(fc.string(), fc.fullUnicodeString(), nonSchemaJsonArb);
@@ -79,7 +84,10 @@ describe('**Feature: agent-decision-rework, Property 5: Verifier errors and unpa
   });
 
   it('non-2xx statuses resolve to not_confirmed regardless of body (Validates: Requirements 4.8)', async () => {
-    const statusArb = fc.oneof(fc.integer({ min: 100, max: 199 }), fc.integer({ min: 300, max: 599 }));
+    const statusArb = fc.oneof(
+      fc.integer({ min: 100, max: 199 }),
+      fc.integer({ min: 300, max: 599 }),
+    );
     await fc.assert(
       fc.asyncProperty(requestArb, statusArb, garbageBodyArb, async (req, status, body) => {
         const llm: LlmClient = { send: async () => ({ status, body }) as never };

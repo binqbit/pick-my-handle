@@ -43,7 +43,10 @@ interface LockedNotice {
 }
 
 function useMediaQuery(query: string): boolean {
-  const get = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
+  const get = () =>
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia(query).matches;
   const [matches, setMatches] = useState(get);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
@@ -72,7 +75,10 @@ function Candle({ lit }: { lit: boolean }) {
             className="journey__flame-outer"
             d="M12 2.5c2.6 3.2 4.6 5.8 4.6 9a4.6 4.6 0 0 1-9.2 0c0-1.9.9-3.4 2-4.6.3 1.3 1 2.2 1.9 2.6.1-2.6.2-4.6.7-7Z"
           />
-          <path className="journey__flame-core" d="M12 9.5c1 1.2 1.8 2.2 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-1.2.8-2.2 1.8-3.4Z" />
+          <path
+            className="journey__flame-core"
+            d="M12 9.5c1 1.2 1.8 2.2 1.8 3.4a1.8 1.8 0 0 1-3.6 0c0-1.2.8-2.2 1.8-3.4Z"
+          />
         </g>
       )}
       <path className="journey__wick" d="M12 15.5v3.5" />
@@ -80,14 +86,28 @@ function Candle({ lit }: { lit: boolean }) {
         className="journey__wax"
         d="M7 19.5c0-.6.4-1 1-1h8c.6 0 1 .4 1 1v17c0 .8-.7 1.5-1.5 1.5h-7C7.7 38 7 37.3 7 36.5Z"
       />
-      <path className="journey__drip" d="M9 18.5v4.2a1 1 0 0 0 2 0v-2.2a.8.8 0 0 1 1.6 0v.8a.9.9 0 0 0 1.8 0v-2.8" />
+      <path
+        className="journey__drip"
+        d="M9 18.5v4.2a1 1 0 0 0 2 0v-2.2a.8.8 0 0 1 1.6 0v.8a.9.9 0 0 0 1.8 0v-2.8"
+      />
     </svg>
   );
 }
 
 function StatusBadge({ status }: { status: StageStatus }) {
-  if (status === 'complete') return <Icon name="check" size={12} strokeWidth={2.25} className="journey__badge journey__badge--check" />;
-  if (status === 'locked') return <Icon name="lock" size={12} strokeWidth={2} className="journey__badge journey__badge--lock" />;
+  if (status === 'complete')
+    return (
+      <Icon
+        name="check"
+        size={12}
+        strokeWidth={2.25}
+        className="journey__badge journey__badge--check"
+      />
+    );
+  if (status === 'locked')
+    return (
+      <Icon name="lock" size={12} strokeWidth={2} className="journey__badge journey__badge--lock" />
+    );
   return null;
 }
 
@@ -136,7 +156,11 @@ export function Journey({ onNavigate, className }: JourneyProps) {
         const text = unmetPrerequisite(stage.id, launch, nodes);
         if (text) {
           window.clearTimeout(noticeTimer.current);
-          setNotice((n) => ({ stageId: stage.id, text: `${stage.label} is locked. ${text}`, key: (n?.key ?? 0) + 1 }));
+          setNotice((n) => ({
+            stageId: stage.id,
+            text: `${stage.label} is locked. ${text}`,
+            key: (n?.key ?? 0) + 1,
+          }));
           noticeTimer.current = window.setTimeout(() => setNotice(null), LOCKED_MESSAGE_MS);
         }
       }
@@ -158,7 +182,8 @@ export function Journey({ onNavigate, className }: JourneyProps) {
     if (!sheetOpen) return;
     const sheet = sheetRef.current;
     const target =
-      sheet?.querySelector<HTMLElement>('[aria-current="step"]') ?? sheet?.querySelector<HTMLElement>('a[href]');
+      sheet?.querySelector<HTMLElement>('[aria-current="step"]') ??
+      sheet?.querySelector<HTMLElement>('a[href]');
     (target ?? sheet)?.focus();
   }, [sheetOpen]);
 
@@ -169,7 +194,9 @@ export function Journey({ onNavigate, className }: JourneyProps) {
       return;
     }
     if (e.key !== 'Tab') return;
-    const focusables = Array.from(sheetRef.current?.querySelectorAll<HTMLElement>('a[href], button') ?? []);
+    const focusables = Array.from(
+      sheetRef.current?.querySelectorAll<HTMLElement>('a[href], button') ?? [],
+    );
     if (focusables.length === 0) return;
     const first = focusables[0]!;
     const last = focusables[focusables.length - 1]!;
@@ -210,7 +237,11 @@ export function Journey({ onNavigate, className }: JourneyProps) {
   if (compact) {
     const label = current ?? STAGES[0]!;
     return (
-      <nav aria-label="Launch stages" className={cx('journey', 'journey--compact', className)} style={style}>
+      <nav
+        aria-label="Launch stages"
+        className={cx('journey', 'journey--compact', className)}
+        style={style}
+      >
         <button
           ref={triggerRef}
           type="button"
@@ -225,7 +256,12 @@ export function Journey({ onNavigate, className }: JourneyProps) {
             <span className="journey__indicator-text">
               Step {progressIx + 1} of {STAGES.length}: <strong>{label.label}</strong>
             </span>
-            <svg className="journey__chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <svg
+              className="journey__chevron"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              focusable="false"
+            >
               <path d="M6 15l6-6 6 6" />
             </svg>
           </span>
@@ -237,7 +273,12 @@ export function Journey({ onNavigate, className }: JourneyProps) {
         {typeof document !== 'undefined' &&
           createPortal(
             <>
-              <Presence show={sheetOpen} className="journey-sheet__scrim" aria-hidden="true" onClick={dismissSheet} />
+              <Presence
+                show={sheetOpen}
+                className="journey-sheet__scrim"
+                aria-hidden="true"
+                onClick={dismissSheet}
+              />
               <Presence
                 show={sheetOpen}
                 as="section"
@@ -303,7 +344,11 @@ export function Journey({ onNavigate, className }: JourneyProps) {
         <span className="journey__track" aria-hidden="true">
           <span className="journey__fill" />
         </span>
-        <span className="journey__marker" aria-hidden="true" data-hidden={currentIx < 0 || undefined}>
+        <span
+          className="journey__marker"
+          aria-hidden="true"
+          data-hidden={currentIx < 0 || undefined}
+        >
           <span className="journey__marker-glow" />
         </span>
         <ol className="journey__list">

@@ -187,7 +187,11 @@ export function BrandPage() {
     [],
   );
 
-  const applyGenerated = async (variantNo: number, spec?: import('../stages/brand/avatar.js').AvatarSpec, keepAccepted = false) => {
+  const applyGenerated = async (
+    variantNo: number,
+    spec?: import('../stages/brand/avatar.js').AvatarSpec,
+    keepAccepted = false,
+  ) => {
     if (!avatarMod) return;
     const token = ++avatarToken.current;
     releaseUrl();
@@ -200,7 +204,8 @@ export function BrandPage() {
       brand.setAvatar({ mode: 'generated', spec: next }, image);
       if (keepAccepted) brand.setAvatarAccepted(true);
     } catch {
-      if (token === avatarToken.current) setAvatarError('Не вдалося підготувати аватар. Спробуйте інший варіант.');
+      if (token === avatarToken.current)
+        setAvatarError('Не вдалося підготувати аватар. Спробуйте інший варіант.');
     }
   };
 
@@ -261,8 +266,7 @@ export function BrandPage() {
 
   // ── Validation ───────────────────────────────────────────────────────
   const problems = useMemo(
-    () =>
-      validateBrandInput({ description: draft.description, links: draft.links }).map(localize),
+    () => validateBrandInput({ description: draft.description, links: draft.links }).map(localize),
     [draft.description, draft.links],
   );
   const descIssue = problems.find((p) => p.field === 'description')?.text;
@@ -348,7 +352,8 @@ export function BrandPage() {
 
       {!online && (
         <p className="brand-warning" role="alert">
-          Агент не підключений. Форму можна редагувати, але запуск недоступний, доки агент не з'явиться в мережі.
+          Агент не підключений. Форму можна редагувати, але запуск недоступний, доки агент не
+          з'явиться в мережі.
         </p>
       )}
 

@@ -1,11 +1,7 @@
 import type { FormActionCmd } from '../../sandbox/browserSandbox.js';
 import { buildUserMessage } from '../visionRequest.js';
-import type {
-  BlockerType,
-  DecisionTurnInput,
-  LlmClient,
-  PlannerOutput,
-} from './types.js';
+import { errorMessage } from '../../shared/errors.js';
+import type { BlockerType, DecisionTurnInput, LlmClient, PlannerOutput } from './types.js';
 
 /** Returned instead of a plan when the planner call itself failed. Never falls back to heuristics. */
 export interface PlannerFailure {
@@ -31,7 +27,13 @@ const ALLOWED_BLOCKER_TYPES: ReadonlySet<string> = new Set<BlockerType>([
   'payment',
 ]);
 
-const ALLOWED_ACTION_KINDS: ReadonlySet<string> = new Set(['fill', 'select', 'click', 'scroll', 'upload']);
+const ALLOWED_ACTION_KINDS: ReadonlySet<string> = new Set([
+  'fill',
+  'select',
+  'click',
+  'scroll',
+  'upload',
+]);
 
 export const PLANNER_SYSTEM_PROMPT =
   'You are a signup-form agent. YOUR ROLE: finish this account on your own, without ' +
@@ -80,7 +82,7 @@ export const PLANNER_SYSTEM_PROMPT =
   'account-lock or rate-limit screen: claim it (see BLOCKERS) and stop acting on it.\n' +
   '- Consent steps (a Terms/Privacy checkbox, the final "Create account" / "Sign up" / ' +
   '"Agree and join" button, or the button under a "By clicking ..., you agree" notice) ' +
-  'are the user\'s decision: plan the click normally and never stop or wait because of ' +
+  "are the user's decision: plan the click normally and never stop or wait because of " +
   'them. If the input has "autoConsent": true, the user has already allowed the agent to ' +
   'accept terms on their behalf for this run: tick required terms checkboxes and click ' +
   'the advance/sign-up button as usual. Otherwise the agent asks the user before such a ' +
@@ -136,7 +138,7 @@ export const PLANNER_SYSTEM_PROMPT =
   'is present, it IS that code: fill it into the code field(s) (split boxes get one ' +
   'character each) and click the confirm/next button. If the page then says the code is ' +
   'wrong or expired, or offers "resend", click resend once and return emailCodeRequest ' +
-  'again. A code sent by SMS or to a phone is the user\'s step (phone blocker / code blocker).\n\n' +
+  "again. A code sent by SMS or to a phone is the user's step (phone blocker / code blocker).\n\n" +
   'CREDENTIALS: if the page needs you to sign in to an existing account and no login ' +
   'credentials were given (facts has no usable username/password for it), return ' +
   'credentialsRequest {service, note} instead of guessing or registering.\n\n' +
@@ -222,9 +224,11 @@ export function parsePlannerOutput(
   }
 
   let emailCodeRequest: PlannerOutput['emailCodeRequest'];
-  const ecr = obj.emailCodeRequest as { service?: unknown; sentTo?: unknown; kind?: unknown } | null | undefined;
+  const ecr = obj.emailCodeRequest as
+    { service?: unknown; sentTo?: unknown; kind?: unknown } | null | undefined;
   if (ecr && typeof ecr === 'object' && !Array.isArray(ecr)) {
-    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined);
+    const str = (v: unknown) =>
+      typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : undefined;
     const service = str(ecr.service);
     const sentTo = str(ecr.sentTo);
     emailCodeRequest = {
@@ -298,6 +302,6 @@ export async function planTurn(
     if (!out) return { ok: false, error: 'planner output unparseable' };
     return out;
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    return { ok: false, error: errorMessage(e) };
   }
 }

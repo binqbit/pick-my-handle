@@ -68,7 +68,8 @@ export function detectRateLimit(input: {
   const http429 = nav.status === 429;
   if (!http429 && limitTexts.length === 0) return null;
 
-  const raw = parseRetryAfter(nav.retryAfter, now) ?? parseTextDelay(limitTexts) ?? DEFAULT_BACKOFF_MS;
+  const raw =
+    parseRetryAfter(nav.retryAfter, now) ?? parseTextDelay(limitTexts) ?? DEFAULT_BACKOFF_MS;
   const retryAfterMs = clampBackoff(raw);
   const nodeStatus = texts.some((t) => REFUSAL_TEXT.test(t)) ? 'failed' : 'unverified';
   const snippet = limitTexts[0]?.trim();

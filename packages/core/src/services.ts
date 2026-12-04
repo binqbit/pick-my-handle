@@ -1,5 +1,5 @@
-import type { Handle, ServiceId } from "./types.js";
-import type { ServiceProvider } from "./availability.js";
+import type { Handle, ServiceId } from './types.js';
+import type { ServiceProvider } from './availability.js';
 
 // The comprehensive catalog is the single source of truth, shared by the agent
 // and the web UI.
@@ -9,10 +9,10 @@ export {
   publiclyCheckableServices,
   DEFAULT_SELECTION,
   profileUrl,
-} from "./catalog/services.js";
+} from './catalog/services.js';
 
 /** Back-compat alias: `SERVICES` now points at the comprehensive catalog. */
-export { SERVICE_CATALOG as SERVICES } from "./catalog/services.js";
+export { SERVICE_CATALOG as SERVICES } from './catalog/services.js';
 
 /**
  * Deterministic in-memory provider for the demo / tests and the OFFLINE
@@ -28,20 +28,20 @@ export class MockServiceProvider implements ServiceProvider {
 
   async checkAvailability(
     name: Handle,
-  ): Promise<{ kind: "available" | "taken" | "invalid" | "unverified"; reason?: string }> {
+  ): Promise<{ kind: 'available' | 'taken' | 'invalid' | 'unverified'; reason?: string }> {
     const lowered = name.trim().toLowerCase();
 
-    if (lowered.includes("error")) {
+    if (lowered.includes('error')) {
       throw new Error(`mock provider error for ${this.serviceId}`);
     }
-    if (lowered.includes("ambig")) {
-      return { kind: "unverified", reason: "ambiguous mock response" };
+    if (lowered.includes('ambig')) {
+      return { kind: 'unverified', reason: 'ambiguous mock response' };
     }
 
-    const alwaysTaken = new Set(["admin", "root", "test", "github", "taken"]);
-    if (alwaysTaken.has(lowered) || lowered.includes("taken")) {
-      return { kind: "taken" };
+    const alwaysTaken = new Set(['admin', 'root', 'test', 'github', 'taken']);
+    if (alwaysTaken.has(lowered) || lowered.includes('taken')) {
+      return { kind: 'taken' };
     }
-    return { kind: "available" };
+    return { kind: 'available' };
   }
 }

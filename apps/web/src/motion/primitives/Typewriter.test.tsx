@@ -47,7 +47,10 @@ describe('Typewriter', () => {
   });
 
   it('shows the full text immediately under reduced motion', () => {
-    localStorage.setItem(UI_PREFS_KEY, JSON.stringify({ userOverride: 'reduce', fxQuality: 'high' }));
+    localStorage.setItem(
+      UI_PREFS_KEY,
+      JSON.stringify({ userOverride: 'reduce', fxQuality: 'high' }),
+    );
     const onDone = vi.fn();
     const { container } = render(
       <MotionProvider>

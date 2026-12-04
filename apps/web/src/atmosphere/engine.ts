@@ -208,7 +208,9 @@ export function emberAlpha(p: Ember): number {
   const fadeIn = Math.min(1, p.age / 0.6);
   const fadeOut = Math.min(1, Math.max(0, (p.life - p.age) / 1.6));
   const flick =
-    0.72 + 0.18 * Math.sin(p.age * p.flicker + p.phase) + 0.1 * Math.sin(p.age * p.flicker * 2.7 + p.phase * 1.3);
+    0.72 +
+    0.18 * Math.sin(p.age * p.flicker + p.phase) +
+    0.1 * Math.sin(p.age * p.flicker * 2.7 + p.phase * 1.3);
   return Math.min(1, Math.max(0, fadeIn * fadeOut * flick));
 }
 
@@ -279,7 +281,12 @@ export interface Wisp {
 }
 
 /** A faint ribbon that enters from one side after `delay` seconds. */
-export function spawnWisp(width: number, height: number, rand: Rand, delay = between(rand, 3, 10)): Wisp {
+export function spawnWisp(
+  width: number,
+  height: number,
+  rand: Rand,
+  delay = between(rand, 3, 10),
+): Wisp {
   const dir: 1 | -1 = rand() < 0.5 ? 1 : -1;
   const y0 = between(rand, 0.4, 0.85) * height;
   return {
@@ -306,7 +313,10 @@ export function stepWisp(p: Wisp, dt: number, env: Env): boolean {
   }
   p.age += dt;
   p.x += (p.dir * p.speed + env.wind * WISP_WIND_PX) * dt;
-  p.y = p.y0 + Math.sin(p.age * p.freq + p.phase) * p.amp + Math.sin(p.age * p.freq * 2.3) * p.amp * 0.35;
+  p.y =
+    p.y0 +
+    Math.sin(p.age * p.freq + p.phase) * p.amp +
+    Math.sin(p.age * p.freq * 2.3) * p.amp * 0.35;
   p.sampleAcc += dt;
   if (p.sampleAcc >= WISP_SAMPLE_S || p.trail.length === 0) {
     p.sampleAcc = 0;
@@ -423,7 +433,8 @@ export function createAtmosphereEngine(
     ctx = null;
   }
 
-  const shouldRun = () => !destroyed && !failed && !docHidden && onscreen && tier < 3 && ctx !== null;
+  const shouldRun = () =>
+    !destroyed && !failed && !docHidden && onscreen && tier < 3 && ctx !== null;
 
   function stop() {
     if (raf) cancelAnimationFrame(raf);
@@ -466,7 +477,8 @@ export function createAtmosphereEngine(
     if (dust.length > split.dust) dust.length = split.dust;
     while (dust.length < split.dust) dust.push(spawnDust(cssW, cssH, rand));
     if (wisps.length > split.wisps) wisps.length = split.wisps;
-    while (wisps.length < split.wisps) wisps.push(spawnWisp(cssW, cssH, rand, between(rand, 0.5, 5)));
+    while (wisps.length < split.wisps)
+      wisps.push(spawnWisp(cssW, cssH, rand, between(rand, 0.5, 5)));
     if (grow && embers.length === 0) {
       const warm = Math.min(split.embers, Math.round(mood.emberRate * 3));
       for (let i = 0; i < warm; i++) embers.push(spawnEmber(cssW, cssH, rand, true));

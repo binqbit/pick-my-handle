@@ -11,12 +11,13 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "prettier --check . --ignore-path ../../.prettierignore",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "devDependencies": {
-    "fast-check": "^3.23.1",
+    "fast-check": "^3.23.2",
     "typescript": "^5.6.3",
-    "vitest": "^2.1.8"
+    "vitest": "^3.2.7"
   }
 }

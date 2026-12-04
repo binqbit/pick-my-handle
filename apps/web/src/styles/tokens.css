@@ -85,19 +85,14 @@
     /* ── Elevation (tight + ambient + coloured) ─────────────────────────── */
     --e-0: none;
     --e-1:
-      inset 0 1px 0 rgb(255 255 255 / 0.04),
-      0 1px 2px rgb(0 0 0 / 0.4),
+      inset 0 1px 0 rgb(255 255 255 / 0.04), 0 1px 2px rgb(0 0 0 / 0.4),
       0 6px 18px -6px rgb(0 0 0 / 0.5);
     --e-2:
-      inset 0 1px 0 rgb(255 255 255 / 0.05),
-      0 2px 4px rgb(0 0 0 / 0.4),
-      0 14px 32px -8px rgb(0 0 0 / 0.55),
-      0 0 24px -10px var(--stage-glow);
+      inset 0 1px 0 rgb(255 255 255 / 0.05), 0 2px 4px rgb(0 0 0 / 0.4),
+      0 14px 32px -8px rgb(0 0 0 / 0.55), 0 0 24px -10px var(--stage-glow);
     --e-3:
-      inset 0 1px 0 rgb(255 255 255 / 0.06),
-      0 4px 8px rgb(0 0 0 / 0.45),
-      0 24px 60px -12px rgb(0 0 0 / 0.65),
-      0 0 0 1px rgb(255 255 255 / 0.04);
+      inset 0 1px 0 rgb(255 255 255 / 0.06), 0 4px 8px rgb(0 0 0 / 0.45),
+      0 24px 60px -12px rgb(0 0 0 / 0.65), 0 0 0 1px rgb(255 255 255 / 0.04);
     /* Coloured halo. Set --glow-color on the element to tint it. */
     --e-glow: 0 0 28px -6px var(--glow-color, var(--stage-glow));
 
@@ -170,13 +165,34 @@
   }
 
   /* Stage hues. These follow `STAGES` in src/stages/stages.ts. */
-  [data-stage='search'] { --stage-hue: 28; --stage-glow: #fd7466; }
-  [data-stage='plan'] { --stage-hue: 42; --stage-glow: #fa7a45; }
-  [data-stage='prepare'] { --stage-hue: 160; --stage-glow: #00c47f; }
-  [data-stage='launch'] { --stage-hue: 275; --stage-glow: #8798ff; }
-  [data-stage='brand'] { --stage-hue: 320; --stage-glow: #d27de6; }
-  [data-stage='security'] { --stage-hue: 205; --stage-glow: #00c1d7; }
-  [data-stage='registry'] { --stage-hue: 38; --stage-glow: #fb784f; }
+  [data-stage='search'] {
+    --stage-hue: 28;
+    --stage-glow: #fd7466;
+  }
+  [data-stage='plan'] {
+    --stage-hue: 42;
+    --stage-glow: #fa7a45;
+  }
+  [data-stage='prepare'] {
+    --stage-hue: 160;
+    --stage-glow: #00c47f;
+  }
+  [data-stage='launch'] {
+    --stage-hue: 275;
+    --stage-glow: #8798ff;
+  }
+  [data-stage='brand'] {
+    --stage-hue: 320;
+    --stage-glow: #d27de6;
+  }
+  [data-stage='security'] {
+    --stage-hue: 205;
+    --stage-glow: #00c1d7;
+  }
+  [data-stage='registry'] {
+    --stage-hue: 38;
+    --stage-glow: #fb784f;
+  }
 
   /* ── Palette (OKLCH, applied over the hex fallback) ───────────────────── */
   @supports (color: oklch(0 0 0)) {

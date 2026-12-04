@@ -35,9 +35,12 @@ describe('parseAutoConsentCommand', () => {
     expect(parseAutoConsentCommand(t)).toBe('off');
   });
 
-  it.each(['continue', 'stop', 'login: me pass: x', 'use the name Nightjar', 'terms', ''])('"%s" -> null', (t) => {
-    expect(parseAutoConsentCommand(t)).toBeNull();
-  });
+  it.each(['continue', 'stop', 'login: me pass: x', 'use the name Nightjar', 'terms', ''])(
+    '"%s" -> null',
+    (t) => {
+      expect(parseAutoConsentCommand(t)).toBeNull();
+    },
+  );
 });
 
 describe('SessionRegistry.updateRunPreparation', () => {
@@ -46,7 +49,11 @@ describe('SessionRegistry.updateRunPreparation', () => {
     await mkdir(join(dir, 'pipeline'), { recursive: true });
     const run = {
       handle: 'h',
-      preparation: { email: 'gmail', profile: { brandName: 'B', birthDate: '2000-01-01' }, emailLogin: 'x' },
+      preparation: {
+        email: 'gmail',
+        profile: { brandName: 'B', birthDate: '2000-01-01' },
+        emailLogin: 'x',
+      },
       services: ['x'],
       domains: [],
       updatedAt: 1,

@@ -38,7 +38,11 @@ export function normalizeAndValidateUrl(
 }
 
 /** Next Address_Field value: follow the live URL only while the user is not editing. */
-export function nextAddressFieldValue(incomingUrl: string, editing: boolean, draft: string): string {
+export function nextAddressFieldValue(
+  incomingUrl: string,
+  editing: boolean,
+  draft: string,
+): string {
   return editing ? draft : incomingUrl;
 }
 
@@ -83,12 +87,35 @@ export function NavigationBar({
 
   return (
     <form className="pmh-sv-nav" onSubmit={submit}>
-      <button type="button" className="pmh-btn ghost sm" title="Back" aria-label="Back"
-        disabled={!state?.canGoBack} onClick={() => onCommand({ kind: 'back' })}>←</button>
-      <button type="button" className="pmh-btn ghost sm" title="Forward" aria-label="Forward"
-        disabled={!state?.canGoForward} onClick={() => onCommand({ kind: 'forward' })}>→</button>
-      <button type="button" className="pmh-btn ghost sm" title="Reload" aria-label="Reload"
-        onClick={() => onCommand({ kind: 'reload' })}>{state?.loading ? '…' : '↻'}</button>
+      <button
+        type="button"
+        className="pmh-btn ghost sm"
+        title="Back"
+        aria-label="Back"
+        disabled={!state?.canGoBack}
+        onClick={() => onCommand({ kind: 'back' })}
+      >
+        ←
+      </button>
+      <button
+        type="button"
+        className="pmh-btn ghost sm"
+        title="Forward"
+        aria-label="Forward"
+        disabled={!state?.canGoForward}
+        onClick={() => onCommand({ kind: 'forward' })}
+      >
+        →
+      </button>
+      <button
+        type="button"
+        className="pmh-btn ghost sm"
+        title="Reload"
+        aria-label="Reload"
+        onClick={() => onCommand({ kind: 'reload' })}
+      >
+        {state?.loading ? '…' : '↻'}
+      </button>
       <input
         ref={inputRef}
         className="pmh-sv-address"
@@ -104,13 +131,20 @@ export function NavigationBar({
           setLocalError(null);
         }}
       />
-      {shownError && <span className="pmh-sv-nav-error" role="alert">{shownError}</span>}
+      {shownError && (
+        <span className="pmh-sv-nav-error" role="alert">
+          {shownError}
+        </span>
+      )}
     </form>
   );
 }
 
 /** True once the agent socket has been online and is not online now. */
-export function isConnectionLost(status: 'connecting' | 'online' | 'offline', everOnline: boolean): boolean {
+export function isConnectionLost(
+  status: 'connecting' | 'online' | 'offline',
+  everOnline: boolean,
+): boolean {
   return everOnline && status !== 'online';
 }
 
@@ -141,7 +175,8 @@ export function SandboxNotices({
   onDismissRestore?: () => void;
   onConfirmSubmit?: (outcome: 'accepted' | 'rejected') => void;
 }) {
-  if (!connectionLost && !streamInterrupted && !inputError && !restoreNotice && !submitPrompt) return null;
+  if (!connectionLost && !streamInterrupted && !inputError && !restoreNotice && !submitPrompt)
+    return null;
   return (
     <div className="pmh-sv-notices">
       {submitPrompt && (
@@ -150,16 +185,25 @@ export function SandboxNotices({
             {submitPrompt.message}
             {submitPrompt.url && (
               <span className="pmh-sv-notice-detail" title={submitPrompt.url}>
-                {' '}Current page: {submitPrompt.url}
+                {' '}
+                Current page: {submitPrompt.url}
               </span>
             )}
           </span>
           {onConfirmSubmit && (
             <span className="pmh-sv-notice-actions">
-              <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('accepted')}>
+              <button
+                type="button"
+                className="pmh-btn ghost sm"
+                onClick={() => onConfirmSubmit('accepted')}
+              >
                 It went through
               </button>
-              <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('rejected')}>
+              <button
+                type="button"
+                className="pmh-btn ghost sm"
+                onClick={() => onConfirmSubmit('rejected')}
+              >
                 It didn't go through
               </button>
             </span>
@@ -183,7 +227,12 @@ export function SandboxNotices({
           <span className="pmh-sv-notice-text">{inputError}</span>
           {onDismissInputError && (
             <span className="pmh-sv-notice-actions">
-              <button type="button" className="pmh-btn ghost sm" onClick={onDismissInputError} aria-label="Dismiss">
+              <button
+                type="button"
+                className="pmh-btn ghost sm"
+                onClick={onDismissInputError}
+                aria-label="Dismiss"
+              >
                 ×
               </button>
             </span>
@@ -195,7 +244,12 @@ export function SandboxNotices({
           <span className="pmh-sv-notice-text">{restoreNotice}</span>
           {onDismissRestore && (
             <span className="pmh-sv-notice-actions">
-              <button type="button" className="pmh-btn ghost sm" onClick={onDismissRestore} aria-label="Dismiss">
+              <button
+                type="button"
+                className="pmh-btn ghost sm"
+                onClick={onDismissRestore}
+                aria-label="Dismiss"
+              >
                 ×
               </button>
             </span>
@@ -283,7 +337,10 @@ export function SandboxView({
       if (e.type === 'navigationError' && e.service === service) {
         setNavError(e.reason);
       }
-      if (e.type === 'controlState' && (e.nodeId === service || e.nodeId === `service:${service}`)) {
+      if (
+        e.type === 'controlState' &&
+        (e.nodeId === service || e.nodeId === `service:${service}`)
+      ) {
         setControlMode(e.mode);
       }
       if (e.type === 'sandboxInputError' && e.service === service) {
@@ -292,7 +349,10 @@ export function SandboxView({
       if (e.type === 'sandboxStreamInterrupted' && e.service === service) {
         setStreamInterrupted(e.reason);
       }
-      if (e.type === 'sandboxSessionRestored' && (e.service === service || e.workspaceId === service)) {
+      if (
+        e.type === 'sandboxSessionRestored' &&
+        (e.service === service || e.workspaceId === service)
+      ) {
         setRestoreNotice(e.message);
       }
       if (e.type === 'submitOutcomeUnknown' && e.service === service) {
@@ -332,7 +392,8 @@ export function SandboxView({
   const wasOnline = useRef(status === 'online');
   useEffect(() => {
     if (status === 'online') setEverOnline(true);
-    if (status === 'online' && !wasOnline.current && everOnline) send({ type: 'openSandboxView', service });
+    if (status === 'online' && !wasOnline.current && everOnline)
+      send({ type: 'openSandboxView', service });
     wasOnline.current = status === 'online';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, service]);
@@ -446,27 +507,49 @@ export function SandboxView({
     >
       <div className="pmh-sv-bar">
         <span className="pmh-sv-dot" data-on={connected} />
-        <span className="pmh-sv-title">🖥️ {service} — live session {connected ? '' : '(connecting…)'}</span>
+        <span className="pmh-sv-title">
+          🖥️ {service} — live session {connected ? '' : '(connecting…)'}
+        </span>
         <span className="pmh-sv-hint">
           {controlMode === 'manual' ? 'Manual control' : 'Click & type to take control'}
         </span>
         <div className="pmh-sv-zoom">
-          <button className="pmh-btn ghost sm" onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))} title="Zoom out">−</button>
+          <button
+            className="pmh-btn ghost sm"
+            onClick={() => setZoom((z) => Math.max(0.5, +(z - 0.1).toFixed(2)))}
+            title="Zoom out"
+          >
+            −
+          </button>
           <span className="pmh-sv-zlabel">{Math.round(zoom * 100)}%</span>
-          <button className="pmh-btn ghost sm" onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))} title="Zoom in">+</button>
-          <button className="pmh-btn ghost sm" onClick={() => setZoom(1)} title="Reset zoom">1:1</button>
+          <button
+            className="pmh-btn ghost sm"
+            onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))}
+            title="Zoom in"
+          >
+            +
+          </button>
+          <button className="pmh-btn ghost sm" onClick={() => setZoom(1)} title="Reset zoom">
+            1:1
+          </button>
         </div>
-        {onStop && onContinue && (
-          stopped ? (
-            <button className="pmh-btn candy sm" onClick={onContinue} title="Resume the agent">▶ Continue</button>
+        {onStop &&
+          onContinue &&
+          (stopped ? (
+            <button className="pmh-btn candy sm" onClick={onContinue} title="Resume the agent">
+              ▶ Continue
+            </button>
           ) : (
-            <button className="pmh-btn ghost sm" onClick={onStop} title="Stop the agent">⏸ Stop</button>
-          )
-        )}
+            <button className="pmh-btn ghost sm" onClick={onStop} title="Stop the agent">
+              ⏸ Stop
+            </button>
+          ))}
         <button className="pmh-btn ghost sm" onClick={() => setExpanded((v) => !v)}>
           {expanded ? '🗕 Shrink' : '🗖 Expand'}
         </button>
-        <button className="pmh-btn ghost sm" onClick={onClose}>Close</button>
+        <button className="pmh-btn ghost sm" onClick={onClose}>
+          Close
+        </button>
       </div>
       <NavigationBar state={navState} onCommand={navigate} error={navError} inputRef={addressRef} />
       <SandboxNotices
@@ -489,7 +572,10 @@ export function SandboxView({
               <>
                 <span style={{ fontSize: '1.6rem' }}>🕸️</span>
                 <span>{error}</span>
-                <button className="pmh-btn ghost sm" onClick={() => send({ type: 'openSandboxView', service })}>
+                <button
+                  className="pmh-btn ghost sm"
+                  onClick={() => send({ type: 'openSandboxView', service })}
+                >
                   ↻ Retry
                 </button>
               </>

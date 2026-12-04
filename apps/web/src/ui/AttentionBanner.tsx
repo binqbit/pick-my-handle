@@ -56,8 +56,15 @@ export function AttentionBanner({ node, onGo, className }: AttentionBannerProps)
  * the viewport. Jumps instantly under reduced motion. Returns the element, or
  * null when no card matches.
  */
-export function scrollNodeIntoView(nodeId: string, reduced = false, root: ParentNode = document): HTMLElement | null {
-  const id = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(nodeId) : nodeId.replace(/["\\]/g, '\\$&');
+export function scrollNodeIntoView(
+  nodeId: string,
+  reduced = false,
+  root: ParentNode = document,
+): HTMLElement | null {
+  const id =
+    typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+      ? CSS.escape(nodeId)
+      : nodeId.replace(/["\\]/g, '\\$&');
   const el = root.querySelector<HTMLElement>(`[data-node-id="${id}"]`);
   el?.scrollIntoView({ block: 'center', behavior: reduced ? 'auto' : 'smooth' });
   return el;

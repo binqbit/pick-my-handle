@@ -55,7 +55,11 @@ function advance(state: SealState, now: number, holdMs: number): SealStep {
   return { state: { phase: 'holding', start, progress: p }, confirm: false };
 }
 
-export function sealStep(state: SealState, event: SealEvent, holdMs: number = SEAL_HOLD_MS): SealStep {
+export function sealStep(
+  state: SealState,
+  event: SealEvent,
+  holdMs: number = SEAL_HOLD_MS,
+): SealStep {
   const none = (s: SealState): SealStep => ({ state: s, confirm: false });
 
   if (event.type === 'reset') return none(SEAL_IDLE);

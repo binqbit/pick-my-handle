@@ -7,7 +7,14 @@ import type {
   VisibilityFacts,
 } from './types.js';
 
-const BLOCKER_TYPES: readonly BlockerType[] = ['captcha', 'challenge', 'code', 'phone', 'deviceVerification', 'payment'];
+const BLOCKER_TYPES: readonly BlockerType[] = [
+  'captcha',
+  'challenge',
+  'code',
+  'phone',
+  'deviceVerification',
+  'payment',
+];
 
 export const VERIFIER_SYSTEM_PROMPT = `You are a strict, independent SECOND CHECK. You will be shown a claim that a step only the user may perform is on screen for an autonomous agent, plus a screenshot and the element's visibility facts (rendered, visible, inViewport, nonZeroSize, ariaHiddenAncestor, isInvisibleRecaptchaBadge).
 Step types:
@@ -23,7 +30,10 @@ If the screenshot does not show the described step, or you are uncertain, return
 Reply ONLY with JSON: {"verdict":"confirmed"|"not_confirmed","type":"captcha"|"challenge"|"code"|"phone"|"deviceVerification"|"payment","whatIsVisible":"...","reason":"..."}`;
 
 /** Override a "confirmed" verdict when the visibility facts disqualify the element. */
-export function applyFailClosedGuard(parsed: VerifierResult, facts: VisibilityFacts): VerifierResult {
+export function applyFailClosedGuard(
+  parsed: VerifierResult,
+  facts: VisibilityFacts,
+): VerifierResult {
   const reallyVisible =
     facts.rendered &&
     facts.visible &&
@@ -84,7 +94,8 @@ function extractJson(content: string): unknown {
 function toResult(raw: unknown): VerifierResult {
   if (!raw || typeof raw !== 'object') throw new Error('response is not an object');
   const o = raw as Record<string, unknown>;
-  if (o.verdict !== 'confirmed' && o.verdict !== 'not_confirmed') throw new Error('invalid verdict');
+  if (o.verdict !== 'confirmed' && o.verdict !== 'not_confirmed')
+    throw new Error('invalid verdict');
   if (typeof o.type !== 'string' || !BLOCKER_TYPES.includes(o.type as BlockerType)) {
     throw new Error('invalid type');
   }
@@ -108,7 +119,10 @@ function parseBody(body: string): VerifierResult {
 }
 
 /** Second, independent check of a blocker claim. Never throws; fails closed. */
-export async function runVerificationPass(req: VerifierRequest, llm: LlmClient): Promise<VerifierResult> {
+export async function runVerificationPass(
+  req: VerifierRequest,
+  llm: LlmClient,
+): Promise<VerifierResult> {
   const claimed = req?.blockerClaim?.type as BlockerType;
   try {
     const text = [

@@ -44,13 +44,17 @@ vi.mock('playwright', async () => {
     }),
     // Spawn path: the fake Chrome's default context comes from the same factory.
     connectOverCDP: async (ws: string) =>
-      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) =>
+        (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view),
+      ),
   };
   return { chromium, default: { chromium } };
 });
 
 vi.mock('./chromeProcess.js', async (orig) =>
-  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(
+    await orig<Record<string, unknown>>(),
+  ),
 );
 
 import { RESTORE_WARNING, SandboxManager, type SandboxSessionEvent } from './manager.js';
@@ -76,7 +80,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-const newManager = () => new SandboxManager({ headed: true, dataDir: ROOT, disableXvfb: true, profileLocks: locks });
+const newManager = () =>
+  new SandboxManager({ headed: true, dataDir: ROOT, disableXvfb: true, profileLocks: locks });
 
 const collect = (m: SandboxManager) => {
   const events: SandboxSessionEvent[] = [];
@@ -112,7 +117,9 @@ describe('reconnectOrRestore', () => {
     expect(next.kind).toBe('restore');
     expect(next.sandbox).not.toBe(sandbox);
     expect(state.launches).toEqual([m.profileDir('ws-exit'), m.profileDir('ws-exit')]);
-    expect(events).toEqual([{ kind: 'restored', workspaceId: 'ws-exit', message: RESTORE_WARNING }]);
+    expect(events).toEqual([
+      { kind: 'restored', workspaceId: 'ws-exit', message: RESTORE_WARNING },
+    ]);
     expect(RESTORE_WARNING).toMatch(/tabs/i);
     await m.dispose();
   });
@@ -143,7 +150,9 @@ describe('reconnectOrRestore', () => {
     const m = newManager();
     const events = collect(m);
     mkdirSync(m.profileDir('ws-conc'), { recursive: true });
-    const results = await Promise.all([1, 2, 3, 4].map(() => m.reconnectOrRestore('ws-conc' as never)));
+    const results = await Promise.all(
+      [1, 2, 3, 4].map(() => m.reconnectOrRestore('ws-conc' as never)),
+    );
     expect(state.launches).toHaveLength(1);
     expect(new Set(results.map((r) => r.sandbox)).size).toBe(1);
     expect(results.every((r) => r.kind === 'restore')).toBe(true);
@@ -192,7 +201,9 @@ describe('reconnectOrRestore', () => {
     });
     off();
     await m.reconnectOrRestore('ws-l' as never);
-    await expect(m.reconnectOrRestore('ws-l' as never)).resolves.toMatchObject({ kind: 'reconnect' });
+    await expect(m.reconnectOrRestore('ws-l' as never)).resolves.toMatchObject({
+      kind: 'reconnect',
+    });
     expect(seen).toEqual([]);
     await m.dispose();
   });

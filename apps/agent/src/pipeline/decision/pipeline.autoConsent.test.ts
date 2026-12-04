@@ -62,7 +62,12 @@ describe('consent gate with autoConsent', () => {
   it('off (default): the planned Next under a terms notice is not clicked; the node pauses', async () => {
     const fake = xPage();
     const { agent } = makeAgent({ planner: [{ actions: [{ kind: 'click', ref: 'pmh2' }] }] });
-    const outcome = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, serviceName: 'X' }, 3);
+    const outcome = await agent.drive(
+      fake.sandbox,
+      brandProfile(),
+      { ...DRIVE_EXTRA, serviceName: 'X' },
+      3,
+    );
     expect(outcome.status).toBe('consentRequired');
     expect(fake.actions.filter((a) => a.ref === 'pmh2')).toEqual([]);
   });
@@ -85,7 +90,10 @@ describe('consent gate with autoConsent', () => {
     const { auto, extend } = withAutoLog();
     const base = makeAgent();
     const { agent, said, llm } = makeAgent({
-      planner: (call) => (call.index === 0 ? { actions: [{ kind: 'click', ref: 'pmh2' }] } : { actions: [], done: true }),
+      planner: (call) =>
+        call.index === 0
+          ? { actions: [{ kind: 'click', ref: 'pmh2' }] }
+          : { actions: [], done: true },
       options: { decisionLogger: extend(base.logger) },
     });
     const outcome = await agent.drive(
@@ -98,7 +106,11 @@ describe('consent gate with autoConsent', () => {
     expect(outcome.status).not.toBe('consentRequired');
     expect(fake.actions).toContainEqual({ kind: 'click', ref: 'pmh2' });
     expect(auto).toHaveLength(1);
-    expect(auto[0]![1]).toMatchObject({ label: 'Next', kind: 'button', pageKey: 'https://x.com/i/flow/signup' });
+    expect(auto[0]![1]).toMatchObject({
+      label: 'Next',
+      kind: 'button',
+      pageKey: 'https://x.com/i/flow/signup',
+    });
     expect(said).toContain(autoConsentChatText('X', 'Next', 'button'));
     expect(said.join('\n')).toContain("Accepted X's Terms of Service on your behalf");
     // The planner is told about the standing permission.
@@ -108,7 +120,10 @@ describe('consent gate with autoConsent', () => {
   it('on: a terms checkbox is ticked on every consent page of the drive (standing, not one-shot)', async () => {
     const fake = fakeSandbox({
       url: 'https://example.test/signup',
-      interactables: [inputItem('pmh3', 'I agree to the Terms', { inputType: 'checkbox' }), buttonItem('pmh2', 'Sign up')],
+      interactables: [
+        inputItem('pmh3', 'I agree to the Terms', { inputType: 'checkbox' }),
+        buttonItem('pmh2', 'Sign up'),
+      ],
       effects: {
         'click:pmh3': (s) => {
           s.items = [buttonItem('pmh2', 'Sign up')];
@@ -131,17 +146,32 @@ describe('consent gate with autoConsent', () => {
       { actions: [{ kind: 'click' as const, ref: 'pmh4' }] },
       { actions: [], done: true },
     ];
-    const { agent } = makeAgent({ planner: steps, options: { decisionLogger: extend(base.logger) } });
-    const outcome = await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, autoConsent: true }, 6);
+    const { agent } = makeAgent({
+      planner: steps,
+      options: { decisionLogger: extend(base.logger) },
+    });
+    const outcome = await agent.drive(
+      fake.sandbox,
+      brandProfile(),
+      { ...DRIVE_EXTRA, autoConsent: true },
+      6,
+    );
 
     expect(outcome.status).not.toBe('consentRequired');
     expect(fake.actions.map((a) => a.ref)).toEqual(['pmh3', 'pmh2', 'pmh4']);
-    expect(auto.map((a) => (a[1] as { label: string }).label)).toEqual(['I agree to the Terms', 'Sign up', 'Agree and join']);
+    expect(auto.map((a) => (a[1] as { label: string }).label)).toEqual([
+      'I agree to the Terms',
+      'Sign up',
+      'Agree and join',
+    ]);
   });
 
   it('on + goal=login: a create-account control is still never clicked', async () => {
     const fake = fakeSandbox({
-      interactables: [inputItem('pmh1', 'Email', { value: 'me@example.test' }), buttonItem('pmh2', 'Create account')],
+      interactables: [
+        inputItem('pmh1', 'Email', { value: 'me@example.test' }),
+        buttonItem('pmh2', 'Create account'),
+      ],
     });
     const { agent } = makeAgent({ planner: [{ actions: [{ kind: 'click', ref: 'pmh2' }] }] });
     const outcome = await agent.drive(
@@ -155,7 +185,10 @@ describe('consent gate with autoConsent', () => {
   });
 
   it('on: the generated password is still the only secret typed (not logged in clear)', async () => {
-    const fake = xPage([inputItem('pmh5', 'Password', { inputType: 'password' }), buttonItem('pmh2', 'Next')]);
+    const fake = xPage([
+      inputItem('pmh5', 'Password', { inputType: 'password' }),
+      buttonItem('pmh2', 'Next'),
+    ]);
     const { agent, records } = makeAgent({
       planner: (call) =>
         call.index === 0
@@ -164,7 +197,12 @@ describe('consent gate with autoConsent', () => {
             ? { actions: [{ kind: 'click', ref: 'pmh2' }] }
             : { actions: [], done: true },
     });
-    await agent.drive(fake.sandbox, brandProfile(), { ...DRIVE_EXTRA, serviceName: 'X', autoConsent: true }, 4);
+    await agent.drive(
+      fake.sandbox,
+      brandProfile(),
+      { ...DRIVE_EXTRA, serviceName: 'X', autoConsent: true },
+      4,
+    );
     expect(fake.actions).toEqual([
       { kind: 'fill', ref: 'pmh5', value: DRIVE_EXTRA.password },
       { kind: 'click', ref: 'pmh2' },
@@ -182,8 +220,18 @@ describe('planner prompt / input with autoConsent', () => {
       visibility: new Map(),
       blockerCandidates: [],
     } as never;
-    const on = JSON.parse(buildPlannerUserText({ env, facts: {}, ladderStep: 'click', goal: 'register', autoConsent: true }));
-    const off = JSON.parse(buildPlannerUserText({ env, facts: {}, ladderStep: 'click', goal: 'register' }));
+    const on = JSON.parse(
+      buildPlannerUserText({
+        env,
+        facts: {},
+        ladderStep: 'click',
+        goal: 'register',
+        autoConsent: true,
+      }),
+    );
+    const off = JSON.parse(
+      buildPlannerUserText({ env, facts: {}, ladderStep: 'click', goal: 'register' }),
+    );
     expect(on.autoConsent).toBe(true);
     expect('autoConsent' in off).toBe(false);
   });

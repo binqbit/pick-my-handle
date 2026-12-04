@@ -33,9 +33,19 @@
   }
 
   @keyframes ui-flame-dance {
-    0%, 100% { transform: scale(1, 1) rotate(0deg); opacity: 1; }
-    30% { transform: scale(0.94, 1.06) rotate(-4deg); opacity: 0.92; }
-    60% { transform: scale(1.04, 0.95) rotate(3deg); opacity: 0.97; }
+    0%,
+    100% {
+      transform: scale(1, 1) rotate(0deg);
+      opacity: 1;
+    }
+    30% {
+      transform: scale(0.94, 1.06) rotate(-4deg);
+      opacity: 0.92;
+    }
+    60% {
+      transform: scale(1.04, 0.95) rotate(3deg);
+      opacity: 0.97;
+    }
   }
 
   /* Reduced motion: a still flame inside a static arc. */

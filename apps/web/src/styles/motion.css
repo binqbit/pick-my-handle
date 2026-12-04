@@ -7,70 +7,139 @@
 
 @layer base {
   @keyframes m-fade-in {
-    from { opacity: 0; }
-    to { opacity: 1; }
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
   }
 
   @keyframes m-fade-out {
-    from { opacity: 1; }
-    to { opacity: 0; }
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
   }
 
   @keyframes m-rise-in {
-    from { opacity: 0; transform: translate3d(0, 12px, 0); }
-    to { opacity: 1; transform: none; }
+    from {
+      opacity: 0;
+      transform: translate3d(0, 12px, 0);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @keyframes m-scale-in {
-    from { opacity: 0; transform: scale(0.94); }
-    to { opacity: 1; transform: none; }
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
   }
 
   @keyframes m-blur-in {
-    from { opacity: 0; filter: blur(6px); }
-    to { opacity: 1; filter: none; }
+    from {
+      opacity: 0;
+      filter: blur(6px);
+    }
+    to {
+      opacity: 1;
+      filter: none;
+    }
   }
 
   @keyframes m-wipe-in {
-    from { clip-path: inset(0 100% 0 0); }
-    to { clip-path: inset(0 0 0 0); }
+    from {
+      clip-path: inset(0 100% 0 0);
+    }
+    to {
+      clip-path: inset(0 0 0 0);
+    }
   }
 
   /* Error shake: 2 cycles, 4px. Use with --d-base. */
   @keyframes m-shake {
-    0%, 100% { transform: none; }
-    12.5%, 62.5% { transform: translateX(-4px); }
-    37.5%, 87.5% { transform: translateX(4px); }
+    0%,
+    100% {
+      transform: none;
+    }
+    12.5%,
+    62.5% {
+      transform: translateX(-4px);
+    }
+    37.5%,
+    87.5% {
+      transform: translateX(4px);
+    }
   }
 
   /* Candle flicker: amplitude stays within 8%. Use with a cycle of at least 3s. */
   @keyframes m-flicker {
-    0%, 100% { opacity: 1; }
-    18% { opacity: 0.95; }
-    22% { opacity: 0.92; }
-    40% { opacity: 0.98; }
-    63% { opacity: 0.93; }
-    80% { opacity: 0.97; }
+    0%,
+    100% {
+      opacity: 1;
+    }
+    18% {
+      opacity: 0.95;
+    }
+    22% {
+      opacity: 0.92;
+    }
+    40% {
+      opacity: 0.98;
+    }
+    63% {
+      opacity: 0.93;
+    }
+    80% {
+      opacity: 0.97;
+    }
   }
 
   @keyframes m-breathe {
-    0%, 100% { transform: scale(1); opacity: 0.9; }
-    50% { transform: scale(1.06); opacity: 1; }
+    0%,
+    100% {
+      transform: scale(1);
+      opacity: 0.9;
+    }
+    50% {
+      transform: scale(1.06);
+      opacity: 1;
+    }
   }
 
   @keyframes m-spin {
-    to { transform: rotate(360deg); }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   @keyframes m-shimmer {
-    from { transform: translateX(-100%); }
-    to { transform: translateX(100%); }
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
   }
 
   /* Stroke draw-on for SVG sigils (paths with pathLength="1"). */
   @keyframes m-draw {
-    from { stroke-dashoffset: 1; }
-    to { stroke-dashoffset: 0; }
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
   }
 }
 
@@ -166,11 +235,17 @@
   }
 
   @keyframes m-vt-title-out {
-    to { opacity: 0; filter: blur(4px); }
+    to {
+      opacity: 0;
+      filter: blur(4px);
+    }
   }
 
   @keyframes m-vt-title-in {
-    from { opacity: 0; filter: blur(4px); }
+    from {
+      opacity: 0;
+      filter: blur(4px);
+    }
   }
 }
 
@@ -180,16 +255,24 @@
     --vt-scale-out: 1;
     --vt-scale-in: 1;
   }
-  :root[data-dir='fwd'] { --vt-dir: 1; }
-  :root[data-dir='back'] { --vt-dir: -1; }
+  :root[data-dir='fwd'] {
+    --vt-dir: 1;
+  }
+  :root[data-dir='back'] {
+    --vt-dir: -1;
+  }
   /* Non-linear jumps (unknown route): fade and a slight scale, no slide. */
   :root[data-dir='fade'] {
     --vt-scale-out: 0.985;
     --vt-scale-in: 1.015;
   }
 
-  :root[data-dir] .shell__page { view-transition-name: page; }
-  :root[data-dir] .ui-header { view-transition-name: chrome; }
+  :root[data-dir] .shell__page {
+    view-transition-name: page;
+  }
+  :root[data-dir] .ui-header {
+    view-transition-name: chrome;
+  }
   /* Legacy page headings; StageHeader titles carry `page-title` themselves. */
   :root[data-dir] .shell__page:not(:has(.ui-stage-header__title)) .pmh-page-title {
     view-transition-name: page-title;
@@ -200,13 +283,22 @@
    * transition animates it). `data-vt` is fixed at mount, so removing
    * `data-dir` later doesn't replay `pageIn`.
    */
-  .shell__page[data-vt] { animation: none; }
+  .shell__page[data-vt] {
+    animation: none;
+  }
   /* The marker's own slide would fight the shared-element morph. */
-  :root[data-dir] .journey__marker { transition: none; }
+  :root[data-dir] .journey__marker {
+    transition: none;
+  }
 
   /* Root holds only the backdrop and footer: swap it without a cross-fade. */
-  ::view-transition-old(root) { animation: none; opacity: 0; }
-  ::view-transition-new(root) { animation: none; }
+  ::view-transition-old(root) {
+    animation: none;
+    opacity: 0;
+  }
+  ::view-transition-new(root) {
+    animation: none;
+  }
 
   ::view-transition-group(page) {
     animation-duration: var(--d-slow);
@@ -221,8 +313,12 @@
 
   /* The header is persistent: show the live one, no morph. */
   ::view-transition-group(chrome),
-  ::view-transition-new(chrome) { animation: none; }
-  ::view-transition-old(chrome) { display: none; }
+  ::view-transition-new(chrome) {
+    animation: none;
+  }
+  ::view-transition-old(chrome) {
+    display: none;
+  }
 
   ::view-transition-group(journey-thumb) {
     animation-duration: var(--d-slow);
@@ -253,13 +349,29 @@
    * same way.
    */
   @media (prefers-reduced-motion: reduce) {
-    :root:not([data-motion='full'])::view-transition-group(*) { animation-duration: 0s; }
-    :root:not([data-motion='full'])::view-transition-old(*) { animation: m-fade-out 120ms linear both; }
-    :root:not([data-motion='full'])::view-transition-new(*) { animation: m-fade-in 120ms linear both; }
-    :root:not([data-motion='full']) .shell__page:not([data-vt]) { animation: m-fade-in 120ms linear both; }
+    :root:not([data-motion='full'])::view-transition-group(*) {
+      animation-duration: 0s;
+    }
+    :root:not([data-motion='full'])::view-transition-old(*) {
+      animation: m-fade-out 120ms linear both;
+    }
+    :root:not([data-motion='full'])::view-transition-new(*) {
+      animation: m-fade-in 120ms linear both;
+    }
+    :root:not([data-motion='full']) .shell__page:not([data-vt]) {
+      animation: m-fade-in 120ms linear both;
+    }
   }
-  :root[data-motion='reduce']::view-transition-group(*) { animation-duration: 0s; }
-  :root[data-motion='reduce']::view-transition-old(*) { animation: m-fade-out 120ms linear both; }
-  :root[data-motion='reduce']::view-transition-new(*) { animation: m-fade-in 120ms linear both; }
-  :root[data-motion='reduce'] .shell__page:not([data-vt]) { animation: m-fade-in 120ms linear both; }
+  :root[data-motion='reduce']::view-transition-group(*) {
+    animation-duration: 0s;
+  }
+  :root[data-motion='reduce']::view-transition-old(*) {
+    animation: m-fade-out 120ms linear both;
+  }
+  :root[data-motion='reduce']::view-transition-new(*) {
+    animation: m-fade-in 120ms linear both;
+  }
+  :root[data-motion='reduce'] .shell__page:not([data-vt]) {
+    animation: m-fade-in 120ms linear both;
+  }
 }

@@ -44,7 +44,10 @@ export class ChatResponder {
       return content && content.length > 0 ? content : context;
     } catch (e) {
       // eslint-disable-next-line no-console
-      console.warn('⚠️  chat reply failed, returning activity summary:', e instanceof Error ? e.message : e);
+      console.warn(
+        '⚠️  chat reply failed, returning activity summary:',
+        e instanceof Error ? e.message : e,
+      );
       return context;
     }
   }
@@ -59,5 +62,5 @@ const SYSTEM_PROMPT =
   'payment, or a login you have no credentials for.\n\n' +
   'Answer the user concisely and concretely about what you are doing, why a step is ' +
   'paused, or how they can help (e.g. "solve the CAPTCHA in the live view, then click ' +
-  "I'm done\"). Use the provided current-activity context. If they give a hint, acknowledge " +
+  'I\'m done"). Use the provided current-activity context. If they give a hint, acknowledge ' +
   'it. Keep replies short (1-4 sentences). Do not invent progress you have not made.';

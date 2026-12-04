@@ -29,7 +29,8 @@ const tokens = rootDeclarations(css);
 
 function hex(name: string): string {
   const value = tokens.get(name);
-  if (!value || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`${name} is not a 6-digit hex token: ${value}`);
+  if (!value || !/^#[0-9a-f]{6}$/i.test(value))
+    throw new Error(`${name} is not a 6-digit hex token: ${value}`);
   return value;
 }
 
@@ -59,7 +60,14 @@ function contrast(a: Rgb, b: Rgb): number {
 const ratio = (fg: string, bg: string) => contrast(toRgb(hex(fg)), toRgb(hex(bg)));
 
 // Surfaces text and UI can sit on (page floor up to raised card).
-const SURFACES = ['--void-950', '--void-900', '--void-850', '--void-800', '--void-700', '--void-600'];
+const SURFACES = [
+  '--void-950',
+  '--void-900',
+  '--void-850',
+  '--void-800',
+  '--void-700',
+  '--void-600',
+];
 
 // Tokens the design uses as body-size text colours on dark surfaces.
 const TEXT = [
@@ -109,7 +117,11 @@ describe('WCAG contrast helper', () => {
   });
 
   it('is symmetric and bounded in [1, 21]', () => {
-    const rgb = fc.tuple(fc.integer({ min: 0, max: 255 }), fc.integer({ min: 0, max: 255 }), fc.integer({ min: 0, max: 255 }));
+    const rgb = fc.tuple(
+      fc.integer({ min: 0, max: 255 }),
+      fc.integer({ min: 0, max: 255 }),
+      fc.integer({ min: 0, max: 255 }),
+    );
     fc.assert(
       fc.property(rgb, rgb, (a, b) => {
         const c = contrast(a, b);
@@ -127,7 +139,8 @@ describe('WCAG contrast helper', () => {
  */
 describe('Property 13: Contrast (tokens.css)', () => {
   it('declares every palette token used below as hex', () => {
-    for (const name of new Set([...SURFACES, ...LARGE_TEXT, ...UI_BOUNDARIES])) expect(() => hex(name)).not.toThrow();
+    for (const name of new Set([...SURFACES, ...LARGE_TEXT, ...UI_BOUNDARIES]))
+      expect(() => hex(name)).not.toThrow();
   });
 
   it('every text token reaches 4.5:1 on every surface', () => {
@@ -147,7 +160,8 @@ describe('Property 13: Contrast (tokens.css)', () => {
   });
 
   it('every UI boundary accent reaches 3:1 on every surface', () => {
-    for (const [fg, bg] of pairs(UI_BOUNDARIES)) expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
+    for (const [fg, bg] of pairs(UI_BOUNDARIES))
+      expect(ratio(fg, bg), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
   });
 
   it('--ink-500 and --state-unverified reach 4.5:1 on --void-700', () => {
@@ -159,7 +173,16 @@ describe('Property 13: Contrast (tokens.css)', () => {
 describe('scale tokens (tokens.css)', () => {
   it('spacing tokens --s-1..--s-8 are positive integer multiples of 4px', () => {
     const spacing = [...tokens].filter(([name]) => /^--s-\d+$/.test(name));
-    expect(spacing.map(([name]) => name)).toEqual(['--s-1', '--s-2', '--s-3', '--s-4', '--s-5', '--s-6', '--s-7', '--s-8']);
+    expect(spacing.map(([name]) => name)).toEqual([
+      '--s-1',
+      '--s-2',
+      '--s-3',
+      '--s-4',
+      '--s-5',
+      '--s-6',
+      '--s-7',
+      '--s-8',
+    ]);
     for (const [name, value] of spacing) {
       const m = /^(\d+)px$/.exec(value);
       expect(m, `${name}: ${value}`).not.toBeNull();
@@ -171,7 +194,8 @@ describe('scale tokens (tokens.css)', () => {
   it('duration tokens strictly increase from --d-instant to --d-ritual', () => {
     const order = ['--d-instant', '--d-fast', '--d-base', '--d-slow', '--d-ritual'];
     const values = order.map(ms);
-    for (let i = 1; i < values.length; i++) expect(values[i], order[i]).toBeGreaterThan(values[i - 1]!);
+    for (let i = 1; i < values.length; i++)
+      expect(values[i], order[i]).toBeGreaterThan(values[i - 1]!);
   });
 
   it('--stagger is positive and --stagger-max is at least --stagger', () => {

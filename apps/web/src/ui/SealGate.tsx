@@ -205,7 +205,8 @@ export function SealGate({
     startFx(setCracking);
   };
 
-  const describedBy = cx(disabled && disabledReason != null && reasonId, description != null && descId) || undefined;
+  const describedBy =
+    cx(disabled && disabledReason != null && reasonId, description != null && descId) || undefined;
   const ringStyle: CSSProperties = {
     strokeDasharray: RING_C,
     strokeDashoffset: RING_C * (1 - (confirmed ? 1 : progress)),

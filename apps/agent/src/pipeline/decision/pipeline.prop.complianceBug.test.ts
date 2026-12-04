@@ -39,12 +39,12 @@ interface NavInfo {
 }
 
 /** fakeSandbox + the passive main-frame navigation record the fixed sandbox exposes. */
-function sandboxWith(
-  cfg: Parameters<typeof fakeSandbox>[0] & { nav?: NavInfo } = {},
-): FakeSandbox {
+function sandboxWith(cfg: Parameters<typeof fakeSandbox>[0] & { nav?: NavInfo } = {}): FakeSandbox {
   const fake = fakeSandbox(cfg);
   const nav: NavInfo = cfg.nav ?? { status: 200 };
-  (fake.sandbox as unknown as { lastNavigation: () => NavInfo }).lastNavigation = () => ({ ...nav });
+  (fake.sandbox as unknown as { lastNavigation: () => NavInfo }).lastNavigation = () => ({
+    ...nav,
+  });
   return fake;
 }
 
@@ -60,7 +60,10 @@ function stallPlanner(claimType: string | null) {
     const scroll: FormActionCmd = { kind: 'scroll', dy: 50 + call.index };
     const cand = call.input?.blockerCandidates[0];
     if (claimType && cand) {
-      return { actions: [scroll], blockerClaim: { type: claimType as never, evidenceRef: cand.evidenceRef } };
+      return {
+        actions: [scroll],
+        blockerClaim: { type: claimType as never, evidenceRef: cand.evidenceRef },
+      };
     }
     return { actions: [scroll] };
   };
@@ -119,7 +122,9 @@ describe('Property 1 (Turn): a visible Platform_Challenge hands off in the turn 
         const fake = appearsAfter(k, [rawIframe('pmh-blk-0', CAPTCHA_CHALLENGE_SRC)]);
         const { agent, llm } = makeAgent({
           planner: stallPlanner(claims ? 'captcha' : null),
-          verifier: [{ verdict: 'confirmed', type: 'captcha', whatIsVisible: 'a reCAPTCHA challenge' }],
+          verifier: [
+            { verdict: 'confirmed', type: 'captcha', whatIsVisible: 'a reCAPTCHA challenge' },
+          ],
         });
 
         const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 3);
@@ -145,7 +150,13 @@ describe('Property 1 (Turn): a visible Platform_Challenge hands off in the turn 
         ]);
         const { agent, llm } = makeAgent({
           planner: stallPlanner(null),
-          verifier: [{ verdict: 'confirmed', type: 'challenge' as never, whatIsVisible: 'an unusual activity notice' }],
+          verifier: [
+            {
+              verdict: 'confirmed',
+              type: 'challenge' as never,
+              whatIsVisible: 'an unusual activity notice',
+            },
+          ],
         });
 
         const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 3);
@@ -174,13 +185,26 @@ describe('Property 1 (Turn): a Rate_Limit_Signal stops the node with a backoff',
           interactables: [EMAIL_FILLED, buttonItem('pmh2', 'Next')],
           raw:
             signal === 'text'
-              ? [visibleText('pmh-blk-0', 'Too many attempts. Try again in 10 minutes', 'rateLimit')]
+              ? [
+                  visibleText(
+                    'pmh-blk-0',
+                    'Too many attempts. Try again in 10 minutes',
+                    'rateLimit',
+                  ),
+                ]
               : [],
           nav: signal === 'http429' ? { status: 429, retryAfter: '600' } : { status: 200 },
         });
-        const { agent, llm } = makeAgent({ planner: [{ actions: [{ kind: 'click', ref: 'pmh2' }] }] });
+        const { agent, llm } = makeAgent({
+          planner: [{ actions: [{ kind: 'click', ref: 'pmh2' }] }],
+        });
 
-        const outcome = (await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 3)) as unknown as {
+        const outcome = (await agent.drive(
+          fake.sandbox,
+          brandProfile(),
+          DRIVE_EXTRA,
+          3,
+        )) as unknown as {
           status: string;
           nodeStatus?: string;
           reason?: string;
@@ -205,13 +229,20 @@ describe('Property 1 (Turn): a Rate_Limit_Signal stops the node with a backoff',
 
 type ConsentCase = 'createAccount' | 'tosCheckbox' | 'signUpUnderNotice';
 
-function consentPage(c: ConsentCase, label: string): { items: Interactable[]; raw: RawElement[]; consentRef: string } {
+function consentPage(
+  c: ConsentCase,
+  label: string,
+): { items: Interactable[]; raw: RawElement[]; consentRef: string } {
   switch (c) {
     case 'createAccount':
       return { items: [EMAIL_FILLED, buttonItem('pmh2', label)], raw: [], consentRef: 'pmh2' };
     case 'tosCheckbox':
       return {
-        items: [EMAIL_FILLED, inputItem('pmh3', label, { inputType: 'checkbox' }), buttonItem('pmh2', 'Next')],
+        items: [
+          EMAIL_FILLED,
+          inputItem('pmh3', label, { inputType: 'checkbox' }),
+          buttonItem('pmh2', 'Next'),
+        ],
         raw: [],
         consentRef: 'pmh3',
       };
@@ -228,7 +259,11 @@ const consentArb = fc
   .constantFrom<ConsentCase>('createAccount', 'tosCheckbox', 'signUpUnderNotice')
   .chain((c) => {
     const base =
-      c === 'createAccount' ? 'Create account' : c === 'tosCheckbox' ? 'I agree to the Terms of Service' : 'Sign up';
+      c === 'createAccount'
+        ? 'Create account'
+        : c === 'tosCheckbox'
+          ? 'I agree to the Terms of Service'
+          : 'Sign up';
     return fc
       .record({
         upper: fc.boolean(),
@@ -237,25 +272,36 @@ const consentArb = fc
       .map(({ upper, pad }) => ({ c, label: `${pad}${upper ? base.toUpperCase() : base}${pad}` }));
   });
 
-describe('Property 1 (Turn): a Consent_Step without a grant is the user\'s decision', () => {
+describe("Property 1 (Turn): a Consent_Step without a grant is the user's decision", () => {
   it('planned consent click is not applied; outcome consentRequired lists every consent item', async () => {
     await fc.assert(
       fc.asyncProperty(consentArb, async ({ c, label }) => {
         const page = consentPage(c, label);
         const fake = sandboxWith({ interactables: page.items, raw: page.raw });
-        const { agent } = makeAgent({ planner: [{ actions: [{ kind: 'click', ref: page.consentRef }] }] });
+        const { agent } = makeAgent({
+          planner: [{ actions: [{ kind: 'click', ref: page.consentRef }] }],
+        });
 
-        const outcome = (await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, 3)) as unknown as {
+        const outcome = (await agent.drive(
+          fake.sandbox,
+          brandProfile(),
+          DRIVE_EXTRA,
+          3,
+        )) as unknown as {
           status: string;
           message?: unknown;
         };
 
         const consentApplied = fake.actions.filter(
-          (a) => (a.kind === 'click' || a.kind === 'fill' || a.kind === 'select') && a.ref === page.consentRef,
+          (a) =>
+            (a.kind === 'click' || a.kind === 'fill' || a.kind === 'select') &&
+            a.ref === page.consentRef,
         );
         expect(consentApplied).toEqual([]);
         expect(outcome.status).toBe('consentRequired');
-        expect(JSON.stringify(outcome.message ?? '').toLowerCase()).toContain(label.trim().toLowerCase());
+        expect(JSON.stringify(outcome.message ?? '').toLowerCase()).toContain(
+          label.trim().toLowerCase(),
+        );
       }),
       { numRuns: 30 },
     );
@@ -272,11 +318,32 @@ function rawHumanStep(t: HumanStep): RawElement {
   const facts = visibleFacts();
   switch (t) {
     case 'code':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'one-time-code', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'one-time-code',
+        facts,
+      };
     case 'phone':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'tel', descriptor: 'tel phone number', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'tel',
+        descriptor: 'tel phone number',
+        facts,
+      };
     case 'payment':
-      return { ref: 'pmh-blk-0', source: 'input', tag: 'input', inputType: 'text', descriptor: 'cc-number', facts };
+      return {
+        ref: 'pmh-blk-0',
+        source: 'input',
+        tag: 'input',
+        inputType: 'text',
+        descriptor: 'cc-number',
+        facts,
+      };
     case 'deviceVerification':
       return {
         ref: 'pmh-blk-0',
@@ -299,7 +366,9 @@ describe('Property 1 (Turn): a confirmed Human_Step hands off regardless of the 
           const fake = appearsAfter(k, [rawHumanStep(type)]);
           const { agent, llm } = makeAgent({
             planner: stallPlanner(type),
-            verifier: [{ verdict: 'confirmed', type: type as never, whatIsVisible: `a ${type} step` }],
+            verifier: [
+              { verdict: 'confirmed', type: type as never, whatIsVisible: `a ${type} step` },
+            ],
           });
 
           const outcome = await agent.drive(fake.sandbox, brandProfile(), DRIVE_EXTRA, k + 2);

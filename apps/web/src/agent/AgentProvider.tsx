@@ -94,14 +94,19 @@ export function AgentProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  return <AgentContext.Provider value={{ status, send, subscribe }}>{children}</AgentContext.Provider>;
+  return (
+    <AgentContext.Provider value={{ status, send, subscribe }}>{children}</AgentContext.Provider>
+  );
 }
 
 /**
  * Hook over the shared agent connection. Optionally pass an event handler to
  * receive every agent event; it's kept current across renders.
  */
-export function useAgent(onEvent?: Listener): { status: AgentStatus; send: (msg: UiToAgent) => void } {
+export function useAgent(onEvent?: Listener): {
+  status: AgentStatus;
+  send: (msg: UiToAgent) => void;
+} {
   const ctx = useContext(AgentContext);
   if (!ctx) throw new Error('useAgent must be used within AgentProvider');
 

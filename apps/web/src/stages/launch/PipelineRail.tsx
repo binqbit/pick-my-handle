@@ -24,7 +24,10 @@ function measure(grid: HTMLElement): Point[] {
 }
 
 function samePoints(a: Point[], b: Point[]): boolean {
-  return a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i]!.x) < 0.5 && Math.abs(p.y - b[i]!.y) < 0.5);
+  return (
+    a.length === b.length &&
+    a.every((p, i) => Math.abs(p.x - b[i]!.x) < 0.5 && Math.abs(p.y - b[i]!.y) < 0.5)
+  );
 }
 
 /**
@@ -60,8 +63,11 @@ export function PipelineRail({ gridRef, orderKey, activeIndex }: PipelineRailPro
     lengths.push(lengths[i - 1]! + Math.hypot(b.x - a.x, b.y - a.y));
   }
   const total = lengths[lengths.length - 1]!;
-  const lit = activeIndex >= 0 && total > 0 ? lengths[Math.min(activeIndex, points.length - 1)]! / total : 0;
-  const d = points.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join(' ');
+  const lit =
+    activeIndex >= 0 && total > 0 ? lengths[Math.min(activeIndex, points.length - 1)]! / total : 0;
+  const d = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+    .join(' ');
   const wisp = activeIndex >= 0 ? points[Math.min(activeIndex, points.length - 1)] : undefined;
 
   return (

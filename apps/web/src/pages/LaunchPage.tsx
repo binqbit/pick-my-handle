@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { usePageTransition } from '../motion/usePageTransition.js';
 import type { AgentToUi, PipelineNodeView } from '@pmh/core';
 import { useAgent } from '../agent/useAgent.js';
@@ -21,16 +29,28 @@ import {
   useToast,
   type LiveViewMode,
 } from '../ui';
-import { isMovable, mouseDrop, reorderSession, type ReorderSessionState } from '../stages/launch/reorder.js';
+import {
+  isMovable,
+  mouseDrop,
+  reorderSession,
+  type ReorderSessionState,
+} from '../stages/launch/reorder.js';
 import { detectNewNeedsHuman } from '../stages/launch/attention.js';
 import { PipelineRail } from '../stages/launch/PipelineRail.js';
 import '../stages/launch/launch.css';
 
 /** Statuses where the agent is on a node; the first such node is "active" (rail + wisp). */
-const ACTIVE_STATUSES = new Set<PipelineNodeView['status']>(['working', 'opening', 'waitingForAgent', 'needsHuman']);
+const ACTIVE_STATUSES = new Set<PipelineNodeView['status']>([
+  'working',
+  'opening',
+  'waitingForAgent',
+  'needsHuman',
+]);
 
 function cssId(id: string): string {
-  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(id) : id.replace(/["\\]/g, '\\$&');
+  return typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+    ? CSS.escape(id)
+    : id.replace(/["\\]/g, '\\$&');
 }
 
 /** Done / total as a small ring gauge (decorative; the count beside it is the text). */
@@ -75,7 +95,10 @@ export function LaunchPage() {
     (e: AgentToUi) => {
       if (e.type === 'pipeline') {
         setNodes(e.nodes);
-        if (e.nodes.length > 0) { setLaunched(true); launchedRef.current = true; } // a running pipeline exists
+        if (e.nodes.length > 0) {
+          setLaunched(true);
+          launchedRef.current = true;
+        } // a running pipeline exists
       }
       if (e.type === 'pipelineNode') {
         setLaunched(true);
@@ -145,7 +168,9 @@ export function LaunchPage() {
   useLayoutEffect(() => {
     const id = refocusId.current;
     if (!id) return;
-    const grip = document.querySelector<HTMLElement>(`[data-node-id="${cssId(id)}"] .ui-pipe__grip`);
+    const grip = document.querySelector<HTMLElement>(
+      `[data-node-id="${cssId(id)}"] .ui-pipe__grip`,
+    );
     if (grip && document.activeElement !== grip) grip.focus({ preventScroll: true });
     if (!session) refocusId.current = null;
   }, [nodes, session]);
@@ -183,13 +208,19 @@ export function LaunchPage() {
           stage="launch"
           title="Preparation needed"
           text="Set up the foundations — profile, primary email, and (if claiming domains) the registrar."
-          action={{ label: 'Go to preparation', icon: 'prepare', onClick: () => navigate('/prepare') }}
+          action={{
+            label: 'Go to preparation',
+            icon: 'prepare',
+            onClick: () => navigate('/prepare'),
+          }}
         />
       </div>
     );
   }
 
-  const services = plan.services.filter((s) => s.willAttempt && !s.service.startsWith('domain:')).map((s) => s.service);
+  const services = plan.services
+    .filter((s) => s.willAttempt && !s.service.startsWith('domain:'))
+    .map((s) => s.service);
   const domains = plan.services
     .filter((s) => s.willAttempt && s.service.startsWith('domain:'))
     .map((s) => `${plan.name}.${s.service.slice(7)}`);
@@ -245,12 +276,17 @@ export function LaunchPage() {
       await navigator.clipboard.writeText(AGENT_START_COMMAND);
       toast.show({ kind: 'success', message: `Copied “${AGENT_START_COMMAND}”`, durationMs: 2500 });
     } catch {
-      toast.show({ kind: 'error', message: 'Could not copy. Select the command and copy it manually.' });
+      toast.show({
+        kind: 'error',
+        message: 'Could not copy. Select the command and copy it manually.',
+      });
     }
   };
 
   const modeFor = (viewKey: string): LiveViewMode =>
-    (controlModes[viewKey] ?? controlModes[`service:${viewKey}`]) === 'manual' ? 'control' : 'watch';
+    (controlModes[viewKey] ?? controlModes[`service:${viewKey}`]) === 'manual'
+      ? 'control'
+      : 'watch';
 
   const doneCount = nodes.filter((n) => n.status === 'done').length;
   const allDone = nodes.length > 0 && doneCount === nodes.length;
@@ -266,8 +302,9 @@ export function LaunchPage() {
   const subtitle = (
     <>
       Foundation-first: the agent sets up your <strong>email</strong>
-      {domains.length > 0 ? ' and registrar' : ''}, then registers each service in priority order. Sessions run
-      on the backend — watch any one live and take control when needed. Agent is <strong>{status}</strong>.
+      {domains.length > 0 ? ' and registrar' : ''}, then registers each service in priority order.
+      Sessions run on the backend — watch any one live and take control when needed. Agent is{' '}
+      <strong>{status}</strong>.
     </>
   );
 
@@ -305,7 +342,9 @@ export function LaunchPage() {
                 {online ? (
                   startButton
                 ) : (
-                  <Tooltip content="The agent is offline. Start it in a terminal, then try again.">{startButton}</Tooltip>
+                  <Tooltip content="The agent is offline. Start it in a terminal, then try again.">
+                    {startButton}
+                  </Tooltip>
                 )}
               </Magnetic>
               <span className="launch-chip">
@@ -322,7 +361,9 @@ export function LaunchPage() {
                   aria-label={`Copy command: ${AGENT_START_COMMAND}`}
                 >
                   <code>{AGENT_START_COMMAND}</code>
-                  <span className="launch-cmd__hint" aria-hidden="true">Copy</span>
+                  <span className="launch-cmd__hint" aria-hidden="true">
+                    Copy
+                  </span>
                 </button>
               </p>
             )}
@@ -354,7 +395,11 @@ export function LaunchPage() {
               <section className="launch-complete" aria-labelledby="launch-complete-title">
                 <div className="launch-complete__lanterns" aria-hidden="true">
                   {nodes.map((n, i) => (
-                    <span key={n.nodeId} className="launch-lantern" style={{ '--i': i } as CSSProperties}>
+                    <span
+                      key={n.nodeId}
+                      className="launch-lantern"
+                      style={{ '--i': i } as CSSProperties}
+                    >
                       <Icon name="lantern" size={26} />
                     </span>
                   ))}
@@ -362,7 +407,9 @@ export function LaunchPage() {
                 <h2 id="launch-complete-title" className="launch-complete__title">
                   The circle is complete
                 </h2>
-                <p className="launch-complete__text">Every registration is done. Next, dress the vessel.</p>
+                <p className="launch-complete__text">
+                  Every registration is done. Next, dress the vessel.
+                </p>
                 <Magnetic>
                   <Button variant="primary" size="lg" onClick={() => navigate('/brand')}>
                     Continue to Brand →
@@ -394,10 +441,17 @@ export function LaunchPage() {
                       onStop: stopAgent,
                       onContinue: continueAgent,
                       onResume: (mode) => resume(n.nodeId, mode),
-                      onDragStart: () => { dragId.current = n.nodeId; },
-                      onDragOver: () => { if (dragOverId !== n.nodeId) setDragOverId(n.nodeId); },
+                      onDragStart: () => {
+                        dragId.current = n.nodeId;
+                      },
+                      onDragOver: () => {
+                        if (dragOverId !== n.nodeId) setDragOverId(n.nodeId);
+                      },
                       onDrop: () => onDrop(i),
-                      onDragEnd: () => { dragId.current = null; setDragOverId(null); },
+                      onDragEnd: () => {
+                        dragId.current = null;
+                        setDragOverId(null);
+                      },
                       onGripKeyDown: (e) => onGripKeyDown(n.nodeId, e),
                     }}
                   >

@@ -30,13 +30,11 @@ const configArb: fc.Arbitrary<ScenarioConfig> = fc.record(
 );
 
 /** Base config plus a set of factors forced to differ in the second config. */
-const pairArb = fc
-  .tuple(configArb, fc.subarray([...COMPARISON_FACTORS]))
-  .map(([a, changed]) => {
-    const b: ScenarioConfig = { ...a };
-    for (const f of changed) b[f] = `${a[f]}__changed`;
-    return { a, b, changed };
-  });
+const pairArb = fc.tuple(configArb, fc.subarray([...COMPARISON_FACTORS])).map(([a, changed]) => {
+  const b: ScenarioConfig = { ...a };
+  for (const f of changed) b[f] = `${a[f]}__changed`;
+  return { a, b, changed };
+});
 
 const driverNameArb = fc.oneof(
   fc.constantFrom(...SUPPORTED_BROWSER_DRIVERS),
@@ -80,25 +78,21 @@ describe('Property 20: scenario comparison and driver names', () => {
 
   it('driver name accepted iff in supported set; rejection leaves previous driver unchanged', () => {
     fc.assert(
-      fc.property(
-        fc.constantFrom(...SUPPORTED_BROWSER_DRIVERS),
-        driverNameArb,
-        (initial, name) => {
-          const supported = (SUPPORTED_BROWSER_DRIVERS as readonly string[]).includes(name);
-          expect(isSupportedDriver(name)).toBe(supported);
-          expect(matrixIsSupportedDriver(name)).toBe(SUPPORTED_DRIVER_NAMES.includes(name));
-          expect(matrixIsSupportedDriver(name)).toBe(supported);
+      fc.property(fc.constantFrom(...SUPPORTED_BROWSER_DRIVERS), driverNameArb, (initial, name) => {
+        const supported = (SUPPORTED_BROWSER_DRIVERS as readonly string[]).includes(name);
+        expect(isSupportedDriver(name)).toBe(supported);
+        expect(matrixIsSupportedDriver(name)).toBe(SUPPORTED_DRIVER_NAMES.includes(name));
+        expect(matrixIsSupportedDriver(name)).toBe(supported);
 
-          const sel = new BrowserDriverSelection(initial);
-          if (supported) {
-            expect(sel.select(name)).toBe(name);
-            expect(sel.name).toBe(name);
-          } else {
-            expect(() => sel.select(name)).toThrow(UnsupportedDriverError);
-            expect(sel.name).toBe(initial);
-          }
-        },
-      ),
+        const sel = new BrowserDriverSelection(initial);
+        if (supported) {
+          expect(sel.select(name)).toBe(name);
+          expect(sel.name).toBe(name);
+        } else {
+          expect(() => sel.select(name)).toThrow(UnsupportedDriverError);
+          expect(sel.name).toBe(initial);
+        }
+      }),
       { numRuns: 100 },
     );
   });
