@@ -119,16 +119,16 @@ async function setup(
   return socket;
 }
 
-const startBtn = () => screen.getByRole('button', { name: 'Запустити Brand setup' });
+const startBtn = () => screen.getByRole('button', { name: 'Start brand setup' });
 const fillDescription = (text = 'Нічна сова — студія нічних ідей') =>
-  fireEvent.change(screen.getByLabelText('Опис'), { target: { value: text } });
+  fireEvent.change(screen.getByLabelText('Description'), { target: { value: text } });
 const startMsgs = (s: FakeSocket) => s.sent.filter((m) => m.type === 'startBrandSetup');
 
 describe('BrandPage', () => {
   it('shows the locked state with a link to /launch when no account is done', async () => {
     await setup([node('github', 'GitHub', 'working')]);
     expect(screen.getByText('Locked')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Перейти до реєстрації' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Go to registration' }));
     expect(screen.getByText('Launch stage')).toBeInTheDocument();
   });
 
@@ -140,8 +140,8 @@ describe('BrandPage', () => {
 
   it('renders the form and one checkbox per done account', async () => {
     await setup();
-    expect(screen.getByLabelText('Опис')).toBeInTheDocument();
-    expect(screen.getByLabelText(/Посилання/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Description')).toBeInTheDocument();
+    expect(screen.getByLabelText(/Links/)).toBeInTheDocument();
     expect(screen.getByRole('checkbox', { name: 'GitHub' })).toBeChecked();
     expect(screen.getByRole('checkbox', { name: 'npm' })).toBeChecked();
   });
@@ -149,11 +149,11 @@ describe('BrandPage', () => {
   it('keeps start disabled and links the description error for invalid input', async () => {
     await setup();
     fillDescription('x'.repeat(501));
-    const field = screen.getByLabelText('Опис');
+    const field = screen.getByLabelText('Description');
     expect(field).toHaveAttribute('aria-invalid', 'true');
     expect(field.getAttribute('aria-describedby')).toBeTruthy();
     expect(document.getElementById(field.getAttribute('aria-describedby')!)).toHaveTextContent(
-      /задовгий/,
+      /Description is too long/,
     );
     expect(startBtn()).toBeDisabled();
   });
@@ -161,25 +161,25 @@ describe('BrandPage', () => {
   it('flags a disallowed link next to the links field', async () => {
     await setup();
     fillDescription();
-    fireEvent.change(screen.getByLabelText(/Посилання/), {
+    fireEvent.change(screen.getByLabelText(/Links/), {
       target: { value: 'ftp://example.com' },
     });
-    expect(screen.getByLabelText(/Посилання/)).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText(/Links/)).toHaveAttribute('aria-invalid', 'true');
     expect(startBtn()).toBeDisabled();
   });
 
   it('requires avatar approval, and a change resets it', async () => {
     await setup();
     fillDescription();
-    fireEvent.click(screen.getByLabelText('Згенерувати'));
-    const approve = await screen.findByRole('checkbox', { name: /Схвалюю цей аватар/ });
+    fireEvent.click(screen.getByLabelText('Generate'));
+    const approve = await screen.findByRole('checkbox', { name: /I approve this avatar/ });
     await waitFor(() => expect(approve).toBeEnabled());
     expect(startBtn()).toBeDisabled();
     fireEvent.click(approve);
     expect(approve).toBeChecked();
-    fireEvent.click(screen.getByRole('button', { name: 'Інший варіант' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Another variant' }));
     await waitFor(() =>
-      expect(screen.getByRole('checkbox', { name: /Схвалюю цей аватар/ })).not.toBeChecked(),
+      expect(screen.getByRole('checkbox', { name: /I approve this avatar/ })).not.toBeChecked(),
     );
   });
 
@@ -188,9 +188,9 @@ describe('BrandPage', () => {
     // flip the shared connection offline
     act(() => FakeSocket.last!.onclose?.());
     fillDescription();
-    fireEvent.click(screen.getByLabelText('Без аватара'));
-    expect(screen.getByRole('alert')).toHaveTextContent(/Агент не підключений/);
-    expect(screen.getByLabelText('Опис')).toBeEnabled();
+    fireEvent.click(screen.getByLabelText('No avatar'));
+    expect(screen.getByRole('alert')).toHaveTextContent(/The agent is not connected/);
+    expect(screen.getByLabelText('Description')).toBeEnabled();
     expect(startBtn()).toBeDisabled();
   });
 
@@ -198,7 +198,7 @@ describe('BrandPage', () => {
     const socket = await setup();
     fillDescription();
     fireEvent.click(screen.getByRole('checkbox', { name: 'npm' }));
-    fireEvent.click(screen.getByLabelText('Без аватара'));
+    fireEvent.click(screen.getByLabelText('No avatar'));
     await waitFor(() => expect(startBtn()).toBeEnabled());
     fireEvent.click(startBtn());
     const [msg] = startMsgs(socket);
@@ -233,17 +233,17 @@ describe('BrandPage', () => {
       instructions: 'Увійдіть у live view',
     });
     expect(screen.getByText('Заповнюю профіль')).toBeInTheDocument();
-    expect(screen.getByText('Потрібна ваша участь')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Зупинити' }));
+    expect(screen.getByText('Needs your help')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     expect(socket.sent).toContainEqual({ type: 'abort', taskId: 'brand:github' });
-    fireEvent.click(screen.getByRole('button', { name: 'Готово' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(socket.sent).toContainEqual({ type: 'userCompleted', taskId: 'brand:github' });
   });
 
   it('allows a re-run for a failed account only', async () => {
     const socket = await setup();
     fillDescription();
-    fireEvent.click(screen.getByLabelText('Без аватара'));
+    fireEvent.click(screen.getByLabelText('No avatar'));
     socket.emit({
       type: 'status',
       service: 'github',
@@ -251,17 +251,17 @@ describe('BrandPage', () => {
       value: 'failed',
       source: { kind: 'platform', via: 'browser' },
     });
-    const retry = screen.getByRole('button', { name: 'Повторити' });
+    const retry = screen.getByRole('button', { name: 'Retry' });
     await waitFor(() => expect(retry).toBeEnabled());
     fireEvent.click(retry);
     expect(startMsgs(socket).at(-1)).toMatchObject({ viewKeys: ['github'] });
-    expect(screen.getAllByRole('button', { name: 'Повторити' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1);
   });
 
   it('revokes the previous object URL when a custom avatar is replaced', async () => {
     await setup();
-    fireEvent.click(screen.getByLabelText('Завантажити'));
-    const input = await screen.findByLabelText(/Файл PNG або JPEG/);
+    fireEvent.click(screen.getByLabelText('Upload'));
+    const input = await screen.findByLabelText(/PNG or JPEG file/);
     const png = (name: string) =>
       new File([new Uint8Array([1, 2, 3])], name, { type: 'image/png' });
     fireEvent.change(input, { target: { files: [png('a.png')] } });
@@ -274,12 +274,12 @@ describe('BrandPage', () => {
 
   it('rejects an unsupported avatar file with an announced error', async () => {
     await setup();
-    fireEvent.click(screen.getByLabelText('Завантажити'));
-    const input = await screen.findByLabelText(/Файл PNG або JPEG/);
+    fireEvent.click(screen.getByLabelText('Upload'));
+    const input = await screen.findByLabelText(/PNG or JPEG file/);
     fireEvent.change(input, {
       target: { files: [new File(['x'], 'a.gif', { type: 'image/gif' })] },
     });
-    expect(await screen.findByRole('alert')).toHaveTextContent(/PNG або JPEG/);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/PNG or JPEG/);
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 });
