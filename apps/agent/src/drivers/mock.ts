@@ -24,7 +24,7 @@ export class MockAgentDriver implements AgentDriver {
         break;
       case 'resume':
         // In the mock, resume simply re-announces readiness; real driver reloads storageState.
-        send({ type: 'agentReady', version: 'mock-0.1.0' });
+        send({ type: 'agentReady', version: 'mock-1.0.0' });
         break;
       case 'userCompleted':
         await this.finishAfterHuman(msg.taskId, send);

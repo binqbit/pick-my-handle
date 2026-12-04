@@ -197,7 +197,7 @@ function AppShell() {
           <span className="shell__footer-sep" aria-hidden="true" />
           <span>Runs on your machine. Secrets never leave it.</span>
           <span className="shell__footer-sep" aria-hidden="true" />
-          <span className="shell__footer-version">v0.1.0</span>
+          <span className="shell__footer-version">v1.0.0</span>
         </div>
       </footer>
 
