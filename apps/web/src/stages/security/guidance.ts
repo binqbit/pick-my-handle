@@ -31,28 +31,28 @@ export interface SecurityGuidance {
 const ITEMS: Record<SecurityItemId, Omit<SecurityItem, 'required'>> = {
   twoFactor: {
     id: 'twoFactor',
-    title: 'Увімкнути двофакторну автентифікацію',
-    hint: 'Надайте перевагу застосунку-автентифікатору або ключу безпеки замість SMS.',
+    title: 'Enable two-factor authentication',
+    hint: 'Prefer an authenticator app or a security key over SMS.',
   },
   recovery: {
     id: 'recovery',
-    title: 'Налаштувати відновлення доступу',
-    hint: 'Додайте резервну пошту або інший спосіб відновлення, який ви контролюєте.',
+    title: 'Set up account recovery',
+    hint: 'Add a backup email or another recovery method that you control.',
   },
   backupCodes: {
     id: 'backupCodes',
-    title: 'Зберегти резервні коди',
-    hint: 'Збережіть коди в менеджері паролів або офлайн. Не передавайте їх агенту.',
+    title: 'Save backup codes',
+    hint: 'Store the codes in a password manager or offline. Do not give them to the agent.',
   },
   sessions: {
     id: 'sessions',
-    title: 'Переглянути активні сеанси',
-    hint: 'Вийдіть із пристроїв і сеансів, яких ви не впізнаєте.',
+    title: 'Review active sessions',
+    hint: 'Sign out of devices and sessions you do not recognize.',
   },
   uniquePassword: {
     id: 'uniquePassword',
-    title: 'Використати унікальний пароль',
-    hint: 'Пароль не повинен повторюватися в інших сервісах.',
+    title: 'Use a unique password',
+    hint: 'The password must not be reused on other services.',
   },
 };
 
@@ -87,7 +87,7 @@ export function guidanceFor(viewKey: string, kind: PipelineKind): SecurityGuidan
   return build(REQUIRED_DEFAULT, SETTINGS_URLS[viewKey]);
 }
 
-/** Progress "N з M": M = all items, N = items marked `true`. */
+/** Progress "N of M": M = all items, N = items marked `true`. */
 export function securityProgress(
   guidance: SecurityGuidance,
   checked: Partial<Record<SecurityItemId, boolean>> | undefined,

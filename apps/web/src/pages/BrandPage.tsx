@@ -21,36 +21,36 @@ import '../stages/brand/brand.css';
 type AvatarModule = typeof import('../stages/brand/avatar.js');
 
 const STATUS_LABEL: Record<StatusValue, string> = {
-  notStarted: 'Не розпочато',
-  inProgress: 'Виконується',
-  needsHuman: 'Потрібна ваша участь',
-  done: 'Готово',
-  failed: 'Не вдалося',
+  notStarted: 'Not started',
+  inProgress: 'In progress',
+  needsHuman: 'Needs your help',
+  done: 'Done',
+  failed: 'Failed',
 };
 
 const BRAND_TASK_PREFIX = 'brand:';
 
-/** Maps a core validation problem ("field: message") to a Ukrainian message. */
+/** Maps a core validation problem ("field: message") to a user-facing message. */
 function localize(problem: string): { field: 'description' | 'links' | 'other'; text: string } {
   if (problem.startsWith('description:')) {
     return {
       field: 'description',
       text: problem.includes('empty')
-        ? 'Опишіть бренд: поле не може бути порожнім.'
-        : `Опис задовгий: не більше ${BRAND_DESCRIPTION_MAX} символів.`,
+        ? 'Describe the brand: this field cannot be empty.'
+        : `Description is too long: at most ${BRAND_DESCRIPTION_MAX} characters.`,
     };
   }
   if (problem.startsWith('links:')) {
     if (problem.includes('at most')) {
-      return { field: 'links', text: `Забагато посилань: не більше ${BRAND_LINKS_MAX}.` };
+      return { field: 'links', text: `Too many links: at most ${BRAND_LINKS_MAX}.` };
     }
     const bad = problem.replace(/^links: not an allowed link: /, '');
     return {
       field: 'links',
-      text: `Недопустиме посилання «${bad}». Дозволені лише http(s) без логіна й пароля, до 2048 символів.`,
+      text: `Link "${bad}" is not allowed. Only http(s) links without a username or password, up to 2048 characters.`,
     };
   }
-  return { field: 'other', text: 'Перевірте введені дані.' };
+  return { field: 'other', text: 'Check the entered data.' };
 }
 
 function parseLinks(text: string): string[] {
@@ -71,7 +71,7 @@ function readAsBase64(file: Blob): Promise<string> {
       const url = String(reader.result ?? '');
       resolve(url.slice(url.indexOf(',') + 1));
     };
-    reader.onerror = () => reject(new Error('Не вдалося прочитати файл'));
+    reader.onerror = () => reject(new Error('Could not read the file'));
     reader.readAsDataURL(file);
   });
 }
@@ -141,7 +141,7 @@ export function BrandPage() {
       } else if (e.type === 'error' && e.taskId.startsWith('brand')) {
         if (e.taskId.startsWith(BRAND_TASK_PREFIX)) {
           const key = e.taskId.slice(BRAND_TASK_PREFIX.length);
-          setActions((a) => ({ ...a, [key]: `Помилка: ${e.reason}` }));
+          setActions((a) => ({ ...a, [key]: `Error: ${e.reason}` }));
         } else {
           setRunError(e.reason);
         }
@@ -205,7 +205,7 @@ export function BrandPage() {
       if (keepAccepted) brand.setAvatarAccepted(true);
     } catch {
       if (token === avatarToken.current)
-        setAvatarError('Не вдалося підготувати аватар. Спробуйте інший варіант.');
+        setAvatarError('Could not prepare the avatar. Try another variant.');
     }
   };
 
@@ -260,7 +260,7 @@ export function BrandPage() {
         { mime: file.type as BrandAvatar['mime'], dataBase64, source: 'custom' },
       );
     } catch {
-      if (token === avatarToken.current) setAvatarError('Не вдалося прочитати файл.');
+      if (token === avatarToken.current) setAvatarError('Could not read the file.');
     }
   };
 
@@ -312,13 +312,13 @@ export function BrandPage() {
   if (accounts.length === 0) {
     return (
       <div className="brand-stage">
-        <StageHeader stage="brand" title="Бренд" />
+        <StageHeader stage="brand" title="Brand" />
         <StageEmpty
           variant="locked"
           stage="brand"
-          title="Спершу зареєструйте акаунти"
-          text="Бренд налаштовується для вже зареєстрованих акаунтів. Завершіть хоча б одну реєстрацію."
-          action={{ label: 'Перейти до реєстрації', onClick: () => navigate('/launch') }}
+          title="Register accounts first"
+          text="Brand setup applies to accounts that are already registered. Finish at least one registration."
+          action={{ label: 'Go to registration', onClick: () => navigate('/launch') }}
         />
       </div>
     );
@@ -333,39 +333,39 @@ export function BrandPage() {
         : null;
 
   const startReason = !online
-    ? 'Агент не підключений.'
+    ? 'The agent is not connected.'
     : problems.length > 0
-      ? 'Виправте помилки у формі.'
+      ? 'Fix the errors in the form.'
       : !avatarReady
-        ? 'Схваліть аватар або оберіть «Без аватара».'
+        ? 'Approve the avatar or choose "No avatar".'
         : selected.length === 0
-          ? 'Оберіть хоча б один акаунт.'
+          ? 'Select at least one account.'
           : null;
 
   return (
     <div className="brand-stage">
       <StageHeader
         stage="brand"
-        title="Бренд"
-        subtitle="Агент заповнить ім'я, опис, посилання та аватар у профілях зареєстрованих акаунтів. Паролі й безпека акаунтів не змінюються."
+        title="Brand"
+        subtitle="The agent fills in the name, description, links and avatar on the profiles of your registered accounts. Passwords and account security are not changed."
       />
 
       {!online && (
         <p className="brand-warning" role="alert">
-          Агент не підключений. Форму можна редагувати, але запуск недоступний, доки агент не
-          з'явиться в мережі.
+          The agent is not connected. You can edit the form, but starting is unavailable until the
+          agent comes online.
         </p>
       )}
 
-      <Reveal as="section" className="brand-form" aria-label="Дані бренду">
+      <Reveal as="section" className="brand-form" aria-label="Brand details">
         <Input
-          label="Ім'я профілю (необов'язково)"
+          label="Profile name (optional)"
           value={draft.displayName}
           onChange={(e) => brand.setDisplayName(e.target.value)}
           autoComplete="off"
         />
         <Textarea
-          label="Опис"
+          label="Description"
           value={draft.description}
           rows={4}
           onChange={(e) => brand.setDescription(e.target.value)}
@@ -376,7 +376,7 @@ export function BrandPage() {
           required
         />
         <Textarea
-          label="Посилання (по одному в рядок)"
+          label="Links (one per line)"
           value={linksText}
           rows={3}
           mono
@@ -385,17 +385,17 @@ export function BrandPage() {
             brand.setLinks(parseLinks(e.target.value));
           }}
           status={linksIssue ? 'invalid' : 'none'}
-          hint={linksIssue ?? `До ${BRAND_LINKS_MAX} посилань, лише http(s).`}
+          hint={linksIssue ?? `Up to ${BRAND_LINKS_MAX} links, http(s) only.`}
         />
 
         <fieldset className="brand-avatar">
-          <legend>Аватар</legend>
+          <legend>Avatar</legend>
           <div className="brand-avatar__modes">
             {(
               [
-                ['generated', 'Згенерувати'],
-                ['custom', 'Завантажити'],
-                ['none', 'Без аватара'],
+                ['generated', 'Generate'],
+                ['custom', 'Upload'],
+                ['none', 'No avatar'],
               ] as const
             ).map(([value, text]) => (
               <label key={value} className="brand-avatar__mode">
@@ -412,12 +412,12 @@ export function BrandPage() {
 
           {mode === 'generated' && (
             <Button variant="secondary" size="sm" onClick={anotherVariant} disabled={!avatarMod}>
-              Інший варіант
+              Another variant
             </Button>
           )}
           {mode === 'custom' && (
             <div className="brand-avatar__file">
-              <label htmlFor="brand-avatar-file">Файл PNG або JPEG, до 512 КіБ</label>
+              <label htmlFor="brand-avatar-file">PNG or JPEG file, up to 512 KiB</label>
               <input
                 id="brand-avatar-file"
                 type="file"
@@ -433,7 +433,7 @@ export function BrandPage() {
             <img
               className="brand-avatar__preview"
               src={previewSrc}
-              alt="Попередній перегляд аватара"
+              alt="Avatar preview"
               width={128}
               height={128}
             />
@@ -445,8 +445,8 @@ export function BrandPage() {
           )}
           {mode !== 'none' && (
             <Checkbox
-              label="Схвалюю цей аватар"
-              description="Агент завантажить його лише після вашого схвалення."
+              label="I approve this avatar"
+              description="The agent uploads it only after you approve it."
               checked={draft.avatarAccepted}
               disabled={avatarImage === null}
               onChange={(e) => brand.setAvatarAccepted(e.target.checked)}
@@ -455,8 +455,8 @@ export function BrandPage() {
         </fieldset>
       </Reveal>
 
-      <section className="brand-accounts" aria-label="Акаунти">
-        <h2 className="brand-accounts__title">Акаунти</h2>
+      <section className="brand-accounts" aria-label="Accounts">
+        <h2 className="brand-accounts__title">Accounts</h2>
         <ul className="brand-accounts__list">
           {accounts.map((n) => {
             const value = statuses[n.viewKey]?.brandSetup?.value ?? 'notStarted';
@@ -478,12 +478,12 @@ export function BrandPage() {
                 <div className="brand-account__buttons">
                   {req && (
                     <Button size="sm" onClick={() => finishHuman(n.viewKey)}>
-                      Готово
+                      Done
                     </Button>
                   )}
                   {busy && (
                     <Button size="sm" variant="ghost" onClick={() => stop(n.viewKey)}>
-                      Зупинити
+                      Stop
                     </Button>
                   )}
                   {value === 'failed' && (
@@ -493,7 +493,7 @@ export function BrandPage() {
                       disabled={!canStart}
                       onClick={() => start([n.viewKey])}
                     >
-                      Повторити
+                      Retry
                     </Button>
                   )}
                 </div>
@@ -505,7 +505,7 @@ export function BrandPage() {
 
       {runError && (
         <p className="brand-warning" role="alert">
-          Помилка запуску: {runError}
+          Could not start: {runError}
         </p>
       )}
 
@@ -516,7 +516,7 @@ export function BrandPage() {
           aria-describedby={startReason ? 'brand-start-reason' : undefined}
           onClick={() => start(selected)}
         >
-          Запустити Brand setup
+          Start brand setup
         </Button>
         {startReason && (
           <p className="brand-actions__reason" id="brand-start-reason">

@@ -12,11 +12,11 @@ import type { SecurityItemId } from '../stages/security/guidance.js';
 import { Badge, Card, Checkbox, StageEmpty, StageHeader } from '../ui';
 
 const STATUS_LABEL = {
-  notStarted: 'Не розпочато',
-  inProgress: 'Виконується',
-  needsHuman: 'Потрібна ваша участь',
-  done: 'Готово',
-  failed: 'Не вдалося',
+  notStarted: 'Not started',
+  inProgress: 'In progress',
+  needsHuman: 'Needs your help',
+  done: 'Done',
+  failed: 'Failed',
 } as const;
 
 /**
@@ -34,13 +34,13 @@ export function SecurityPage() {
   if (accounts.length === 0) {
     return (
       <div className="security-stage">
-        <StageHeader stage="security" title="Безпека" />
+        <StageHeader stage="security" title="Security" />
         <StageEmpty
           variant="locked"
           stage="security"
-          title="Спершу зареєструйте акаунти"
-          text="Рекомендації з безпеки з'являться для кожного зареєстрованого акаунта."
-          action={{ label: 'Перейти до реєстрації', onClick: () => navigate('/launch') }}
+          title="Register accounts first"
+          text="Security recommendations will appear for each registered account."
+          action={{ label: 'Go to registration', onClick: () => navigate('/launch') }}
         />
       </div>
     );
@@ -50,8 +50,8 @@ export function SecurityPage() {
     <div className="security-stage">
       <StageHeader
         stage="security"
-        title="Безпека"
-        subtitle="Чекліст для ручного виконання. Агент не змінює налаштування безпеки: позначайте пункти самі, коли виконаєте їх."
+        title="Security"
+        subtitle="A checklist to complete by hand. The agent does not change security settings: tick each item yourself once it is done."
       />
       <div {...live.regionProps} />
       <ul
@@ -67,7 +67,7 @@ export function SecurityPage() {
             setChecked(n.viewKey, id, value);
             const next = done + (value ? 1 : -1);
             live.announce(
-              `${n.displayName}: ${title}, ${value ? 'виконано' : 'знято'}. Прогрес ${next} з ${total}.`,
+              `${n.displayName}: ${title}, ${value ? 'done' : 'unchecked'}. Progress ${next} of ${total}.`,
             );
           };
           return (
@@ -85,7 +85,7 @@ export function SecurityPage() {
                 <Badge kind="category" data-value={status}>
                   {STATUS_LABEL[status]}
                 </Badge>
-                <span className="security-account__progress">{`${done} з ${total}`}</span>
+                <span className="security-account__progress">{`${done} of ${total}`}</span>
                 {guidance.settingsUrl && (
                   <a
                     className="security-account__settings"
@@ -94,7 +94,7 @@ export function SecurityPage() {
                     rel="noopener noreferrer"
                     style={{ marginInlineStart: 'auto' }}
                   >
-                    Відкрити налаштування безпеки
+                    Open security settings
                   </a>
                 )}
               </div>
@@ -110,7 +110,7 @@ export function SecurityPage() {
                 {guidance.items.map((item) => (
                   <li key={item.id}>
                     <Checkbox
-                      label={item.required ? item.title : `${item.title} (за бажанням)`}
+                      label={item.required ? item.title : `${item.title} (optional)`}
                       description={item.hint}
                       checked={checked?.[item.id] === true}
                       onChange={(e) => toggle(item.id, e.target.checked, item.title)}

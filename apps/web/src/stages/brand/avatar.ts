@@ -87,7 +87,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error('Не вдалося відобразити аватар'));
+    img.onerror = () => reject(new Error('Could not render the avatar'));
     img.src = src;
   });
 }
@@ -101,14 +101,14 @@ export async function rasterizeAvatar(svg: string, size = 512): Promise<BrandAva
     canvas.width = px;
     canvas.height = px;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas недоступний');
+    if (!ctx) throw new Error('Canvas is unavailable');
     ctx.drawImage(img, 0, 0, px, px);
     const dataUrl = canvas.toDataURL('image/png');
     const dataBase64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
     if (base64DecodedSize(dataBase64) <= AVATAR_MAX_BYTES) {
       return { mime: 'image/png', dataBase64, source: 'generated' };
     }
-    if (px <= 16) throw new Error('Аватар завеликий');
+    if (px <= 16) throw new Error('Avatar is too large');
     px = Math.floor(px / 2);
   }
 }
@@ -116,10 +116,10 @@ export async function rasterizeAvatar(svg: string, size = 512): Promise<BrandAva
 /** Returns an error message, or null when the file is acceptable. */
 export function validateAvatarFile(file: { type: string; size: number }): string | null {
   if (!(AVATAR_MIME_TYPES as readonly string[]).includes(file.type)) {
-    return 'Дозволені лише зображення PNG або JPEG';
+    return 'Only PNG or JPEG images are allowed';
   }
   if (file.size > AVATAR_MAX_BYTES) {
-    return `Файл завеликий: максимум ${Math.round(AVATAR_MAX_BYTES / 1024)} КіБ`;
+    return `File is too large: maximum ${Math.round(AVATAR_MAX_BYTES / 1024)} KiB`;
   }
   return null;
 }
