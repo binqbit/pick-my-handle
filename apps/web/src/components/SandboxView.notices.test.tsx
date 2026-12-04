@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { SandboxNotices, isConnectionLost } from './SandboxView.js';
@@ -37,6 +39,44 @@ describe('live view notices', () => {
     fireEvent.click(screen.getByText('It went through'));
     fireEvent.click(screen.getByText("It didn't go through"));
     expect(answers).toEqual(['accepted', 'rejected']);
+  });
+
+  it('puts text and buttons in separate groups so the buttons sit at the end of the row', () => {
+    const { container } = render(
+      <SandboxNotices
+        connectionLost={false}
+        streamInterrupted={null}
+        inputError="Text is too long to paste"
+        restoreNotice="Tabs may be lost."
+        submitPrompt={{ message: 'Did it go through?', url: `https://x.test/${'a'.repeat(300)}` }}
+        onDismissInputError={() => {}}
+        onDismissRestore={() => {}}
+        onConfirmSubmit={() => {}}
+      />,
+    );
+    for (const kind of ['submit-unknown', 'input-error', 'restored']) {
+      const row = container.querySelector(`.pmh-sv-notice[data-kind="${kind}"]`)!;
+      const children = Array.from(row.children).map((c) => c.className);
+      expect(children).toEqual(['pmh-sv-notice-text', 'pmh-sv-notice-actions']);
+      expect(row.querySelector('.pmh-sv-notice-text button')).toBeNull();
+      expect(row.querySelectorAll('.pmh-sv-notice-actions button').length).toBeGreaterThan(0);
+    }
+    const detail = container.querySelector('.pmh-sv-notice-detail')!;
+    expect(detail.closest('.pmh-sv-notice-text')).not.toBeNull();
+    expect(detail.getAttribute('title')).toMatch(/^https:\/\/x\.test\//);
+  });
+
+  it('styles the notice groups: text grows, actions are pushed right and do not shrink', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/styles/theme.css'), 'utf8');
+    const rule = (sel: string) => {
+      const i = css.indexOf(`${sel} {`);
+      return css.slice(i, css.indexOf('}', i));
+    };
+    expect(rule('.pmh-sv-notice-text')).toMatch(/flex:\s*1/);
+    expect(rule('.pmh-sv-notice-text')).toMatch(/min-width:\s*0/);
+    expect(rule('.pmh-sv-notice-actions')).toMatch(/margin-left:\s*auto/);
+    expect(rule('.pmh-sv-notice-actions')).toMatch(/flex-shrink:\s*0/);
+    expect(rule('.pmh-sv-notice-detail')).toMatch(/text-overflow:\s*ellipsis/);
   });
 
   it('renders nothing when all is well', () => {

@@ -1,0 +1,100 @@
+/* Brand stage composition. Tinted with the stage glow. */
+@layer reset, tokens, base, components, stage, utilities;
+
+@layer stage {
+  .brand-stage {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-5);
+  }
+
+  .brand-form {
+    display: flex;
+    flex-direction: column;
+    gap: var(--s-4);
+  }
+
+  .brand-warning {
+    margin: 0;
+    padding: var(--s-3) var(--s-4);
+    border-radius: var(--r-md);
+    border: 1px solid color-mix(in srgb, var(--stage-glow) 50%, transparent);
+    background: color-mix(in srgb, var(--stage-glow) 10%, transparent);
+  }
+
+  .brand-avatar {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--s-3);
+    padding: var(--s-4);
+    border-radius: var(--r-md);
+    border: 1px solid color-mix(in srgb, var(--stage-glow) 30%, transparent);
+  }
+
+  .brand-avatar__modes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-4);
+  }
+
+  .brand-avatar__mode {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s-2);
+    cursor: pointer;
+  }
+
+  .brand-avatar__preview {
+    border-radius: var(--r-md);
+    object-fit: cover;
+  }
+
+  .brand-avatar__error {
+    margin: 0;
+    color: var(--danger, #ff7a7a);
+  }
+
+  .brand-accounts__title {
+    margin: 0 0 var(--s-3);
+  }
+
+  .brand-accounts__list {
+    display: grid;
+    gap: var(--s-3);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .brand-account {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+  }
+
+  .brand-account__action,
+  .brand-account__human {
+    flex-basis: 100%;
+    margin: 0;
+  }
+
+  .brand-account__buttons {
+    display: flex;
+    gap: var(--s-2);
+    margin-inline-start: auto;
+  }
+
+  .brand-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--s-3);
+  }
+
+  .brand-actions__reason {
+    margin: 0;
+    opacity: 0.8;
+  }
+}

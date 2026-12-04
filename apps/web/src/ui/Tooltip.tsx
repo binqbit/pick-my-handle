@@ -11,8 +11,10 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import { Presence } from '../motion/primitives/Presence';
 import { cx } from './cx';
+import { useAnchoredPosition } from './useAnchoredPosition';
 import './Tooltip.css';
 
 export type TooltipPlacement = 'top' | 'bottom';
@@ -30,6 +32,8 @@ export interface TooltipProps {
 
 /** Grace period so the pointer can travel from the trigger onto the tooltip (WCAG 1.4.13). */
 const CLOSE_DELAY_MS = 100;
+/** Space between the trigger and the tooltip (matches --tip-gap). */
+const TIP_GAP = 8;
 
 type TriggerProps = {
   'aria-describedby'?: string;
@@ -48,6 +52,9 @@ export function Tooltip({ content, children, placement = 'top', openDelayMs = 20
   const tipId = `tip-${id}`;
   const [open, setOpen] = useState(false);
   const timer = useRef<number | undefined>(undefined);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const tipRef = useRef<HTMLElement>(null);
+  useAnchoredPosition(open, anchorRef, tipRef, placement, 'center', TIP_GAP);
 
   const clear = () => window.clearTimeout(timer.current);
   const openNow = useCallback(() => {
@@ -97,6 +104,7 @@ export function Tooltip({ content, children, placement = 'top', openDelayMs = 20
 
   return (
     <span
+      ref={anchorRef}
       className={cx('ui-tip-anchor', className)}
       onMouseEnter={() => {
         clear();
@@ -109,9 +117,26 @@ export function Tooltip({ content, children, placement = 'top', openDelayMs = 20
       onKeyDown={onKeyDown}
     >
       {trigger}
-      <Presence show={open} as="span" id={tipId} role="tooltip" className="ui-tip" data-placement={placement}>
-        {content}
-      </Presence>
+      {/*
+        Portalled to <body> (fixed, placed by useAnchoredPosition): triggers live in
+        cards with overflow: hidden (SpiritCard) or in animated pills that are their own
+        stacking contexts (StatePill), which clipped the tip or stacked it under the
+        next item. React still treats it as a child for hover/leave and key events.
+      */}
+      {createPortal(
+        <Presence
+          show={open}
+          ref={tipRef}
+          as="span"
+          id={tipId}
+          role="tooltip"
+          className="ui-tip"
+          data-placement={placement}
+        >
+          {content}
+        </Presence>,
+        document.body,
+      )}
     </span>
   );
 }

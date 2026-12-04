@@ -96,12 +96,20 @@ vi.mock('playwright', () => {
       state.contexts.push(ctx);
       return ctx;
     }),
+    // Spawn path: the fake Chrome's default context comes from the same factory.
+    connectOverCDP: async (ws: string) =>
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
   };
   return { chromium, default: { chromium } };
 });
 
+vi.mock('./chromeProcess.js', async (orig) =>
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+);
+
 import { SandboxManager } from './manager.js';
 import { Screencast } from './screencast.js';
+import { FAKE_SYSTEM_CHROME, fakeChrome, resetFakeChrome } from './__tests__/fakeChrome.js';
 
 const PROFILE_ROOT = mkdtempSync(join(tmpdir(), 'pmh-pres-'));
 const XVFB_BIN = '/run/current-system/sw/bin/Xvfb';
@@ -134,6 +142,7 @@ beforeEach(() => {
   state.existing.clear();
   state.xvfbMode = 'live';
   state.existing.add(XVFB_BIN);
+  resetFakeChrome();
   warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
 });
@@ -167,10 +176,11 @@ describe('preservation: launch options and isolation', () => {
     expect(state.launches.at(-1)!.executablePath).toBe('/opt/chrome/chrome');
   });
 
-  it('no browserPath means no executablePath key', async () => {
+  it('no browserPath means the system Google Chrome is spawned', async () => {
     const m = newManager();
     await m.getOrCreate(sid('probe'));
-    expect('executablePath' in state.launches.at(-1)!).toBe(false);
+    expect(state.launches.at(-1)!.executablePath).toBe(FAKE_SYSTEM_CHROME);
+    expect(fakeChrome.spawns.at(-1)!.executable).toBe(FAKE_SYSTEM_CHROME);
   });
 
   it('two different service ids get two distinct BrowserContexts; same id reuses one', async () => {
@@ -191,7 +201,9 @@ describe('preservation: launch options and isolation', () => {
     await m.getOrCreate(sid('x'));
     expect(state.spawns).toHaveLength(1);
     await m.dispose();
-    expect(state.contexts.every((c: FakeContext) => c.closed)).toBe(true);
+    // Each sandbox's Chrome was closed over CDP and its process has exited.
+    expect(fakeChrome.spawns).toHaveLength(2);
+    expect(fakeChrome.spawns.every((s) => s.browserCloseCalls === 1 && s.hasExited())).toBe(true);
     expect(state.spawns[0]!.proc.kill).toHaveBeenCalledTimes(1);
     expect(state.spawns[0]!.proc.kill).toHaveBeenCalledWith('SIGTERM');
     expect(m.has(sid('github'))).toBe(false);
@@ -331,6 +343,7 @@ describe('preservation properties (fast-check)', () => {
           state.launches.length = 0;
           state.contexts.length = 0;
           state.spawns.length = 0;
+          resetFakeChrome();
           const m = newManager({ browserPath });
           const boxes = [];
           for (const s of services) boxes.push(await m.getOrCreate(sid(s)));
@@ -340,7 +353,8 @@ describe('preservation properties (fast-check)', () => {
           expect(state.contexts).toHaveLength(services.length);
 
           await m.dispose();
-          expect(state.contexts.every((c: FakeContext) => c.closed)).toBe(true);
+          expect(fakeChrome.spawns).toHaveLength(services.length);
+          expect(fakeChrome.spawns.every((s) => s.browserCloseCalls === 1 && s.hasExited())).toBe(true);
           expect(state.spawns).toHaveLength(1);
           expect(state.spawns[0]!.proc.kill).toHaveBeenCalledWith('SIGTERM');
         },

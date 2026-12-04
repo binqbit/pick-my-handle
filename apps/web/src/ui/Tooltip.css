@@ -24,11 +24,11 @@
     --tip-dy: 4px;
     --tip-gap: 8px;
 
-    position: absolute;
-    z-index: var(--z-popover);
-    left: 50%;
-    bottom: calc(100% + var(--tip-gap));
-    translate: -50% 0;
+    /* Portalled to <body>; top/left and data-side come from useAnchoredPosition. */
+    position: fixed;
+    z-index: var(--z-popup);
+    top: 0;
+    left: 0;
     inline-size: max-content;
     max-inline-size: min(280px, 80vw);
     padding: 6px 10px;
@@ -67,7 +67,8 @@
   .ui-tip::after {
     content: '';
     position: absolute;
-    left: 50%;
+    /* Points at the trigger even when the tip is shifted to stay on screen. */
+    left: var(--anchor-x, 50%);
     top: 100%;
     inline-size: 8px;
     block-size: 8px;
@@ -80,13 +81,12 @@
     pointer-events: none;
   }
 
-  .ui-tip[data-placement='bottom'] {
+  /* data-side is the side actually used (flips when there's no room). */
+  .ui-tip[data-side='bottom'] {
     --tip-dy: -4px;
-    bottom: auto;
-    top: calc(100% + var(--tip-gap));
     transform-origin: 50% 0;
   }
-  .ui-tip[data-placement='bottom']::after {
+  .ui-tip[data-side='bottom']::after {
     top: auto;
     bottom: 100%;
     margin-top: 0;

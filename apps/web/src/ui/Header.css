@@ -32,7 +32,7 @@
   .ui-header {
     position: sticky;
     top: 0;
-    z-index: var(--z-sticky);
+    z-index: var(--z-header);
     isolation: isolate;
     border-bottom: var(--border-w) solid rgb(255 255 255 / 0.06);
     background:

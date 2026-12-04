@@ -14,6 +14,7 @@ import { CheckpointStore } from '../sandbox/checkpointStore.js';
 import { TraceLogger } from '../debug/trace.js';
 import { reconcileAccount, STAGES, stageIndex } from '../debug/reconcile.js';
 import { PipelineOrchestrator } from '../pipeline/orchestrator.js';
+import { BRAND_RUN_TASK_ID, isBrandTaskId } from '../pipeline/brandSettings.js';
 import type { Handle, PreparationConfig } from '@pmh/core';
 
 interface DebugTask {
@@ -92,7 +93,14 @@ export class DebugAgentDriver implements AgentDriver {
         await this.enqueue(msg.taskId, msg.service, msg.plan.name, send);
         break;
       case 'userCompleted':
+        if (isBrandTaskId(msg.taskId)) {
+          await this.handleBrandTask(msg, send);
+          break;
+        }
         await this.onUserCompleted(msg.taskId, send);
+        break;
+      case 'startBrandSetup':
+        await this.startBrandSetup(msg, send);
         break;
       case 'userDecision':
         await this.trace.log('user-action', `user decision: ${msg.decision.kind}`, {
@@ -156,9 +164,51 @@ export class DebugAgentDriver implements AgentDriver {
         if (this.pipeline && this.pipelineCtx) await this.pipeline.syncSnapshot(this.pipelineCtx.handle);
         break;
       case 'abort':
+        if (isBrandTaskId(msg.taskId)) {
+          await this.handleBrandTask(msg, send);
+          break;
+        }
         await this.abort(msg.taskId);
         break;
     }
+  }
+
+  /** `userCompleted` / `abort` of a Brand run go to the Orchestrator. */
+  async handleBrandTask(
+    msg: { type: 'userCompleted' | 'abort'; taskId: string },
+    send: (event: AgentToUi) => void,
+  ): Promise<void> {
+    this.pipeline?.setSend(send);
+    if (!this.pipeline) return;
+    if (msg.type === 'userCompleted') this.pipeline.brandUserCompleted(msg.taskId);
+    else this.pipeline.brandAbort(msg.taskId);
+  }
+
+  private async startBrandSetup(
+    msg: Extract<UiToAgent, { type: 'startBrandSetup' }>,
+    send: (e: AgentToUi) => void,
+  ): Promise<void> {
+    // Rebuild from disk when the agent restarted and has no live pipeline.
+    if (!this.pipeline || this.pipeline.current().length === 0) {
+      try {
+        const p = new PipelineOrchestrator(this.manager, send, this.llm, this.dataDir, this.trace);
+        const ctx = await p.rebuildFromDisk();
+        if (ctx) {
+          this.pipeline = p;
+          this.pipelineCtx = ctx;
+        }
+      } catch {
+        /* reported below */
+      }
+    }
+    if (!this.pipeline || !this.pipelineCtx) {
+      send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'No registered accounts to set up a brand on' });
+      return;
+    }
+    await this.trace.log('user-action', 'brand setup started', {
+      detail: { accounts: msg.viewKeys.length, avatar: !!msg.brand?.avatar },
+    });
+    await this.pipeline.runBrandSetup(msg.handle, this.pipelineCtx.prep, msg.brand, msg.viewKeys);
   }
 
   private async launchPipeline(

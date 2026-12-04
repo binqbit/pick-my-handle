@@ -13,6 +13,7 @@ export * from './status.js';
 export * from './autonomy.js';
 export * from './idempotency.js';
 export * from './registry.js';
+export * from './brand.js';
 
 // Seed service catalog + deterministic mock provider for the demo path.
 export * from './services.js';

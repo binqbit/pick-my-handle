@@ -9,6 +9,9 @@ import { SearchPage } from './pages/SearchPage.js';
 import { stageFromPath } from './stages/stages.js';
 import { useLaunch } from './state/LaunchContext.js';
 import { PipelineStatusProvider, usePipelineStatus } from './state/PipelineStatusContext.js';
+import { AccountStatusProvider } from './state/AccountStatusContext.js';
+import { BrandDraftProvider } from './state/BrandDraftContext.js';
+import { SecurityChecklistProvider } from './state/SecurityChecklistContext.js';
 import { ChatDrawer, Header, Icon, Journey, Skeleton, ToastProvider } from './ui/index.js';
 import './styles/shell.css';
 
@@ -201,9 +204,15 @@ function AppShell() {
 export function App() {
   return (
     <PipelineStatusProvider>
-      <ToastProvider>
-        <AppShell />
-      </ToastProvider>
+      <AccountStatusProvider>
+        <BrandDraftProvider>
+          <SecurityChecklistProvider>
+            <ToastProvider>
+              <AppShell />
+            </ToastProvider>
+          </SecurityChecklistProvider>
+        </BrandDraftProvider>
+      </AccountStatusProvider>
     </PipelineStatusProvider>
   );
 }

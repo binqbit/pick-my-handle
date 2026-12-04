@@ -1,5 +1,9 @@
 import type { BrowserContext, Page, Response } from 'playwright';
-import type { NavigationCommand, NavigationState, ServiceId, SessionId } from '@pmh/core';
+import { mkdirSync } from 'node:fs';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import type { BrandAvatar, NavigationCommand, NavigationState, ServiceId, SessionId } from '@pmh/core';
 import { isClickAllowedForGoal, isConsentLabel } from '../pipeline/decision/consent.js';
 import type {
   NavInfo,
@@ -33,6 +37,30 @@ export function parseStorageState(
     return { ok: true, state: { cookies: (o.cookies ?? []) as StorageStateLike['cookies'], origins } };
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
+
+/**
+ * Write the avatar to a temp file under `dir`, hand its path to `setFiles`,
+ * and always delete the file afterwards (success or failure).
+ */
+export async function uploadAvatarFile(
+  setFiles: (path: string) => Promise<unknown>,
+  avatar: BrandAvatar,
+  dir: string,
+): Promise<{ ok: boolean; message?: string }> {
+  const ext = avatar.mime === 'image/png' ? 'png' : 'jpg';
+  const tmpDir = join(dir, 'tmp');
+  const file = join(tmpDir, `avatar-${randomUUID()}.${ext}`);
+  try {
+    mkdirSync(tmpDir, { recursive: true });
+    await writeFile(file, Buffer.from(avatar.dataBase64, 'base64'));
+    await setFiles(file);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, message: e instanceof Error ? e.message : String(e) };
+  } finally {
+    await rm(file, { force: true }).catch(() => undefined);
   }
 }
 
@@ -87,9 +115,11 @@ export interface InteractableSnapshot {
 
 /** A single action the planner wants to perform on the page. */
 export interface FormActionCmd {
-  kind: 'fill' | 'select' | 'click' | 'scroll';
-  /** Target element ref (required for fill/select/click). */
+  kind: 'fill' | 'select' | 'click' | 'scroll' | 'upload';
+  /** Target element ref (required for fill/select/click/upload). */
   ref?: string;
+  /** Which attached file to upload (upload only). */
+  file?: 'avatar';
   /** Value for fill/select. */
   value?: string;
   /** Scroll delta in px (scroll only; default 600). */
@@ -122,6 +152,13 @@ export class BrowserSandbox {
   private loading = false;
   private profileDir: string | null = null;
   private workspaceId = '';
+  /** Approved avatar for `upload` actions; lives in memory only. */
+  private avatarAttachment: { avatar: BrandAvatar; dir: string } | null = null;
+
+  /** Make an approved avatar available to `upload` actions. `dir` is where the temp file is written. */
+  attachAvatar(avatar: BrandAvatar | null, dir: string): void {
+    this.avatarAttachment = avatar ? { avatar, dir } : null;
+  }
 
   constructor(
     /** Launches this node's persistent Chrome profile (owned by SandboxManager). */
@@ -833,6 +870,17 @@ export class BrowserSandbox {
       if (action.kind === 'scroll') {
         await page.mouse.wheel(0, action.dy ?? 600);
         return { ok: true };
+      }
+      if (action.kind === 'upload') {
+        if (action.file !== 'avatar' || !action.ref) return { ok: false, message: 'upload needs ref and file=avatar' };
+        if (!this.avatarAttachment) return { ok: false, message: 'no avatar attached' };
+        const target = page.locator(`[data-pmh-ref='${action.ref}']`).first();
+        if ((await target.count()) === 0) return { ok: false, message: `ref ${action.ref} not found` };
+        return await uploadAvatarFile(
+          (path) => target.setInputFiles(path),
+          this.avatarAttachment.avatar,
+          this.avatarAttachment.dir,
+        );
       }
       const loc = action.ref ? page.locator(`[data-pmh-ref='${action.ref}']`).first() : null;
       if (!loc || (await loc.count()) === 0) return { ok: false, message: `ref ${action.ref} not found` };

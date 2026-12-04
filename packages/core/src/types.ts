@@ -9,6 +9,7 @@
 
 import type { CheckMethod, CheckProbe } from "./checks.js";
 import type { PreparationConfig, PipelineNodeView } from "./registration.js";
+import type { BrandSetupInput } from "./brand.js";
 
 // ---------------------------------------------------------------------------
 // Handle and Service
@@ -337,7 +338,15 @@ export type UiToAgent =
   /** Return a node from Manual_Control to the agent. */
   | { type: "handBackNode"; nodeId: string }
   /** The user's answer to `submitOutcomeUnknown`: did the last submission go through? */
-  | { type: "confirmSubmitOutcome"; service: ServiceId; outcome: "accepted" | "rejected" };
+  | { type: "confirmSubmitOutcome"; service: ServiceId; outcome: "accepted" | "rejected" }
+  /** Fill public profile fields (name, bio, links, avatar) of already registered accounts. */
+  | {
+      type: "startBrandSetup";
+      handle: Handle;
+      brand: BrandSetupInput;
+      /** viewKeys of the accounts to process. Only nodes with registration done are handled. */
+      viewKeys: ServiceId[];
+    };
 
 /** Agent -> UI (events / streams). */
 export type AgentToUi =

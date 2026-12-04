@@ -57,6 +57,12 @@ export interface NodeSession {
   /** Agent-generated credentials (login + password) for export. */
   login?: string;
   password?: string;
+  /**
+   * Email node only: the mailbox login the node actually signed in with
+   * (Preparation or chat credentials). Unlike `login` (which defaults to the
+   * brand handle), this is never guessed.
+   */
+  mailboxLogin?: string;
 
   /** Chronological log of what the USER did during hand-offs. */
   userActions: UserActionRecord[];
@@ -103,6 +109,18 @@ export class SessionRegistry {
   async saveRun(run: Omit<RunState, 'updatedAt'>): Promise<void> {
     await mkdir(this.dir, { recursive: true });
     await writeFile(this.runFile, JSON.stringify({ ...run, updatedAt: Date.now() }, null, 2), 'utf8');
+  }
+
+  /**
+   * Merge a patch into the saved run's `preparation`, keeping every other field.
+   * No-op (returns false) when there is no saved run.
+   */
+  async updateRunPreparation(patch: Partial<PreparationConfig>): Promise<boolean> {
+    const run = await this.loadRun();
+    if (!run) return false;
+    const { updatedAt: _ignored, ...rest } = run;
+    await this.saveRun({ ...rest, preparation: { ...run.preparation, ...patch } });
+    return true;
   }
 
   /** Load the last active run, if any. */

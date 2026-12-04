@@ -55,6 +55,17 @@ describe('Property 1 (static): the agent ships no evasion dependency', () => {
     expect(offenders(HUMAN_HELPERS)).toEqual([]);
   });
 
+  it('planner prompt for goal=brand forbids security changes and account deletion', () => {
+    const src = readFileSync(join(SRC, 'pipeline', 'decision', 'planner.ts'), 'utf8').replace(/'\s*\+\s*\n\s*'/g, '');
+    const m = src.match(/If goal="brand"[\s\S]*?(?=If the input has "userInstruction")/);
+    expect(m).not.toBeNull();
+    const brand = m![0];
+    expect(brand).toMatch(/MUST NOT change the password/);
+    for (const word of ['e-mail', 'phone number', 'two-factor', '2FA', 'security setting', 'delete the account']) {
+      expect(brand).toContain(word);
+    }
+  });
+
   it('pipeline.ts has no random pacing (Math.random())', () => {
     const src = readFileSync(join(SRC, 'pipeline', 'decision', 'pipeline.ts'), 'utf8');
     expect(src).not.toMatch(/Math\.random\(\)/);

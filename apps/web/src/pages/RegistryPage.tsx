@@ -1,8 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { StatusValue } from '@pmh/core';
 import { useLaunch } from '../state/LaunchContext.js';
+import { accountStatuses, useAccountStatuses } from '../state/AccountStatusContext.js';
+import { usePipelineStatus } from '../state/PipelineStatusContext.js';
+import { useSecurityChecklist } from '../state/SecurityChecklistContext.js';
+import { deriveSecurityStatus, guidanceFor } from '../stages/security/guidance.js';
+import { buildSafeRegistry } from '../stages/registry/safeRegistry.js';
+import type { RegistryStatuses } from '../stages/registry/safeRegistry.js';
+import type { SigilId } from '../ui/icons/sigils';
 import { Reveal, Stagger } from '../motion/primitives';
 import { Button, Icon, Popover, StageEmpty, StageHeader, VaultItem, useToast } from '../ui';
 import '../stages/registry/registry.css';
+
+const STATUS_KINDS = [
+  { kind: 'registration', label: 'Registration' },
+  { kind: 'brandSetup', label: 'Brand' },
+  { kind: 'securitySetup', label: 'Security' },
+] as const;
+
+const STATUS_META: Record<StatusValue, { text: string; icon: SigilId }> = {
+  notStarted: { text: 'Not started', icon: 'seal' },
+  inProgress: { text: 'In progress', icon: 'cauldron' },
+  needsHuman: { text: 'Needs you', icon: 'warn' },
+  done: { text: 'Done', icon: 'check' },
+  failed: { text: 'Failed', icon: 'skull' },
+};
 
 /** Upper bound for the "vault clicks shut" animation; the CSS runs shorter. */
 export const VAULT_SHUT_MS = 1400;
@@ -34,6 +56,9 @@ export function RegistryPage() {
 
   const handle = launch.plan?.name ?? launch.handle;
   const creds = launch.credentials;
+  const { nodes } = usePipelineStatus();
+  const { statuses: agentStatuses } = useAccountStatuses();
+  const { checklist } = useSecurityChecklist();
 
   // Safe registry rows derived from the confirmed plan (no secrets).
   const rows = useMemo(() => {
@@ -45,14 +70,35 @@ export function RegistryPage() {
         const isDomain = s.service.startsWith('domain:');
         const label = isDomain ? `${plan.name}.${s.service.slice(7)}` : s.service;
         const cred = creds.find((c) => c.viewKey === s.service);
+        const node = nodes.find((n) => n.viewKey === s.service);
+        let statuses: RegistryStatuses;
+        if (node) {
+          const a = accountStatuses(node, agentStatuses, checklist);
+          statuses = {
+            registration: a.registration.value,
+            brandSetup: a.brandSetup.value,
+            securitySetup: a.securitySetup.value,
+          };
+        } else {
+          statuses = {
+            registration: 'notStarted',
+            brandSetup: agentStatuses[s.service]?.brandSetup?.value ?? 'notStarted',
+            securitySetup: deriveSecurityStatus(
+              guidanceFor(s.service, 'service'),
+              checklist[s.service],
+              0,
+            ).value,
+          };
+        }
         return {
           service: s.service,
           label,
           login: cred?.login ?? plan.name,
           hasPassword: Boolean(cred?.password),
+          statuses,
         };
       });
-  }, [launch.plan, creds]);
+  }, [launch.plan, creds, nodes, agentStatuses, checklist]);
 
   useEffect(
     () => () => {
@@ -77,17 +123,8 @@ export function RegistryPage() {
 
   const exportSafe = () =>
     runExport('registry', () => {
-      const payload = {
-        brand: handle,
-        exportedAt: new Date().toISOString(),
-        accounts: rows.map((r) => ({
-          service: r.service,
-          name: r.label,
-          login: r.login,
-          // Reference only — the real secret lives in the password manager.
-          passwordRef: r.hasPassword ? `pm://pick-my-handle/${r.service}` : null,
-        })),
-      };
+      // Reference only — the real secret lives in the password manager.
+      const payload = buildSafeRegistry(handle, rows, new Date());
       download(`${handle || 'registry'}.registry.json`, JSON.stringify(payload, null, 2));
     });
 
@@ -174,6 +211,18 @@ export function RegistryPage() {
                     login={r.login}
                     password={cred?.password}
                   />
+                  <ul className="registry-statuses" aria-label={`Statuses for ${r.label}`}>
+                    {STATUS_KINDS.map(({ kind, label }) => {
+                      const value = r.statuses[kind];
+                      const meta = STATUS_META[value];
+                      return (
+                        <li key={kind} className="registry-status" data-kind={kind} data-value={value}>
+                          <Icon name={meta.icon} size={14} />
+                          <span>{`${label}: ${meta.text}`}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
                 </Reveal>
               );
             })}

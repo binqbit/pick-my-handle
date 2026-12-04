@@ -14,6 +14,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { SandboxManager } from './manager.js';
+import { setDiagSink } from './diagLog.js';
 
 function findChrome(): string | null {
   const candidates = [process.env.AGENT_BROWSER_PATH, '/run/current-system/sw/bin/google-chrome'];
@@ -154,6 +155,22 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     }));
 
   async function checkSignals(mode: 'xvfb' | 'headless') {
+    const diag: Array<Record<string, unknown>> = [];
+    const restoreSink = setDiagSink((l) => {
+      try {
+        diag.push(JSON.parse(l) as Record<string, unknown>);
+      } catch {
+        /* not JSON */
+      }
+    });
+    try {
+      await checkSignalsWith(mode, diag);
+    } finally {
+      restoreSink();
+    }
+  }
+
+  async function checkSignalsWith(mode: 'xvfb' | 'headless', diag: Array<Record<string, unknown>>) {
     const m = newManager(mode === 'headless');
     const sb = await m.getOrCreate('stealth_test' as never);
     expect(m.displayMode).toBe(mode);
@@ -165,8 +182,13 @@ describe.skipIf(!CHROME)('sandbox integration (real Chrome)', () => {
     const main = (expr: string) => page.evaluate(expr);
     const ua = (await main('navigator.userAgent')) as string;
     const renderer = (await main(GL_RENDERER_JS)) as string;
-    // WebGL renders (SwiftShader args are a rendering choice, not masking).
-    expect(renderer).not.toBe('no-webgl');
+    // The renderer is Chrome's native choice: no ANGLE/SwiftShader flags are
+    // passed, so it is either the host's GPU path or no WebGL at all (Chrome
+    // blocklists the Xvfb GPU), never a backend forced by the Agent.
+    expect(typeof renderer).toBe('string');
+    const start = diag.find((l) => l.event === 'session-start');
+    expect(start, 'session-start record').toBeDefined();
+    expect(JSON.stringify(start!.launchArgs)).not.toMatch(/swiftshader|--use-angle|--use-gl/);
 
     // Honest browser: the page sees the same User-Agent the browser sends,
     // whatever the browser itself reports (headless may say HeadlessChrome).

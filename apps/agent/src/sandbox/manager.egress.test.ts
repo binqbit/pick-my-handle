@@ -40,14 +40,22 @@ vi.mock('playwright', async () => {
       });
       return ctx;
     }),
+    // Spawn path: the fake Chrome's default context comes from the same factory.
+    connectOverCDP: async (ws: string) =>
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
   };
   return { chromium, default: { chromium } };
 });
+
+vi.mock('./chromeProcess.js', async (orig) =>
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+);
 
 import { EGRESS_UNKNOWN_MESSAGE, SandboxManager, type SandboxManagerOptions, type SandboxSessionEvent } from './manager.js';
 import { ProfileLockRegistry } from './profileLock.js';
 import { setDiagSink } from './diagLog.js';
 import { REGION_UNRESOLVED } from './environment.js';
+import { fakeChrome, resetFakeChrome } from './__tests__/fakeChrome.js';
 
 const ROOT = mkdtempSync(join(tmpdir(), 'pmh-egress-'));
 let lines: Array<Record<string, any>> = [];
@@ -57,6 +65,7 @@ beforeEach(() => {
   state.launches.length = 0;
   state.failNext = null;
   state.evaluate = null;
+  resetFakeChrome();
   lines = [];
   restoreSink = setDiagSink((l) => lines.push(JSON.parse(l)));
   vi.spyOn(console, 'log').mockImplementation(() => undefined);
@@ -221,6 +230,29 @@ describe('Egress_Policy (proxy)', () => {
     const m = newManager({ proxyForWorkspace: () => null });
     await m.getOrCreate('ws-direct');
     expect('proxy' in state.launches[0]!.opts).toBe(false);
+    expect(fakeChrome.spawns.at(-1)!.args.some((a) => a.startsWith('--proxy'))).toBe(false);
+    await m.dispose();
+  });
+
+  it('passes the proxy as --proxy-server and never logs its value', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const m = newManager({ proxyForWorkspace: () => ({ server: 'http://proxy.secret-host.example:3128', bypass: 'localhost' }) });
+    await m.getOrCreate('ws-proxyarg');
+    const s = fakeChrome.spawns.at(-1)!;
+    expect(s.args).toContain('--proxy-server=http://proxy.secret-host.example:3128');
+    expect(s.args).toContain('--proxy-bypass-list=localhost');
+    const logged = [...logSpy.mock.calls.map((c) => String(c[0])), ...lines.map((l) => JSON.stringify(l))].join('\n');
+    expect(logged).toContain('--proxy-server=[REDACTED]');
+    expect(logged).not.toContain('secret-host');
+    await m.dispose();
+  });
+
+  it('a proxy with credentials is refused before Chrome starts (no unproxied request)', async () => {
+    const m = newManager({ proxyForWorkspace: () => ({ server: 'http://p:1', username: 'u', password: 'pw' }) });
+    const events = collect(m);
+    await expect(m.getOrCreate('ws-proxyauth')).rejects.toThrow(/ws-proxyauth.*proxy credentials/);
+    expect(fakeChrome.spawns).toHaveLength(0);
+    expect(events.map((e) => e.kind)).toEqual(['proxy-failed']);
     await m.dispose();
   });
 
@@ -261,6 +293,10 @@ describe('locale / timezone', () => {
       if (k === 'viewport') expect(opts.viewport).toBeNull();
       else expect(k in opts).toBe(false);
     }
+    const s = fakeChrome.spawns.at(-1)!;
+    expect(s.args.some((a) => a.startsWith('--lang') || a.startsWith('--user-agent'))).toBe(false);
+    expect(s.env.LANGUAGE).toBe(process.env.LANGUAGE);
+    expect(s.env.TZ).toBe(process.env.TZ);
     await m.dispose();
   });
 
@@ -277,6 +313,11 @@ describe('locale / timezone', () => {
     await m.settleBackgroundChecks();
     expect(resolve).toHaveBeenCalledWith('203.0.113.9');
     expect(state.launches[0]!.opts).toMatchObject({ locale: 'de-DE', timezoneId: 'Europe/Berlin' });
+    // Applied to the spawned Chrome as --lang + LANGUAGE (Linux) and TZ.
+    const s = fakeChrome.spawns.at(-1)!;
+    expect(s.args).toContain('--lang=de-DE');
+    expect(s.env.LANGUAGE).toBe('de-DE');
+    expect(s.env.TZ).toBe('Europe/Berlin');
     // The check done for the region is the launch check: one fetch, one entry.
     expect(f.calls).toHaveLength(1);
     expect(lines.filter((l) => l.event === 'egress')).toHaveLength(1);
@@ -355,8 +396,43 @@ describe('browser environment log', () => {
     const m = newManager();
     const sb = await m.getOrCreate('ws-envfail');
     await m.settleBackgroundChecks();
-    expect(lines.find((l) => l.event === 'browser-environment')).toMatchObject({ status: 'unavailable' });
+    expect(lines.find((l) => l.event === 'browser-environment')).toMatchObject({
+      status: 'unavailable',
+      error: expect.stringMatching(/Execution context was destroyed/),
+    });
     expect(m.get('ws-envfail')).toBe(sb);
+    await m.dispose();
+  });
+
+  it('a navigation that destroys the first evaluate is retried and logs real values', async () => {
+    const env = {
+      url: 'https://example.test/',
+      webdriver: false,
+      userAgent: 'Mozilla/5.0 (X11; Linux x86_64) Chrome/158.0.0.0',
+      clientHints: { platform: 'Linux' },
+      platform: 'Linux x86_64',
+      webglVendor: null,
+      webglRenderer: null,
+      viewport: { width: 1280, height: 712, devicePixelRatio: 1 },
+      screen: { width: 1280, height: 800, availWidth: 1280, availHeight: 800 },
+      outer: { width: 1280, height: 800 },
+      locale: 'en-US',
+      languages: ['en-US'],
+      timezone: 'UTC',
+    };
+    let calls = 0;
+    state.evaluate = async () => {
+      calls++;
+      if (calls === 1) throw new Error('page.evaluate: Execution context was destroyed, most likely because of a navigation');
+      return env;
+    };
+    const m = newManager();
+    await m.getOrCreate('ws-envnav');
+    await m.settleBackgroundChecks();
+    expect(calls).toBe(2);
+    const rec = lines.find((l) => l.event === 'browser-environment')!;
+    expect(rec.status).toBeUndefined();
+    expect(rec).toMatchObject({ webdriver: false, userAgent: env.userAgent, screen: env.screen, outer: env.outer, url: env.url });
     await m.dispose();
   });
 });

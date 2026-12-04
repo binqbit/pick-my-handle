@@ -8,16 +8,32 @@ export type Unavailable = typeof UNAVAILABLE;
 export type LaunchMode = 'xvfb' | 'headless';
 
 /**
+ * The private Xvfb screen. `-dpi 96` keeps the device scale factor at 1: with
+ * Xvfb's default DPI Chrome reports dpr 1.046875 and a 1223x765 screen, which
+ * is smaller than the 1280x800 window. With 96 the screen is 1280x800 and the
+ * window (same size, at 0,0) fits inside it.
+ */
+export const XVFB_SCREEN = { width: 1280, height: 800, depth: 24, dpi: 96 } as const;
+
+/** Xvfb arguments for `display` (screen 0 matches the Chrome window size). */
+export function buildXvfbArgs(display: string): string[] {
+  const s = XVFB_SCREEN;
+  return [display, '-screen', '0', `${s.width}x${s.height}x${s.depth}`, '-dpi', String(s.dpi), '-nolisten', 'tcp'];
+}
+
+const WINDOW_SIZE_ARG = `--window-size=${XVFB_SCREEN.width},${XVFB_SCREEN.height}`;
+
+/**
  * Closed set of Launch_Args the Agent may pass to Chrome. Anything else
- * (notably --no-sandbox, user-agent and language flags) is forbidden.
+ * (notably --no-sandbox, user-agent and language flags, GPU/ANGLE backend
+ * overrides) is forbidden. Per-launch control flags are listed separately in
+ * CONTROL_ARG_PREFIXES.
  */
 export const ALLOWED_LAUNCH_ARGS: readonly string[] = [
   '--no-first-run',
   '--no-default-browser-check',
-  '--window-size=1280,800',
+  WINDOW_SIZE_ARG,
   '--window-position=0,0',
-  '--use-angle=swiftshader',
-  '--enable-unsafe-swiftshader',
   '--ozone-platform=x11',
   '--headless=new',
 ];
@@ -27,12 +43,61 @@ export function buildLaunchArgs(mode: LaunchMode): string[] {
   return [
     '--no-first-run',
     '--no-default-browser-check',
-    '--window-size=1280,800',
+    WINDOW_SIZE_ARG,
     '--window-position=0,0',
-    '--use-angle=swiftshader',
-    '--enable-unsafe-swiftshader',
     mode === 'xvfb' ? '--ozone-platform=x11' : '--headless=new',
   ];
+}
+
+/** Page Chrome opens at start (same as Playwright's launch). Not a flag. */
+export const START_URL = 'about:blank';
+
+/**
+ * Per-launch control flags with a variable value. `--proxy-*` only when the
+ * Workspace has an Egress_Policy proxy (Req 7.6), `--lang` only when the
+ * Workspace configures a locale (Req 8.4).
+ */
+export const CONTROL_ARG_PREFIXES = {
+  always: ['--user-data-dir=', '--remote-debugging-port='],
+  proxy: ['--proxy-server=', '--proxy-bypass-list='],
+  locale: ['--lang='],
+} as const;
+
+export interface SpawnArgsInput {
+  userDataDir: string;
+  /** Explicit DevTools port. Port 0 is refused: Chrome then reports navigator.webdriver = true. */
+  debugPort: number;
+  proxy?: { server: string; bypass?: string } | null;
+  /** Locale of the Egress_IP country; set only when the Workspace configures one. */
+  lang?: string | null;
+}
+
+/**
+ * Full argument list for a Chrome spawned by the Agent: control flags, the
+ * closed Launch_Args set, optional proxy/locale and the start page. No
+ * Playwright defaults (those come only with launchPersistentContext).
+ */
+export function buildSpawnArgs(mode: LaunchMode, input: SpawnArgsInput): string[] {
+  if (!Number.isInteger(input.debugPort) || input.debugPort <= 0 || input.debugPort > 65535) {
+    throw new Error(`invalid DevTools port ${input.debugPort}`);
+  }
+  const args = [`--user-data-dir=${input.userDataDir}`, `--remote-debugging-port=${input.debugPort}`, ...buildLaunchArgs(mode)];
+  if (input.proxy) {
+    args.push(`--proxy-server=${input.proxy.server}`);
+    if (input.proxy.bypass) args.push(`--proxy-bypass-list=${input.proxy.bypass}`);
+  }
+  if (input.lang) args.push(`--lang=${input.lang}`);
+  args.push(START_URL);
+  return args;
+}
+
+/** True when `arg` may appear in a spawned Chrome's arguments for this launch. */
+export function isAllowedSpawnArg(arg: string, opts: { proxy?: boolean; locale?: boolean } = {}): boolean {
+  if (arg === START_URL || ALLOWED_LAUNCH_ARGS.includes(arg)) return true;
+  const prefixes: string[] = [...CONTROL_ARG_PREFIXES.always];
+  if (opts.proxy) prefixes.push(...CONTROL_ARG_PREFIXES.proxy);
+  if (opts.locale) prefixes.push(...CONTROL_ARG_PREFIXES.locale);
+  return prefixes.some((p) => arg.startsWith(p) && arg.length > p.length);
 }
 
 export interface LaunchOptionsConfig {

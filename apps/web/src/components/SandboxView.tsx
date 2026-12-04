@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   AgentToUi,
   MouseButton,
@@ -145,47 +146,59 @@ export function SandboxNotices({
     <div className="pmh-sv-notices">
       {submitPrompt && (
         <div className="pmh-sv-notice" role="alert" data-kind="submit-unknown">
-          {submitPrompt.message}
-          {submitPrompt.url && <span className="pmh-sv-notice-detail"> Current page: {submitPrompt.url}</span>}
+          <span className="pmh-sv-notice-text">
+            {submitPrompt.message}
+            {submitPrompt.url && (
+              <span className="pmh-sv-notice-detail" title={submitPrompt.url}>
+                {' '}Current page: {submitPrompt.url}
+              </span>
+            )}
+          </span>
           {onConfirmSubmit && (
-            <>
+            <span className="pmh-sv-notice-actions">
               <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('accepted')}>
                 It went through
               </button>
               <button type="button" className="pmh-btn ghost sm" onClick={() => onConfirmSubmit('rejected')}>
                 It didn't go through
               </button>
-            </>
+            </span>
           )}
         </div>
       )}
       {connectionLost && (
         <div className="pmh-sv-notice" role="alert" data-kind="connection-lost">
-          Connection to the agent lost. Input is not being sent; reconnecting…
+          <span className="pmh-sv-notice-text">
+            Connection to the agent lost. Input is not being sent; reconnecting…
+          </span>
         </div>
       )}
       {!connectionLost && streamInterrupted && (
         <div className="pmh-sv-notice" role="status" data-kind="stream-interrupted">
-          {streamInterrupted}
+          <span className="pmh-sv-notice-text">{streamInterrupted}</span>
         </div>
       )}
       {inputError && (
         <div className="pmh-sv-notice" role="alert" data-kind="input-error">
-          {inputError}
+          <span className="pmh-sv-notice-text">{inputError}</span>
           {onDismissInputError && (
-            <button type="button" className="pmh-btn ghost sm" onClick={onDismissInputError} aria-label="Dismiss">
-              ×
-            </button>
+            <span className="pmh-sv-notice-actions">
+              <button type="button" className="pmh-btn ghost sm" onClick={onDismissInputError} aria-label="Dismiss">
+                ×
+              </button>
+            </span>
           )}
         </div>
       )}
       {restoreNotice && (
         <div className="pmh-sv-notice" role="status" data-kind="restored">
-          {restoreNotice}
+          <span className="pmh-sv-notice-text">{restoreNotice}</span>
           {onDismissRestore && (
-            <button type="button" className="pmh-btn ghost sm" onClick={onDismissRestore} aria-label="Dismiss">
-              ×
-            </button>
+            <span className="pmh-sv-notice-actions">
+              <button type="button" className="pmh-btn ghost sm" onClick={onDismissRestore} aria-label="Dismiss">
+                ×
+              </button>
+            </span>
           )}
         </div>
       )}
@@ -506,14 +519,18 @@ export function SandboxView({
   );
 
   // Expanded mode renders the view inside a centered overlay (~most of the page,
-  // not true OS fullscreen) with a dimmed backdrop.
+  // not true OS fullscreen) with a dimmed backdrop. It is portalled to <body>:
+  // the pipeline card it lives in is a stacking context (isolation) and, while it
+  // needs the user, has a transform, which would trap the fixed overlay under the
+  // sticky header/banner and clip it to the card.
   if (expanded) {
-    return (
+    return createPortal(
       <div className="pmh-sv-overlay" onClick={() => setExpanded(false)}>
         <div className="pmh-sv-overlay-inner" onClick={(e) => e.stopPropagation()}>
           {view}
         </div>
-      </div>
+      </div>,
+      document.body,
     );
   }
   return view;

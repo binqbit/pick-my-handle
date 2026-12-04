@@ -48,5 +48,14 @@ export interface AgentDriver {
     viewKey: string,
     outcome: 'accepted' | 'rejected',
   ): Promise<{ ok: true } | { ok: false; error: string }>;
+  /**
+   * `userCompleted` / `abort` for a Brand run (`taskId` starts with `brand:`).
+   * The server calls this instead of `handle`, so the registration handlers
+   * never see Brand task ids.
+   */
+  handleBrandTask?(
+    msg: { type: 'userCompleted' | 'abort'; taskId: string },
+    send: (event: AgentToUi) => void,
+  ): Promise<void>;
   dispose(): Promise<void>;
 }

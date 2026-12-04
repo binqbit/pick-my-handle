@@ -1,8 +1,10 @@
 /*
  * DatePicker reskin. The popover is a glass panel that scales in from the
  * trigger (via `Presence`), and the day grid slides in the direction of the
- * month change. Scoped under `.pmh-datepicker` so these win over the legacy
- * `.pmh-dp-*` rules in the same layer. Only transform / opacity animate.
+ * month change. The popover is portalled to <body>, so its rules are scoped
+ * under `.pmh-dp-pop` (doubled for the panel itself) rather than
+ * `.pmh-datepicker`; the extra class wins over the legacy `.pmh-dp-*` rules in
+ * the same layer. Only transform / opacity animate.
  */
 @layer reset, tokens, base, components, stage, utilities;
 
@@ -34,7 +36,7 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--stage-glow) 28%, transparent);
   }
 
-  .pmh-datepicker .pmh-dp-pop {
+  .pmh-dp-pop.pmh-dp-pop {
     overflow: hidden;
     transform-origin: 0 0;
     border: var(--border-w) solid color-mix(in srgb, var(--stage-glow) 35%, var(--void-500));
@@ -45,36 +47,36 @@
     box-shadow: var(--e-3), 0 0 32px -12px var(--stage-glow);
     animation: none;
   }
-  .pmh-datepicker .pmh-dp-pop[data-presence='enter'] { animation: dp-pop-in var(--d-fast) var(--ease-out); }
-  .pmh-datepicker .pmh-dp-pop[data-presence='exit'] {
+  .pmh-dp-pop.pmh-dp-pop[data-presence='enter'] { animation: dp-pop-in var(--d-fast) var(--ease-out); }
+  .pmh-dp-pop.pmh-dp-pop[data-presence='exit'] {
     animation: dp-pop-out var(--d-fast) var(--ease-in) forwards;
     pointer-events: none;
   }
 
-  .pmh-datepicker .pmh-dp-nav:hover,
-  .pmh-datepicker .pmh-dp-select:focus {
+  .pmh-dp-pop .pmh-dp-nav:hover,
+  .pmh-dp-pop .pmh-dp-select:focus {
     border-color: var(--stage-glow);
     color: var(--ink-100);
   }
 
-  .pmh-datepicker .pmh-dp-days[data-slide='next'] { animation: dp-slide-next var(--d-base) var(--ease-out); }
-  .pmh-datepicker .pmh-dp-days[data-slide='prev'] { animation: dp-slide-prev var(--d-base) var(--ease-out); }
+  .pmh-dp-pop .pmh-dp-days[data-slide='next'] { animation: dp-slide-next var(--d-base) var(--ease-out); }
+  .pmh-dp-pop .pmh-dp-days[data-slide='prev'] { animation: dp-slide-prev var(--d-base) var(--ease-out); }
 
-  .pmh-datepicker .pmh-dp-day.today { border-color: color-mix(in srgb, var(--stage-glow) 60%, transparent); }
-  .pmh-datepicker .pmh-dp-day.sel {
+  .pmh-dp-pop .pmh-dp-day.today { border-color: color-mix(in srgb, var(--stage-glow) 60%, transparent); }
+  .pmh-dp-pop .pmh-dp-day.sel {
     background: var(--stage-glow);
     color: var(--void-950, #07030c);
     box-shadow: 0 0 14px -2px var(--stage-glow);
   }
 
   @media (prefers-reduced-transparency: reduce) {
-    .pmh-datepicker .pmh-dp-pop { background: var(--glass-bg-opaque, var(--void-800)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+    .pmh-dp-pop.pmh-dp-pop { background: var(--glass-bg-opaque, var(--void-800)); -webkit-backdrop-filter: none; backdrop-filter: none; }
   }
   @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-    .pmh-datepicker .pmh-dp-pop { background: var(--glass-bg-opaque, var(--void-800)); }
+    .pmh-dp-pop.pmh-dp-pop { background: var(--glass-bg-opaque, var(--void-800)); }
   }
   @media (forced-colors: active) {
-    .pmh-datepicker .pmh-dp-pop { border-color: CanvasText; box-shadow: none; }
-    .pmh-datepicker .pmh-dp-day.sel { background: Highlight; color: HighlightText; }
+    .pmh-dp-pop.pmh-dp-pop { border-color: CanvasText; box-shadow: none; }
+    .pmh-dp-pop .pmh-dp-day.sel { background: Highlight; color: HighlightText; }
   }
 }

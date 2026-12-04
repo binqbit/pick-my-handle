@@ -40,6 +40,7 @@ export interface PlannerInput {
   goal: string;
   userInstruction?: string;
   previousBlockerRejected?: { type: string; reason: string };
+  autoConsent?: boolean;
 }
 
 export type PlannerStep = Partial<PlannerOutput> | RawResponse | string | Error;
@@ -231,6 +232,8 @@ export interface FakeSandboxConfig {
   onAction?: (action: FormActionCmd, state: FakeSandboxState) => void;
   /** Make applyFormAction report failure for a given action. */
   failAction?: (action: FormActionCmd) => boolean;
+  /** Visible page text (`visibleText()`); default ''. */
+  text?: string | ((state: FakeSandboxState) => string);
 }
 
 export interface FakeSandbox {
@@ -279,6 +282,9 @@ export function fakeSandbox(cfg: FakeSandboxConfig = {}): FakeSandbox {
     },
     getPage() {
       return { evaluate: async () => state.raw.map((r) => ({ ...r })) };
+    },
+    async visibleText(): Promise<string> {
+      return typeof cfg.text === 'function' ? cfg.text(state) : (cfg.text ?? '');
     },
     async screenshotBase64(): Promise<string> {
       fake.screenshotCalls++;

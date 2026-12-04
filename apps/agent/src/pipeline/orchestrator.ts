@@ -4,7 +4,10 @@ import {
   getService,
   EMAIL_PROVIDERS,
   REGISTRARS,
+  brandApplied,
+  validateBrandInput,
   type AgentToUi,
+  type BrandSetupInput,
   type Handle,
   type HumanReason,
   type PipelineNode,
@@ -12,6 +15,7 @@ import {
   type PreparationConfig,
   type ServiceId,
   type SessionStatusKind,
+  type StatusValue,
 } from '@pmh/core';
 import type { SandboxManager } from '../sandbox/manager.js';
 import type { BrowserSandbox } from '../sandbox/browserSandbox.js';
@@ -21,12 +25,29 @@ import { DecisionPipelineAgent } from './decision/pipeline.js';
 import { createDecisionLogger } from './decision/decisionLog.js';
 import { humanCardText } from './decision/handoff.js';
 import { canAttempt } from './decision/rateLimit.js';
-import { isConsentLabel } from './decision/consent.js';
-import type { ConsentGrant, ConsentStep, DecisionPipelineOutcome, EnvironmentSnapshot } from './decision/types.js';
+import { parseAutoConsentCommand } from './autoConsentCommand.js';
+import type {
+  ConsentGrant,
+  ConsentStep,
+  DecisionPipelineOutcome,
+  EmailCodeRequest,
+  EnvironmentSnapshot,
+  LlmClient,
+} from './decision/types.js';
+import { createOpenAiLlmClient } from './decision/llmClient.js';
 import { SessionRegistry, type ResumeStage } from './sessionRegistry.js';
 import { reconcileAccount } from '../debug/reconcile.js';
-import { EmailCodeReader } from './emailCode.js';
+import {
+  EmailCodeReader,
+  maskCode,
+  pollForEmailCode,
+  type EmailCodeSource,
+  type MailFetchResult,
+  type PollOptions,
+} from './emailCode.js';
 import { hasAuthMarker } from '../sandbox/authProbe.js';
+import { verifyAuthAfter } from '../sandbox/authCheck.js';
+import { BRAND_RUN_TASK_ID, brandTaskId, selectBrandSettingsUrl } from './brandSettings.js';
 import {
   SubmitGuard,
   sandboxPageState,
@@ -34,7 +55,7 @@ import {
   type SubmitGuardState,
   type SubmitGuardTimer,
 } from '../sandbox/submitGuard.js';
-import { SUBMIT_UNKNOWN_NOTE, type SubmitGate } from './decision/pipeline.js';
+import { SUBMIT_UNKNOWN_NOTE, isPhoneCodeContext, type SubmitGate } from './decision/pipeline.js';
 
 /** Workspace id used when the run config does not name one. */
 export const DEFAULT_WORKSPACE = 'default';
@@ -48,6 +69,34 @@ export function resolveEmailGoal(prep: PreparationConfig): {
 } {
   const identifier = prep.emailLogin || prep.existingEmail;
   return identifier ? { goal: 'login', identifier } : { goal: 'signup' };
+}
+
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Pure: a full address from `login`, appending the provider's domain to a bare login. */
+function toAddress(login: string | undefined, provider: PreparationConfig['email']): string | undefined {
+  const v = login?.trim();
+  if (!v) return undefined;
+  if (v.includes('@')) return EMAIL_SHAPE.test(v) ? v : undefined;
+  const domain = EMAIL_PROVIDERS.find((p) => p.id === provider)?.domain;
+  if (!domain) return undefined;
+  const addr = `${v}@${domain}`;
+  return EMAIL_SHAPE.test(addr) ? addr : undefined;
+}
+
+/**
+ * Pure: the run's mailbox address, used to fill "Email" / "Mobile number or email"
+ * fields on other nodes. Priority: `existingEmail` → `emailLogin` (provider
+ * domain appended when it has no "@") → the login recorded for the email node
+ * after it signed in / created the mailbox. Undefined when unknown; never invented.
+ */
+export function resolveAccountEmail(
+  prep: PreparationConfig,
+  emailNodeCredential?: { login?: string },
+): string | undefined {
+  const existing = prep.existingEmail?.trim();
+  if (existing && EMAIL_SHAPE.test(existing)) return existing;
+  return toAddress(prep.emailLogin, prep.email) ?? toAddress(emailNodeCredential?.login, prep.email);
 }
 
 /** Max time to open a sign-in page before the node is marked failed (Req 1.8). */
@@ -162,8 +211,76 @@ const SERVICE_URLS: Record<string, { signup: string; signin: string }> = {
   producthunt: { signup: 'https://www.producthunt.com/', signin: 'https://www.producthunt.com/' },
 };
 
+/** Sender domain per service, for the mailbox search ("from:instagram.com"). */
+const SERVICE_MAIL_DOMAIN: Record<string, string> = {
+  github: 'github.com',
+  gitlab: 'gitlab.com',
+  x: 'x.com',
+  telegram: 'telegram.org',
+  reddit: 'reddit.com',
+  instagram: 'instagram.com',
+  facebook: 'facebook.com',
+  linkedin: 'linkedin.com',
+  tiktok: 'tiktok.com',
+  youtube: 'google.com',
+  spotify: 'spotify.com',
+  twitch: 'twitch.tv',
+  discord: 'discord.com',
+  pinterest: 'pinterest.com',
+  npm: 'npmjs.com',
+  dockerhub: 'docker.com',
+  pypi: 'pypi.org',
+  medium: 'medium.com',
+  devto: 'dev.to',
+  producthunt: 'producthunt.com',
+};
+
+/** Rounds of "ask the mailbox" per node before pausing (e.g. a code that never works). */
+export const MAX_MAILBOX_ROUNDS = 4;
+
+function safeHost(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '';
+  }
+}
+
+/** Pure: "14:42" in local time, or '' when unknown. */
+function hhmm(at: number | null): string {
+  if (at === null || !Number.isFinite(at)) return '';
+  const d = new Date(at);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Pure: a plain-language explanation of why the mailbox agent found nothing. */
+export function mailFailureText(r: MailFetchResult, mailbox: string, service: string, minutes: number): string {
+  if (r.ok) return '';
+  switch (r.reason) {
+    case 'notSignedIn':
+      return `the ${mailbox} session is signed out, so it couldn't open the inbox`;
+    case 'unsupported':
+      return `reading codes from this mailbox provider isn't supported yet`;
+    case 'tooOld':
+      return `it only found older mail from ${service}, nothing sent after the request`;
+    case 'noCode':
+      return `it opened the newest ${service} mail but couldn't find a code or link in it`;
+    case 'error':
+      return `it couldn't read the inbox (${r.detail ?? 'unknown error'})`;
+    case 'noMessage':
+    default:
+      return `no mail from ${service} arrived within ${minutes} min`;
+  }
+}
+
 /** What the orchestrator should do for a pipeline outcome (pure; see `applyOutcome`). */
 export type NodeUpdate =
+  | {
+      /** Ask the mailbox agent for an email code/link; not a user step. */
+      status: 'waitingForAgent';
+      detail: string;
+      request: EmailCodeRequest;
+    }
   | {
       status: 'needsHuman';
       humanReason?: HumanReason;
@@ -208,6 +325,12 @@ export function mapOutcomeToNodeUpdate(
         humanReason: 'credentials',
         detail: humanCardText('credentials'),
         chatText: outcome.message.chatText,
+      };
+    case 'emailCodeNeeded':
+      return {
+        status: 'waitingForAgent',
+        detail: `asking the mailbox agent for the email ${outcome.request.kind}…`,
+        request: outcome.request,
       };
     case 'noKey':
       return {
@@ -407,6 +530,25 @@ export class PipelineOrchestrator {
   /** Test seam: timer for the guards' 30 s result window. */
   submitGuardTimer: SubmitGuardTimer | undefined;
 
+  /**
+   * Test seam: the mailbox agent's reader. Default: an EmailCodeReader on the
+   * email node's LIVE Workspace session (new tab, read-only).
+   */
+  mailReader: EmailCodeSource | undefined;
+  /** Test seam: polling (timeout ~3 min, every ~10 s). */
+  mailPoll: PollOptions = {};
+
+  /**
+   * Nodes waiting on the mailbox agent (or paused after it found nothing):
+   * the request, when it was made, codes already tried, and how many rounds ran.
+   */
+  private mailRequests = new Map<
+    string,
+    { request: EmailCodeRequest; since: number; tried: string[]; rounds: number; state: 'asking' | 'unresolved' | 'answered' }
+  >();
+  /** Code handed to a node's next drive as `facts.emailCode`. */
+  private pendingEmailCode = new Map<string, string>();
+
   private readonly registry: SessionRegistry;
 
   /** Where events go. Mutable so a RECONNECTED UI starts receiving them. */
@@ -419,7 +561,7 @@ export class PipelineOrchestrator {
       openAiApiKey: null,
       openAiModel: 'gpt-4o-mini',
     },
-    dataDir = '.pmh',
+    private readonly dataDir = '.pmh',
     /** Debug trace; when present the Decision_Log is written to it. */
     private readonly trace?: TraceLogger,
   ) {
@@ -742,6 +884,14 @@ export class PipelineOrchestrator {
     });
   }
 
+  /** The run's mailbox address (see `resolveAccountEmail`), using the email node's recorded login. */
+  private async accountEmail(handle: Handle, prep: PreparationConfig): Promise<string | undefined> {
+    const emailNode = this.nodes.find((n) => n.kind === 'email');
+    let login = emailNode ? this.override.get(emailNode.id)?.login : undefined;
+    if (!login && emailNode) login = (await this.registry.get(handle, emailNode.id))?.mailboxLogin;
+    return resolveAccountEmail(prep, login ? { login } : undefined);
+  }
+
   private async runFrom(handle: Handle, prep: PreparationConfig): Promise<void> {
     while (this.cursor < this.nodes.length) {
       const node = this.nodes[this.cursor]!;
@@ -936,7 +1086,11 @@ export class PipelineOrchestrator {
         storageState: snap.storageState,
         lastUrl: snap.lastUrl,
         authenticated,
-        login: handle,
+        // A sign-in override's login is the account's real login; keep it.
+        login: this.override.get(node.id)?.login ?? handle,
+        ...(node.kind === 'email' && this.override.get(node.id)?.login
+          ? { mailboxLogin: this.override.get(node.id)!.login }
+          : {}),
         // Only persist the password when we have one — never overwrite a saved
         // password with undefined.
         ...(pw ? { password: pw } : {}),
@@ -1000,6 +1154,7 @@ export class PipelineOrchestrator {
         kind: node.kind,
         displayName: node.displayName,
         login: emailGoal.identifier,
+        mailboxLogin: emailGoal.identifier,
         ...pw,
       });
     }
@@ -1061,6 +1216,13 @@ export class PipelineOrchestrator {
       this.agents.set(node.id, agent);
     }
 
+    // The run's mailbox address for "Email" / "Mobile number or email" fields.
+    // The email node itself uses its sign-in identifier (override) instead.
+    const email = node.kind === 'email' ? prep.existingEmail : await this.accountEmail(handle, prep);
+    // The code the mailbox agent read for this node, for this drive only.
+    const emailCode = this.pendingEmailCode.get(node.id);
+    this.pendingEmailCode.delete(node.id);
+
     const outcome = await agent.drive(
       sandbox,
       prep.profile,
@@ -1072,8 +1234,10 @@ export class PipelineOrchestrator {
         ...(ov ? { goal: ov.goal, ...(ov.login ? { username: ov.login } : {}) } : {}),
         ...(hint ? { hint } : {}),
         ...(node.kind === 'service' && !ov?.login ? { username: handle } : {}),
-        ...(prep.existingEmail ? { email: prep.existingEmail } : {}),
+        ...(email ? { email } : {}),
         ...(consentGrant ? { consentGrant } : {}),
+        ...(prep.autoConsent === true ? { autoConsent: true } : {}),
+        ...(emailCode ? { emailCode } : {}),
       },
     );
 
@@ -1177,6 +1341,17 @@ export class PipelineOrchestrator {
     const update = mapOutcomeToNodeUpdate(outcome, node.kind);
     // Any other outcome replaces an earlier consent pause on this node.
     if (outcome.status !== 'consentRequired') this.pendingConsent.delete(node.id);
+    // A node that moved past the code step no longer needs its mailbox request.
+    if (outcome.status !== 'emailCodeNeeded' && !(outcome.status === 'handoff' && outcome.blockerType === 'code')) {
+      if (outcome.status !== 'stopped') this.mailRequests.delete(node.id);
+    }
+
+    // The node needs an email code/link: ask the mailbox agent (not the user).
+    if (update.status === 'waitingForAgent' && outcome.status === 'emailCodeNeeded') {
+      return await this.requestFromMailbox(node, viewKey, handle, prep, sandbox, outcome.request, {
+        codeRejected: outcome.previousCodeRejected === true,
+      });
+    }
 
     if (update.status === 'needsConfig') {
       this.setStatus(node, 'needsConfig', update.detail);
@@ -1220,16 +1395,26 @@ export class PipelineOrchestrator {
         this.waiting = node.id;
         return true;
       }
-      // A verified CODE blocker: first try to read it from the authenticated
-      // mailbox (inter-agent flow). Only pause for the human if that fails.
-      if (outcome.status === 'handoff' && outcome.blockerType === 'code') {
-        const typed = await this.tryAutoCode(node, handle, sandbox);
-        if (typed) {
-          this.sayToChat(
-            `I found the verification code in your ${this.emailDisplayName()} inbox and entered it — continuing${node.kind === 'service' ? ` on ${node.displayName}` : ''}.`,
+      // A verified CODE blocker: the code may well be in the run's mailbox. Ask
+      // the mailbox agent first; only an SMS/phone code ends with the user.
+      if (
+        outcome.status === 'handoff' &&
+        outcome.blockerType === 'code' &&
+        (await this.canAskMailbox(node, handle)) &&
+        !isPhoneCodeContext(await sandbox.visibleText(3_000), await this.accountEmail(handle, prep))
+      ) {
+        // Once per stretch on this code step: a code that came from the mailbox
+        // and still ends on a verified code blocker goes to the user.
+        if (this.mailRequests.get(node.id)?.state !== 'answered') {
+          return await this.requestFromMailbox(
+            node,
             viewKey,
+            handle,
+            prep,
+            sandbox,
+            { kind: 'code', service: node.displayName },
+            { fromHandoff: true },
           );
-          return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
         }
       }
       // Consent step: the user's decision. Remember exactly what would be
@@ -1243,6 +1428,7 @@ export class PipelineOrchestrator {
       this.pauseForHuman(node, viewKey, update.humanReason ?? 'credentials', false);
       return true;
     }
+    if (update.status !== 'check') return true; // unreachable: every other update returned above
 
     // completed: DONE only after an active usability check of the current page.
     await sandbox.waitReady();
@@ -1294,84 +1480,187 @@ export class PipelineOrchestrator {
     return EMAIL_PROVIDERS.find((e) => e.id === this.emailId)?.displayName ?? 'email';
   }
 
+  /** The run's email node (the mailbox agent), if any. */
+  private mailboxNode(): PipelineNode | undefined {
+    return this.nodes.find((n) => n.kind === 'email');
+  }
+
+  /** True when another node may ask the mailbox agent (there is an email node and a provider). */
+  private async canAskMailbox(node: PipelineNode, handle: Handle): Promise<boolean> {
+    if (node.kind === 'email') return false; // the mailbox doesn't ask itself
+    const mailbox = this.mailboxNode();
+    if (!mailbox || !this.emailId) return false;
+    if (this.manager.get(this.workspaceIdFor(mailbox))) return true;
+    const saved = await this.registry.get(handle, mailbox.id);
+    return saved?.authenticated === true || this.status.get(mailbox.id)?.status === 'done' || !!saved?.storageState;
+  }
+
+  /** The mailbox agent's reader on the email node's LIVE Workspace session. */
+  private mailSource(mailbox: PipelineNode, handle: Handle): EmailCodeSource {
+    if (this.mailReader) return this.mailReader;
+    const key = (this.llm.openAiApiKey ?? '').trim();
+    const llm: LlmClient | undefined = key ? createOpenAiLlmClient(key, this.llm.openAiModel) : undefined;
+    return new EmailCodeReader({
+      // Reconnect to the Gmail agent's own Chrome, or restore its Workspace
+      // profile (plus its saved cookies) when it isn't running: never a second
+      // Chrome on that profile.
+      openMailbox: async () => {
+        const live = this.manager.get(this.workspaceIdFor(mailbox));
+        if (live) return (await this.manager.reconnectOrRestore(this.workspaceIdFor(mailbox))).sandbox;
+        const saved = await this.registry.get(handle, mailbox.id);
+        const viewKey = this.viewKey(mailbox);
+        return await this.openSandbox(
+          mailbox,
+          saved?.storageState
+            ? ({ sessionId: viewKey, service: viewKey, storageState: saved.storageState, lastUrl: saved.lastUrl ?? '' } as never)
+            : undefined,
+        );
+      },
+      ...(llm ? { llm } : {}),
+    });
+  }
+
   /**
    * Inter-agent email-code request. The requesting node (e.g. Instagram) does
-   * NOT read the mailbox itself — it ASKS the agent that owns the authenticated
-   * mailbox session. Flow:
-   *   1) look up the mailbox account in the session registry (who has it),
-   *   2) this node enters "waitingForAgent" (not needsHuman) and asks,
-   *   3) the mailbox agent opens ITS OWN isolated session, reads the code, and
-   *      "replies" with it,
-   *   4) the requesting node types the code and continues.
-   * Isolated throughout (separate sessions); SMS/phone codes stay with the user.
-   * Returns true if a code was obtained AND entered.
+   * not read the mailbox itself and does not wait on its own page: it ASKS the
+   * mailbox agent (the email node), which reads the newest matching mail in a
+   * new tab of its own live session and replies with the code or link.
+   *   - code: handed to the node's next drive as `facts.emailCode`; the planner
+   *     fills the code field(s) and submits, so any layout works;
+   *   - link: opened in the REQUESTING node's sandbox (same session);
+   *   - nothing after ~3 min of polling: the user is told what was tried and
+   *     can ask for a retry ("You decide" / Continue / "retry" in chat).
+   * SMS/phone codes never come here. Returns true when the node is paused.
    */
-  private async tryAutoCode(
+  private async requestFromMailbox(
     node: PipelineNode,
+    viewKey: string,
     handle: Handle,
+    prep: PreparationConfig,
     sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+    request: EmailCodeRequest,
+    opts: { fromHandoff?: boolean; codeRejected?: boolean } = {},
   ): Promise<boolean> {
-    if (node.id === 'foundation:email') return false; // the mailbox doesn't ask itself
+    const mailbox = this.mailboxNode();
+    const service = request.service?.trim() || node.displayName;
+    const mailboxName = mailbox?.displayName ?? this.emailDisplayName();
+    if (!mailbox || !(await this.canAskMailbox(node, handle))) {
+      this.sayToChat(
+        node.kind === 'email'
+          ? `${service} sent a ${request.kind} to another address (not this mailbox), so I can't read it myself. Please enter it in the live view, then press “I did it”.`
+          : `${service} sent an email ${request.kind}, but there is no signed-in mailbox agent in this run to read it. Please open the mail and enter it in the live view, then press “I did it”.`,
+        viewKey,
+      );
+      this.pauseForHuman(node, viewKey, 'code', false);
+      return true;
+    }
 
-    // Who owns an authenticated mailbox we can ask? (registry of sessions)
-    const mailboxes = await this.registry.authenticatedSessions(handle);
-    const mailbox = mailboxes.find((s) => s.kind === 'email' && s.storageState);
-    if (!mailbox || !this.emailId) return false;
+    const prev = this.mailRequests.get(node.id);
+    // A fresh request window on each ask (a resent code is newer than the last one).
+    const since = Date.now();
+    const tried = [...(prev?.tried ?? [])];
+    const rounds = (prev?.rounds ?? 0) + 1;
+    // Guard against a loop: the node asking again and again for codes that don't work.
+    if (rounds > MAX_MAILBOX_ROUNDS) {
+      this.mailRequests.set(node.id, { request, since, tried, rounds: 0, state: 'unresolved' });
+      this.sayToChat(
+        `${service} keeps asking for a new email ${request.kind} and the ones the ${mailboxName} agent found didn't work. I've paused here — check the page, then press “You decide” to let me try again.`,
+        viewKey,
+      );
+      this.pauseForHuman(node, viewKey, 'code', false);
+      return true;
+    }
+    this.mailRequests.set(node.id, { request, since, tried, rounds, state: 'asking' });
 
     // This node now WAITS ON ANOTHER AGENT, not the user.
-    const viewKey = this.viewKey(node);
-    this.setStatus(node, 'waitingForAgent', `asked the ${mailbox.displayName} agent for the code…`);
+    if (this.waiting === node.id) this.waiting = null;
+    this.setStatus(node, 'waitingForAgent', `asked the ${mailboxName} agent for the email ${request.kind}…`);
     this.sayToChat(
-      `${node.displayName} needs an email code — I've asked the ${mailbox.displayName} agent (which holds that mailbox session) to fetch it. Waiting for its reply…`,
+      opts.codeRejected
+        ? `${service} didn't accept that code — asked the ${mailboxName} agent for the newest one…`
+        : `${service} asked the ${mailboxName} agent for the ${request.kind === 'link' ? 'verification link' : 'code'}${request.sentTo ? ` sent to ${request.sentTo}` : ''}…`,
       viewKey,
     );
+    await this.trace?.log('think', `${node.id} asked ${mailbox.id} for the email ${request.kind}`, {
+      detail: { nodeId: node.id, mailbox: mailbox.id, kind: request.kind, service, round: rounds },
+    });
 
-    try {
-      // The mailbox agent runs in ITS OWN isolated session (restored from the
-      // mailbox's saved cookies) and reads the code.
-      const reader = new EmailCodeReader(this.manager);
-      const code = await reader.fetchCode(mailbox, { providerId: this.emailId });
-      if (!code) {
-        this.sayToChat(`The ${mailbox.displayName} agent couldn't find a code yet.`, viewKey);
-        return false;
-      }
-      this.sayToChat(`The ${mailbox.displayName} agent replied with the code — entering it on ${node.displayName}.`, viewKey);
-      this.setStatus(node, 'working', 'got the code from the mailbox agent — entering it…');
+    const timeoutMs = this.mailPoll.timeoutMs ?? 180_000;
+    const serviceDomain = node.service ? SERVICE_MAIL_DOMAIN[node.service] : undefined;
+    const result = await pollForEmailCode(
+      this.mailSource(mailbox, handle),
+      {
+        providerId: this.emailId!,
+        service,
+        ...(serviceDomain ? { serviceDomain } : {}),
+        kind: request.kind,
+        since,
+        exclude: [...tried],
+      },
+      {
+        ...this.mailPoll,
+        timeoutMs,
+        shouldStop: () => this.paused || this.manualControl.has(node.id),
+        onAttempt: (n, r) => {
+          if (!r.ok) this.setStatus(node, 'waitingForAgent', `${mailboxName} agent: no ${request.kind} yet (check ${n})…`);
+        },
+      },
+    );
+    const entry = this.mailRequests.get(node.id);
+    if (entry) entry.state = result.ok ? 'answered' : 'unresolved';
 
-      // Back on THIS node's own session: type the code and submit.
-      const snap = await sandbox.describeInteractables();
-      const field = snap.items.find(
-        (it) => it.kind === 'input' && (it.isOtp || /code|otp|verif/i.test(it.label)),
-      );
-      if (!field) return false;
-      const res = await sandbox.applyFormAction({ kind: 'fill', ref: field.ref, value: code });
-      if (!res.ok) return false;
-      // Never a consent control ("Create account", "Agree and join", …).
-      const submit = snap.items.find(
-        (it) =>
-          it.kind === 'button' &&
-          !isConsentLabel(it.label) &&
-          /verify|next|continue|submit|confirm|done/i.test(it.label),
-      );
-      if (submit) {
-        // Same form-submit guard as the decision pipeline (Req 5.11, 5.12).
-        const gate = this.submitGateFor(node);
-        if (gate.allow() !== 'allowed') return false;
-        const clicked = await sandbox.applyFormAction({ kind: 'click', ref: submit.ref });
-        await sandbox.waitReady();
-        if (!clicked.ok) gate.resolve('rejected');
-        else {
-          // Accepted when the code field is gone (the page moved on).
-          const after = await sandbox.describeInteractables().catch(() => null);
-          if (after) gate.resolve(after.items.some((it) => it.ref === field.ref) ? 'rejected' : 'accepted');
-        }
-        return true;
-      }
-      await sandbox.waitReady();
+    if (result.stopped) {
+      // Stop / takeover while waiting: stay resumable; Continue re-runs the role.
+      if (!this.manualControl.has(node.id)) this.setStatus(node, 'needsHuman', 'stopped — press Continue to resume');
+      this.waiting = node.id;
       return true;
-    } catch {
-      return false;
     }
+
+    await this.trace?.log('observe', `${mailbox.id} reply for ${node.id}: ${result.ok ? 'found' : result.reason}`, {
+      detail: {
+        nodeId: node.id,
+        attempts: result.attempts,
+        ...(result.ok && result.kind === 'code' ? { code: maskCode(result.code), via: result.via } : {}),
+        ...(result.ok && result.kind === 'link' ? { linkHost: safeHost(result.link) } : {}),
+        ...(!result.ok ? { reason: result.reason } : {}),
+      },
+    });
+
+    if (!result.ok) {
+      const minutes = Math.max(1, Math.round(timeoutMs / 60_000));
+      this.sayToChat(
+        `The ${mailboxName} agent couldn't get the ${request.kind} from ${service}: ${mailFailureText(result, mailboxName, service, minutes)} (checked ${result.attempts} time${result.attempts === 1 ? '' : 's'}${request.sentTo ? ` for ${request.sentTo}` : ''}). Press “You decide” (or say "retry") and I'll ask again, or enter it yourself in the live view and press “I did it”.`,
+        viewKey,
+      );
+      this.pauseForHuman(node, viewKey, 'code', false);
+      this.patchView(node, { detail: `the ${mailboxName} agent found no ${request.kind} yet — “You decide” retries` });
+      return true;
+    }
+
+    const at = hhmm(result.sentAt);
+    if (result.kind === 'link') {
+      this.sayToChat(
+        `${mailboxName} agent found the verification link from ${service}${at ? ` (sent ${at})` : ''} — opening it.`,
+        viewKey,
+      );
+      this.setStatus(node, 'working', 'opening the verification link from the mailbox…');
+      try {
+        await sandbox.run({ kind: 'navigate', url: result.link });
+        await sandbox.waitReady();
+      } catch {
+        /* the next drive looks at whatever page is open */
+      }
+    } else {
+      tried.push(result.code);
+      this.mailRequests.set(node.id, { request, since, tried, rounds, state: 'answered' });
+      this.pendingEmailCode.set(node.id, result.code);
+      this.sayToChat(
+        `${mailboxName} agent found the code from ${service}${at ? ` (sent ${at})` : ''} — entering it.`,
+        viewKey,
+      );
+      this.setStatus(node, 'working', `got the code (${maskCode(result.code)}) from the mailbox agent — entering it…`);
+    }
+    return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
   }
 
   /** A known logged-in URL to probe for readiness, per node. */
@@ -1462,6 +1751,110 @@ export class PipelineOrchestrator {
   }
 
   /**
+   * Continue the node's ROLE. A node whose open request to the mailbox agent
+   * ended without a code (or was stopped) asks the mailbox again, with a fresh
+   * request window, before anything else; otherwise it is driven as usual.
+   */
+  private async runRole(
+    node: PipelineNode,
+    viewKey: string,
+    handle: Handle,
+    prep: PreparationConfig,
+    sandbox: Awaited<ReturnType<SandboxManager['getOrCreate']>>,
+  ): Promise<boolean> {
+    const req = this.mailRequests.get(node.id);
+    if (req?.state === 'unresolved' && !this.pendingEmailCode.has(node.id)) {
+      if (req.rounds >= MAX_MAILBOX_ROUNDS) req.rounds = 0; // the user explicitly asked to try again
+      return await this.requestFromMailbox(node, viewKey, handle, prep, sandbox, req.request);
+    }
+    return await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
+  }
+
+  /**
+   * "You decide" on a node the run is NOT currently waiting on.
+   * - The mailbox agent (email node): its role is to keep the mailbox signed
+   *   in and answer other agents. If another node is waiting for a code, it
+   *   fetches it for them now; otherwise it re-checks its own session (or says
+   *   it is done).
+   * - A node with an unfinished mailbox request: re-run that request.
+   * - Anything else: say what it is doing instead of silently ignoring it.
+   */
+  private async letAgentDecideOffTurn(node: PipelineNode, handle: Handle, prep: PreparationConfig): Promise<void> {
+    const viewKey = this.viewKey(node);
+    const status = this.status.get(node.id)?.status;
+
+    if (node.kind === 'email') {
+      // A node blocked on an email code it couldn't get: the mailbox agent tries again now.
+      const asking = [...this.mailRequests.entries()].find(([id, r]) => r.state === 'unresolved' && this.waiting === id);
+      const requester = asking ? this.nodes.find((n) => n.id === asking[0]) : undefined;
+      if (requester) {
+        this.sayToChat(
+          `${node.displayName} agent: ${requester.displayName} is waiting for an email ${asking![1].request.kind} — fetching it now.`,
+          viewKey,
+        );
+        this.waiting = null;
+        const sb = await this.openSandbox(requester);
+        const paused = await this.requestFromMailbox(requester, this.viewKey(requester), handle, prep, sb, asking![1].request);
+        await this.persistNode(requester, handle, sb);
+        if (paused) return;
+        this.cursor = Math.max(this.cursor, this.nodes.indexOf(requester) + 1);
+        await this.runFrom(handle, prep);
+        return;
+      }
+      const busy = [...this.mailRequests.values()].some((r) => r.state === 'asking');
+      if (busy) {
+        this.sayToChat(`${node.displayName} agent: already reading the inbox for another account — the code will be entered as soon as it arrives.`, viewKey);
+        return;
+      }
+      if (status === 'done') {
+        this.sayToChat(
+          `${node.displayName} is already done: the mailbox is signed in and ready. I'll read verification mail from it whenever another account needs a code.`,
+          viewKey,
+        );
+        return;
+      }
+      const activeStatus = this.activeNodeId ? this.status.get(this.activeNodeId)?.status : undefined;
+      if (
+        this.activeNodeId &&
+        this.activeNodeId !== node.id &&
+        (activeStatus === 'working' || activeStatus === 'opening' || activeStatus === 'waitingForAgent')
+      ) {
+        this.sayToChat(
+          `${node.displayName} agent: the mailbox stays open and answers code requests; the run is busy on another account right now, so I'll get back to setting it up after that.`,
+          viewKey,
+        );
+        return;
+      }
+      this.sayToChat(`${node.displayName} agent: checking the mailbox session and continuing…`, viewKey);
+      await this.resumeNode(node, handle, prep);
+      return;
+    }
+
+    if (this.mailRequests.get(node.id)?.state === 'unresolved') {
+      this.waiting = null;
+      const sb = await this.openSandbox(node);
+      const paused = await this.runRole(node, viewKey, handle, prep, sb);
+      await this.persistNode(node, handle, sb);
+      if (paused) return;
+      this.cursor = Math.max(this.cursor, this.nodes.indexOf(node) + 1);
+      await this.runFrom(handle, prep);
+      return;
+    }
+
+    const what =
+      status === 'done'
+        ? 'is already done'
+        : status === 'waitingForAgent'
+          ? 'is waiting for the mailbox agent; it will continue on its own'
+          : status === 'working' || status === 'opening'
+            ? 'is already running'
+            : status === 'queued'
+              ? 'is queued; it will start when its turn comes (or press “Start next”)'
+              : 'has nothing for me to decide right now';
+    this.sayToChat(`${node.displayName} ${what}.`, viewKey);
+  }
+
+  /**
    * The user resumed a paused node. Two modes:
    *  - "didItMyself": the user performed the step in the live view. The agent
    *    RECONCILES to see what actually changed (did the account get created? are
@@ -1479,9 +1872,16 @@ export class PipelineOrchestrator {
     prep: PreparationConfig,
     mode: 'didItMyself' | 'letAgentDecide' = 'didItMyself',
   ): Promise<void> {
-    if (this.waiting !== nodeId) return;
     const node = this.nodes.find((n) => n.id === nodeId);
     if (!node) return;
+    if (this.waiting !== nodeId) {
+      // Not the node the run waits on (e.g. "You decide" on the Gmail card while
+      // Instagram is the active node). Never ignore it silently.
+      if (mode === 'letAgentDecide') await this.letAgentDecideOffTurn(node, handle, prep);
+      else this.sayToChat(`${node.displayName} isn't waiting for you right now — nothing to confirm there.`, this.viewKey(node));
+      return;
+    }
+    await this.syncRunFlags(handle, prep);
     // Backoff_Window (both modes): no navigation, no drive; the node keeps
     // waiting with its rate-limit status until the user tries after the backoff.
     if (await this.backoffGate(node, handle)) return;
@@ -1490,8 +1890,9 @@ export class PipelineOrchestrator {
     const consent = this.pendingConsent.get(node.id);
 
     // Consent pause + "You decide": that is not consent. No grant, no drive;
-    // the node stays needsHuman(consent).
-    if (consent && mode === 'letAgentDecide') {
+    // the node stays needsHuman(consent). With autoConsent the user has given
+    // standing permission, so the agent drives on (see `letAgentDecide` below).
+    if (consent && mode === 'letAgentDecide' && prep.autoConsent !== true) {
       this.pauseForHuman(node, viewKey, 'consent', false);
       this.sayToChat(
         'Accepting the terms / creating the account is your decision — press “✓ I did it” to confirm, or do it yourself in the live view.',
@@ -1549,7 +1950,8 @@ export class PipelineOrchestrator {
       return;
     }
 
-    // letAgentDecide: the user handed the choice back — the agent proceeds.
+    // letAgentDecide: the user handed the choice back — the agent carries on
+    // with its ROLE (for a node waiting on an email code: ask the mailbox again).
     this.setStatus(node, 'working', "you handed this to me — I'll choose and continue…");
     await this.registry.recordUserAction(handle, node.id, {
       at: Date.now(),
@@ -1557,11 +1959,242 @@ export class PipelineOrchestrator {
       observed: 'user deferred the decision to the agent',
     });
 
-    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox, true);
+    const paused = await this.runRole(node, viewKey, handle, prep, sandbox);
     await this.persistNode(node, handle, sandbox);
     if (paused) return; // hit another blocker on the same node
     this.cursor += 1; // node finished; proceed to the next
     await this.runFrom(handle, prep);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Brand setup: fill PUBLIC profile fields of already registered accounts.
+  // ---------------------------------------------------------------------------
+
+  /** True while a Brand run is active (one run at a time). */
+  private brandRunning = false;
+  /** Brand taskId -> resolver of the pending wait for the user. */
+  private brandWaiters = new Map<string, (r: 'completed' | 'abort') => void>();
+  /** Brand taskIds the user aborted during this run. */
+  private brandAborted = new Set<string>();
+
+  private brandStatus(viewKey: string, value: StatusValue): void {
+    this.send({
+      type: 'status',
+      service: viewKey,
+      kind: 'brandSetup',
+      value,
+      source: { kind: 'platform', via: 'browser' },
+    });
+  }
+
+  private brandAction(taskId: string, viewKey: string, description: string): void {
+    this.send({ type: 'currentAction', taskId, service: viewKey, description });
+  }
+
+  /** Stop-and-ask: needsHuman event + brandSetup status. Never carries secrets. */
+  private brandNeedsHuman(taskId: string, viewKey: string, reason: HumanReason, instructions: string): void {
+    this.send({ type: 'needsHuman', taskId, reason, instructions });
+    this.brandStatus(viewKey, 'needsHuman');
+  }
+
+  private waitForBrandUser(taskId: string): Promise<'completed' | 'abort'> {
+    if (this.brandAborted.has(taskId)) return Promise.resolve('abort');
+    return new Promise((resolve) => {
+      this.brandWaiters.set(taskId, resolve);
+    });
+  }
+
+  /** `userCompleted` for `brand:<viewKey>`. Returns true when a Brand run was waiting for it. */
+  brandUserCompleted(taskId: string): boolean {
+    const w = this.brandWaiters.get(taskId);
+    if (!w) return false;
+    this.brandWaiters.delete(taskId);
+    w('completed');
+    return true;
+  }
+
+  /** `abort` for `brand:<viewKey>`: stops that account only (it ends as `failed`). */
+  brandAbort(taskId: string): boolean {
+    if (!this.brandRunning) return false;
+    this.brandAborted.add(taskId);
+    const w = this.brandWaiters.get(taskId);
+    if (w) {
+      this.brandWaiters.delete(taskId);
+      w('abort');
+    }
+    return true;
+  }
+
+  /**
+   * A DecisionPipelineAgent for one Brand account. Progress goes to
+   * `currentAction` (never to the node view, so `registration` stays as is).
+   */
+  private createBrandAgent(node: PipelineNode, taskId: string, viewKey: string): DecisionPipelineAgent {
+    return new DecisionPipelineAgent({
+      openAiApiKey: this.llm.openAiApiKey,
+      openAiModel: this.llm.openAiModel,
+      ...(this.llm.reasoningEffort ? { reasoningEffort: this.llm.reasoningEffort } : {}),
+      ...(this.llm.vision !== undefined ? { vision: this.llm.vision } : {}),
+      onProgress: (line) => this.brandAction(taskId, viewKey, line),
+      onSay: (message) => this.sayToChat(message, viewKey),
+      shouldStop: () => this.brandAborted.has(taskId),
+      ...(this.trace ? { decisionLogger: createDecisionLogger(this.trace) } : {}),
+    });
+  }
+
+  /**
+   * Run Brand setup for the given accounts, one after another. Accounts that are
+   * unknown or whose registration is not `done` are skipped without any event.
+   * `done` is reported only after a reload shows the brand on the page.
+   */
+  async runBrandSetup(
+    handle: Handle,
+    prep: PreparationConfig,
+    brand: BrandSetupInput,
+    viewKeys: ServiceId[],
+  ): Promise<void> {
+    const problems = validateBrandInput(brand);
+    if (problems.length > 0) {
+      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: `Invalid brand input: ${problems.join('; ')}` });
+      return;
+    }
+    if (!Array.isArray(viewKeys) || viewKeys.length === 0) {
+      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'No accounts selected for Brand setup' });
+      return;
+    }
+    if (this.brandRunning) {
+      this.send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: 'A Brand setup run is already in progress' });
+      return;
+    }
+
+    this.brandRunning = true;
+    this.brandAborted.clear();
+    this.workspace = prep.workspaceId;
+    try {
+      for (const key of [...new Set(viewKeys)]) {
+        const node = this.nodes.find((n) => this.viewKey(n) === key);
+        if (!node || this.status.get(node.id)?.status !== 'done') continue;
+        const taskId = brandTaskId(key);
+        this.brandStatus(key, 'inProgress');
+        try {
+          await this.brandOneAccount(node, key, taskId, handle, prep, brand);
+        } catch {
+          // No exception text: it may carry page data. The account simply fails.
+          this.send({ type: 'error', taskId, reason: `Brand setup failed for ${node.displayName}` });
+          this.brandStatus(key, 'failed');
+        }
+      }
+    } finally {
+      this.brandRunning = false;
+      this.brandWaiters.clear();
+      this.brandAborted.clear();
+    }
+  }
+
+  private async brandOneAccount(
+    node: PipelineNode,
+    key: string,
+    taskId: string,
+    handle: Handle,
+    prep: PreparationConfig,
+    brand: BrandSetupInput,
+  ): Promise<void> {
+    const fail = (reason: string): void => {
+      this.send({ type: 'error', taskId, reason });
+      this.brandStatus(key, 'failed');
+    };
+
+    this.brandAction(taskId, key, `Opening ${node.displayName}…`);
+    const workspaceId = this.workspaceIdFor(node);
+    const sandbox = await this.openSandbox(node);
+    sandbox.attachAvatar(brand.avatar ?? null, this.dataDir);
+    try {
+      const saved = await this.registry.get(handle, node.id);
+      const url = selectBrandSettingsUrl(key, saved?.lastUrl);
+      if (!url) return fail(`No profile settings page is known for ${node.displayName}`);
+
+      const nav = await sandbox.run({ kind: 'navigate', url });
+      if (!nav.ok) return fail(`Could not open the ${node.displayName} profile settings`);
+      await sandbox.waitReady();
+
+      // Session check: the user signs in themselves; the agent never types credentials.
+      const isAuthed = async (): Promise<boolean> =>
+        (await verifyAuthAfter('reconnect', sandbox, { workspaceId, step: 'brand-auth' })) === 'preserved';
+      while (!(await isAuthed())) {
+        this.brandNeedsHuman(
+          taskId,
+          key,
+          'credentials',
+          `Sign in to ${node.displayName} in the live view yourself, then press Done.`,
+        );
+        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        this.brandStatus(key, 'inProgress');
+        await sandbox.waitReady();
+      }
+
+      // No file input on the page: the user uploads the avatar by hand.
+      let runBrand = brand;
+      if (brand.avatar && !(await sandbox.hasSelector("input[type='file']"))) {
+        this.brandNeedsHuman(
+          taskId,
+          key,
+          'consent',
+          `I can't find an upload control on the ${node.displayName} page. Upload the avatar manually in the live view, then press Done.`,
+        );
+        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        this.brandStatus(key, 'inProgress');
+        const { avatar: _omit, ...withoutAvatar } = brand;
+        runBrand = withoutAvatar;
+      }
+
+      const agent = this.createBrandAgent(node, taskId, key);
+      this.brandAction(taskId, key, `Filling the ${node.displayName} profile…`);
+      for (let round = 0, resuming = false; ; round++, resuming = true) {
+        const outcome = await agent.drive(sandbox, prep.profile, {
+          password: '', // Brand runs never type secrets
+          nodeId: taskId,
+          serviceName: node.displayName,
+          goal: 'brand',
+          brand: runBrand,
+          resuming,
+        });
+
+        if (outcome.status === 'rateLimited') return fail(`${node.displayName} is rate-limiting requests: ${outcome.reason}`);
+        if (this.brandAborted.has(taskId)) return fail(`Stopped by you on ${node.displayName}`);
+
+        if (outcome.status === 'completed') {
+          this.brandAction(taskId, key, 'Reloading the page to check the result…');
+          const reloaded = await sandbox.navigate(sandbox.service, { kind: 'reload' });
+          if (!reloaded.ok) return fail(`Could not reload the ${node.displayName} page to verify the result`);
+          await sandbox.waitReady();
+          const text = await sandbox.visibleText(20_000);
+          if (brandApplied(text, runBrand)) {
+            this.brandStatus(key, 'done');
+          } else {
+            fail(`I couldn't confirm the new profile is visible on ${node.displayName}`);
+          }
+          return;
+        }
+
+        if (outcome.status === 'stopped') return fail(`Stopped on ${node.displayName}`);
+        if (round >= 4) return fail(`${node.displayName} still needs a manual step`);
+
+        const reason: HumanReason =
+          outcome.status === 'handoff'
+            ? outcome.blockerType
+            : outcome.status === 'credentialsRequest'
+              ? 'credentials'
+              : outcome.status === 'consentRequired'
+                ? 'consent'
+                : 'noKey';
+        this.brandNeedsHuman(taskId, key, reason, humanCardText(reason));
+        if ((await this.waitForBrandUser(taskId)) === 'abort') return fail(`Stopped by you on ${node.displayName}`);
+        this.brandStatus(key, 'inProgress');
+        await sandbox.waitReady();
+      }
+    } finally {
+      sandbox.attachAvatar(null, this.dataDir);
+    }
   }
 
   isRunning(): boolean {
@@ -1667,6 +2300,7 @@ export class PipelineOrchestrator {
   async resumeRun(handle: Handle, prep: PreparationConfig): Promise<void> {
     if (!this.paused) return;
     this.paused = false;
+    await this.syncRunFlags(handle, prep);
     const node = this.nodes.find((n) => n.id === (this.waiting ?? this.activeNodeId ?? this.nodes[this.cursor]?.id));
     this.sayToChat('▶ Continuing…');
     if (node) await this.resumeNode(node, handle, prep);
@@ -1764,6 +2398,10 @@ export class PipelineOrchestrator {
     const node = nodeId ? this.nodes.find((n) => n.id === nodeId) : undefined;
     const where = node ? ` on ${node.displayName}` : '';
 
+    // AUTO-CONSENT switch: "accept terms for me" / "ask me before accepting terms".
+    const autoConsent = parseAutoConsentCommand(t);
+    if (autoConsent) return await this.setAutoConsent(autoConsent === 'on', handle, prep);
+
     // ANSWER to "account doesn't exist — create a new one?"
     const pending = node ? this.pendingCreate.get(node.id) : undefined;
     if (node && pending) {
@@ -1800,7 +2438,7 @@ export class PipelineOrchestrator {
     }
 
     // RESUME / CONTINUE
-    if (/^(resume|continue|go on|carry on|продовж|далі|продолжа|го)/.test(lower)) {
+    if (/^(resume|continue|retry|try again|go on|carry on|продовж|далі|продолжа|повтор|го)/.test(lower)) {
       this.paused = false;
       if (node) {
         this.sayToChat(`Resuming${where}…`, this.viewKey(node));
@@ -1835,6 +2473,7 @@ export class PipelineOrchestrator {
           kind: node.kind,
           displayName: node.displayName,
           ...(creds.login ? { login: creds.login } : {}),
+          ...(creds.login && node.kind === 'email' ? { mailboxLogin: creds.login } : {}),
           ...(creds.password ? { password: creds.password } : {}),
         });
         this.paused = false;
@@ -1856,6 +2495,59 @@ export class PipelineOrchestrator {
     }
 
     return { reply: '', handled: false };
+  }
+
+  /**
+   * Turn `autoConsent` on/off for the running pipeline. Updates `prep` in place
+   * (the driver and the orchestrator share it) and persists it in `_run.json`
+   * so it survives a restart. Turning it on while a node is paused on a consent
+   * step resumes that node.
+   */
+  async setAutoConsent(
+    on: boolean,
+    handle: Handle,
+    prep: PreparationConfig,
+  ): Promise<{ reply: string; handled: true }> {
+    prep.autoConsent = on;
+    if (this.rebuiltCtx && this.rebuiltCtx.prep !== prep) this.rebuiltCtx.prep.autoConsent = on;
+    try {
+      await this.registry.updateRunPreparation({ autoConsent: on });
+    } catch (e) {
+      console.warn('[pipeline] could not persist autoConsent:', e instanceof Error ? e.message : e);
+    }
+    await this.trace?.log('user-action', `autoConsent ${on ? 'on' : 'off'}`, { detail: { autoConsent: on } });
+
+    if (!on) {
+      return { reply: "Okay, I'll ask you before accepting any terms or creating an account.", handled: true };
+    }
+    const pausedId = [...this.pendingConsent.keys()].find((id) => id === this.waiting);
+    const node = pausedId ? this.nodes.find((n) => n.id === pausedId) : undefined;
+    if (node && !this.paused && !this.manualControl.has(node.id)) {
+      this.pendingConsent.delete(node.id);
+      this.sayToChat(`Okay — accepting ${node.displayName}'s terms on your behalf and continuing.`, this.viewKey(node));
+      void this.resumeNode(node, handle, prep);
+      return { reply: `I'll accept terms on your behalf from now on. Continuing on ${node.displayName}.`, handled: true };
+    }
+    return {
+      reply: "I'll accept terms on your behalf from now on and tell you each time I do.",
+      handled: true,
+    };
+  }
+
+  /**
+   * Pick up run-level switches persisted in `_run.json` (currently
+   * `autoConsent`), so a change made there applies on the next resume without
+   * restarting the agent. Only for the same handle.
+   */
+  private async syncRunFlags(handle: Handle, prep: PreparationConfig): Promise<void> {
+    try {
+      const run = await this.registry.loadRun();
+      if (!run || run.handle !== handle) return;
+      const saved = run.preparation.autoConsent === true;
+      if ((prep.autoConsent === true) !== saved) prep.autoConsent = saved;
+    } catch {
+      /* keep the in-memory value */
+    }
   }
 
   /** Is this node currently under Manual_Control? */
@@ -1941,7 +2633,8 @@ export class PipelineOrchestrator {
     if (this.waiting === node.id) this.waiting = null;
     const viewKey = this.viewKey(node);
     const sandbox = await this.openSandbox(node);
-    const paused = await this.advanceNode(node, viewKey, handle, prep, sandbox);
+    // Continue the node's role: an unanswered mailbox request is asked again first.
+    const paused = await this.runRole(node, viewKey, handle, prep, sandbox);
     await this.persistNode(node, handle, sandbox);
     if (paused) return;
     this.cursor = Math.max(this.cursor, this.nodes.indexOf(node) + 1);

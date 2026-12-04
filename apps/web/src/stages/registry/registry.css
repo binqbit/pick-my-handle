@@ -155,3 +155,18 @@
   :root[data-motion='reduce'] .registry-shield { transition: none; }
   :root[data-motion='reduce'] .registry-shield:hover { transform: none; }
 }
+
+.registry-statuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2, 0.5rem);
+  list-style: none;
+  margin: var(--s-2, 0.5rem) 0 0;
+  padding: 0;
+}
+.registry-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  font-size: 0.8125rem;
+}

@@ -14,12 +14,17 @@ export interface EmailProviderOption {
   displayName: string;
   /** Where the user confirms/sets up the mailbox. */
   url: string;
+  /**
+   * Mail domain of the provider's addresses (e.g. "gmail.com"), used to turn a
+   * bare login ("alice") into an address ("alice@gmail.com"). Absent for "custom".
+   */
+  domain?: string;
 }
 
 export const EMAIL_PROVIDERS: EmailProviderOption[] = [
-  { id: "gmail", displayName: "Gmail", url: "https://accounts.google.com/signup" },
-  { id: "microsoft", displayName: "Microsoft / Outlook", url: "https://signup.live.com" },
-  { id: "proton", displayName: "Proton Mail", url: "https://account.proton.me/signup" },
+  { id: "gmail", displayName: "Gmail", url: "https://accounts.google.com/signup", domain: "gmail.com" },
+  { id: "microsoft", displayName: "Microsoft / Outlook", url: "https://signup.live.com", domain: "outlook.com" },
+  { id: "proton", displayName: "Proton Mail", url: "https://account.proton.me/signup", domain: "proton.me" },
   { id: "custom", displayName: "Connect existing email", url: "" },
 ];
 
@@ -96,6 +101,14 @@ export interface PreparationConfig {
    * Defaults to "default" when omitted.
    */
   workspaceId?: string;
+  /**
+   * The user's standing permission, for this run, for the agent to accept a
+   * site's terms on their behalf: press the final "Sign up" / "Create account"
+   * / "Next" under a terms notice and tick terms checkboxes. Every such
+   * acceptance is logged and reported in chat. Default (false / omitted): the
+   * agent pauses at every consent step and waits for the user.
+   */
+  autoConsent?: boolean;
 }
 
 /** Validate the required profile fields. Returns a list of problems (empty = ok). */

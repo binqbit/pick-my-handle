@@ -5,6 +5,7 @@ import type { LaunchPlan } from '@pmh/core';
 import { RegistryPage, VAULT_SHUT_MS } from './RegistryPage';
 import { MotionProvider } from '../motion/MotionProvider';
 import { LaunchProvider, useLaunch, type AccountCredential } from '../state/LaunchContext';
+import { SecurityChecklistProvider } from '../state/SecurityChecklistContext';
 import { ToastProvider } from '../ui';
 
 const PLAN: LaunchPlan = {
@@ -54,6 +55,16 @@ function renderRegistry(creds: AccountCredential[] = []) {
       </ToastProvider>
     </MotionProvider>,
   );
+}
+
+/** jsdom's Blob has no .text(); read it through FileReader. */
+function readBlob(b: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsText(b);
+  });
 }
 
 const createObjectURL = vi.fn(() => 'blob:mock');
@@ -123,6 +134,67 @@ describe('RegistryPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /export registry \(safe\)/i }));
     expect(screen.getByRole('alert')).toHaveTextContent('Export failed');
     expect(screen.queryByTestId('vault-shut')).toBeNull();
+  });
+
+  it('shows three status badges per row with text and an icon', () => {
+    seed(PLAN);
+    localStorage.setItem('pmh.security.v1', JSON.stringify({ github: { twoFactor: true } }));
+    const { container } = render(
+      <MotionProvider>
+        <ToastProvider>
+          <SecurityChecklistProvider>
+            <LaunchProvider>
+              <RegistryPage />
+            </LaunchProvider>
+          </SecurityChecklistProvider>
+        </ToastProvider>
+      </MotionProvider>,
+    );
+    const rows = container.querySelectorAll('.registry-row');
+    expect(rows).toHaveLength(2);
+    for (const row of Array.from(rows)) {
+      const badges = row.querySelectorAll('.registry-status');
+      expect(badges).toHaveLength(3);
+      for (const b of Array.from(badges)) {
+        expect(b.querySelector('svg')).not.toBeNull();
+        expect(b.textContent).toMatch(/: (Not started|In progress|Needs you|Done|Failed)$/);
+      }
+    }
+    const domainRow = rows[1]!;
+    expect(domainRow).toHaveTextContent('Registration: Not started');
+    expect(domainRow).toHaveTextContent('Brand: Not started');
+    expect(domainRow).toHaveTextContent('Security: Not started');
+    // Manual checklist progress shows up as an in-progress security status.
+    expect(rows[0]).toHaveTextContent('Security: In progress');
+  });
+
+  it('exports the safe registry with statuses and no password', async () => {
+    seed(PLAN);
+    let blob: Blob | undefined;
+    createObjectURL.mockImplementation(((b: Blob) => {
+      blob = b;
+      return 'blob:mock';
+    }) as never);
+    renderRegistry([CRED]);
+    fireEvent.click(screen.getByRole('button', { name: /export registry \(safe\)/i }));
+    const text = await readBlob(blob!);
+    expect(text).not.toContain('s3cret-pass');
+    const json = JSON.parse(text);
+    expect(json.accounts[0].passwordRef).toBe('pm://pick-my-handle/github');
+    expect(json.accounts[1].passwordRef).toBeNull();
+    expect(json.accounts[0].statuses).toHaveProperty('brandSetup');
+  });
+
+  it('keeps the credentials CSV export unchanged', async () => {
+    seed(PLAN);
+    let blob: Blob | undefined;
+    createObjectURL.mockImplementation(((b: Blob) => {
+      blob = b;
+      return 'blob:mock';
+    }) as never);
+    renderRegistry([CRED]);
+    fireEvent.click(screen.getByRole('button', { name: 'Export credentials (1)' }));
+    expect(await readBlob(blob!)).toBe('service,login,password\ngithub,nightowl,s3cret-pass');
   });
 
   it('explains the credentials export in a shield warning popover', () => {

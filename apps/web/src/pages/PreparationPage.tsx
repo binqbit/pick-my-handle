@@ -105,6 +105,7 @@ export function PreparationPage() {
   const [emailLogin, setEmailLogin] = useState(existing?.emailLogin ?? '');
   const [emailPassword, setEmailPassword] = useState(existing?.emailPassword ?? '');
   const [registrar, setRegistrar] = useState<RegistrarId>(existing?.registrar ?? 'namecheap');
+  const [autoConsent, setAutoConsent] = useState(existing?.autoConsent === true);
   const [touched, setTouched] = useState(false);
 
   const hasDomains = useMemo(
@@ -134,6 +135,7 @@ export function PreparationPage() {
       ...(hasMailAccount && emailLogin.trim() ? { emailLogin: emailLogin.trim() } : {}),
       ...(hasMailAccount && emailPassword ? { emailPassword } : {}),
       ...(hasDomains ? { registrar } : {}),
+      ...(autoConsent ? { autoConsent: true } : {}),
     };
     launch.setPreparation(prep);
     navigate('/launch');
@@ -328,6 +330,25 @@ export function PreparationPage() {
                   </p>
                 </div>
               )}
+            </Ingredient>
+
+            <Ingredient
+              sigil="seal"
+              title="Terms & consent"
+              missing={0}
+              hasRequired={false}
+              hint="By default the agent stops before accepting a site's terms or pressing the final sign-up button, and waits for you."
+            >
+              <Checkbox
+                checked={autoConsent}
+                onChange={(e) => setAutoConsent(e.target.checked)}
+                label="Agent may accept terms on my behalf"
+              />
+              <p className="prep-ingredient__hint pmh-prep-hint">
+                When on, the agent ticks terms checkboxes and presses “Sign up” / “Next” under a terms notice
+                for you, and tells you in chat each time. Passwords, codes, phone and payment stay with you.
+                You can switch it in chat too (“accept terms for me” / “ask me before accepting terms”).
+              </p>
             </Ingredient>
 
             {/* Registrar (only if domains in the plan) */}

@@ -91,10 +91,24 @@ export interface EnvironmentSnapshot {
   nav: NavInfo;
 }
 
+/**
+ * The page says a verification code (or link) was sent to the run's mailbox.
+ * The requesting agent never waits for it and never hands it to the user: it
+ * asks the mailbox agent, which reads the mail and replies.
+ */
+export interface EmailCodeRequest {
+  /** Service that sent the mail, as named on the page (e.g. "Instagram"). */
+  service?: string;
+  /** Address the page says the mail went to (may be masked, e.g. "k***t@gmail.com"). */
+  sentTo?: string;
+  kind: 'code' | 'link';
+}
+
 export interface PlannerOutput {
   actions: FormActionCmd[];
   blockerClaim?: { type: BlockerType; evidenceRef: string };
   credentialsRequest?: { service: string; note?: string };
+  emailCodeRequest?: EmailCodeRequest;
   done?: boolean;
   note?: string;
   say?: string;
@@ -121,9 +135,11 @@ export interface DecisionTurnInput {
   env: EnvironmentSnapshot;
   facts: Record<string, string>;
   ladderStep: LadderStep;
-  goal: 'login' | 'register';
+  goal: 'login' | 'register' | 'brand';
   hint?: string;
   previousBlockerRejected?: { type: BlockerType; reason: string };
+  /** The user allowed the agent to accept terms on their behalf for this run. */
+  autoConsent?: boolean;
 }
 
 export interface HandoffMessage {
@@ -151,6 +167,15 @@ export type DecisionPipelineOutcome =
   | { status: 'completed'; completion: 'formDone' | 'exhausted'; note?: string }
   | { status: 'handoff'; blockerType: AllowedBlockerType; message: HandoffMessage }
   | { status: 'credentialsRequest'; message: CredentialsRequestMessage }
+  | {
+      /** The node needs a code/link from the run's mailbox: ask the mailbox agent. */
+      status: 'emailCodeNeeded';
+      request: EmailCodeRequest;
+      /** Short technical reason (card / trace only). */
+      reason: string;
+      /** The code given in facts.emailCode was not accepted (or expired). */
+      previousCodeRejected?: boolean;
+    }
   | { status: 'noKey'; setting: 'OPENAI_API_KEY' }
   | { status: 'stopped'; note?: string }
   | {

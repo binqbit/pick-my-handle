@@ -27,6 +27,7 @@ export type TraceKind =
   | 'blocker-claim' // planner claimed a blocker
   | 'verification' // verifier verdict
   | 'ladder-advance' // escalation ladder moved to a new step
+  | 'consent-auto' // consent accepted on the user's behalf (autoConsent)
   | 'error';
 
 export interface TraceRecord {

@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { AvailabilityResult, LaunchPlan, PreparationConfig } from '@pmh/core';
+import { resetPersistedState } from './resetBus.js';
 
 /**
  * An account credential the agent generated during registration. Held in memory
@@ -109,6 +110,8 @@ export function LaunchProvider({ children }: { children: ReactNode }) {
       reset: () => {
         setState(EMPTY);
         setCredentials([]);
+        // Brand draft, per-account statuses and Security checklist reset together.
+        resetPersistedState();
       },
     }),
     [state, credentials],

@@ -42,9 +42,16 @@ vi.mock('playwright', async () => {
       });
       return ctx;
     }),
+    // Spawn path: the fake Chrome's default context comes from the same factory.
+    connectOverCDP: async (ws: string) =>
+      (await import('./__tests__/fakeChrome.js')).connectFake(ws, (dir, view) => (chromium.launchPersistentContext as (...a: unknown[]) => unknown)(dir, view)),
   };
   return { chromium, default: { chromium } };
 });
+
+vi.mock('./chromeProcess.js', async (orig) =>
+  (await import('./__tests__/fakeChrome.js')).fakeChromeProcessModule(await orig<Record<string, unknown>>()),
+);
 
 import { RESTORE_WARNING, SandboxManager, type SandboxSessionEvent } from './manager.js';
 import { ProfileLockRegistry } from './profileLock.js';

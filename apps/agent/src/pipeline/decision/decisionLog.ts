@@ -20,6 +20,16 @@ export interface DecisionLogger {
   verificationCompleted(nodeId: string, result: VerifierResult): Promise<void>;
   handoffRequested(nodeId: string, verified: BlockerType, chatText: string): Promise<void>;
   ladderAdvanced(nodeId: string, fromStep: LadderStep, toStep: LadderStep, cause: LadderAdvanceCause): Promise<void>;
+  /** A consent step the agent accepted on the user's behalf (autoConsent). */
+  consentAutoAccepted?(nodeId: string, info: AutoConsentInfo): Promise<void>;
+}
+
+export interface AutoConsentInfo {
+  label: string;
+  kind: 'button' | 'checkbox';
+  pageKey: string;
+  url: string;
+  notice?: string;
 }
 
 const REDACTED = '[redacted]';
@@ -90,6 +100,11 @@ export function createDecisionLogger(trace: TraceLogger): DecisionLogger {
         step: toStep,
         toStep,
         cause,
+      }),
+    consentAutoAccepted: (nodeId, info) =>
+      emit('consent-auto', `consent accepted on the user's behalf at ${nodeId}: ${info.label}`, {
+        nodeId,
+        ...info,
       }),
   };
 }

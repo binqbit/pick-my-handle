@@ -132,6 +132,26 @@ describe('PreparationPage', () => {
     expect(continueBtn()).not.toHaveAttribute('aria-disabled');
   });
 
+  it('renders the "accept terms" toggle off by default and omits autoConsent', () => {
+    renderPrepare();
+    const toggle = screen.getByLabelText('Agent may accept terms on my behalf') as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
+    pickFirstOfMonth();
+    fireEvent.click(continueBtn());
+    const stored = JSON.parse(localStorage.getItem('pmh.launch.v1')!);
+    expect(stored.preparation.autoConsent).toBeUndefined();
+  });
+
+  it('sends autoConsent: true in the PreparationConfig when the toggle is on', () => {
+    renderPrepare();
+    fireEvent.click(screen.getByLabelText('Agent may accept terms on my behalf'));
+    pickFirstOfMonth();
+    fireEvent.click(continueBtn());
+    expect(screen.getByText('Launch stage')).toBeInTheDocument();
+    const stored = JSON.parse(localStorage.getItem('pmh.launch.v1')!);
+    expect(stored.preparation.autoConsent).toBe(true);
+  });
+
   it('shows the locked state when no plan is confirmed', () => {
     localStorage.clear();
     seed({ ...PLAN, confirmed: false });

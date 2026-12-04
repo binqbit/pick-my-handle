@@ -1,8 +1,8 @@
-import type { BrandProfile } from '@pmh/core';
+import type { BrandProfile, BrandSetupInput } from '@pmh/core';
 import type { BrowserSandbox, FormActionCmd, InteractableSnapshot } from '../../sandbox/browserSandbox.js';
 import { analyzeEnvironment } from './analysis.js';
 import type { DecisionLogger, LadderAdvanceCause } from './decisionLog.js';
-import { consumeGrant, grants, isConsentAction } from './consent.js';
+import { consumeGrant, grants, isConsentAction, isCreateAccountControl } from './consent.js';
 import { buildConsentRequest, buildCredentialsRequest, buildHandoff } from './handoff.js';
 import {
   advance,
@@ -23,6 +23,7 @@ import {
   type BlockerType,
   type ConsentGrant,
   type DecisionPipelineOutcome,
+  type EmailCodeRequest,
   type EnvironmentSnapshot,
   type LlmClient,
   type PlannerOutput,
@@ -31,6 +32,7 @@ import {
 } from './types.js';
 import { runVerificationPass } from './verifier.js';
 import { isSubmitLabel } from '../../sandbox/submitGuard.js';
+import { maskCode } from '../emailCode.js';
 
 export interface DecisionPipelineOptions {
   openAiApiKey: string | null;
@@ -78,8 +80,10 @@ export interface DriveExtra {
   password: string;
   serviceName?: string;
   resuming?: boolean;
-  /** Override goal: sign in instead of registering. */
-  goal?: 'login' | 'register';
+  /** Override goal: sign in instead of registering, or fill public profile fields (`brand`). */
+  goal?: 'login' | 'register' | 'brand';
+  /** Brand data for `goal = 'brand'`. Only used to build prompt facts; image bytes never reach the prompt. */
+  brand?: BrandSetupInput;
   /** A one-shot free-text instruction from the user's chat. */
   hint?: string;
   /** Id used in the Decision_Log. Defaults to the service name. */
@@ -91,6 +95,33 @@ export interface DriveExtra {
   resumeFrom?: { blockerType: BlockerType; evidenceRef: string };
   /** One-shot user permission for a specific consent step (see consent gate). */
   consentGrant?: ConsentGrant;
+  /**
+   * The email verification code the mailbox agent read for this node. Given to
+   * the planner as `facts.emailCode`, so it fills the code field(s) itself.
+   */
+  emailCode?: string;
+  /**
+   * Standing user permission for this run (`PreparationConfig.autoConsent`):
+   * every consent step on every page is accepted on the user's behalf, and each
+   * acceptance is logged and announced in chat. Create-account controls stay
+   * blocked while the goal is `login`.
+   */
+  autoConsent?: boolean;
+}
+
+/**
+ * Prompt facts for `goal = 'brand'`: bio, links, displayName and whether an
+ * avatar is attached. The avatar bytes are never included.
+ */
+export function buildBrandFacts(brand: BrandSetupInput): Record<string, string> {
+  const f: Record<string, string> = {
+    bio: brand.description,
+    links: brand.links.join('\n'),
+    avatar: brand.avatar ? 'attached' : 'none',
+  };
+  const name = (brand.displayName ?? '').trim();
+  if (name) f.displayName = name;
+  return f;
 }
 
 const NOOP_LOGGER: DecisionLogger = {
@@ -202,10 +233,14 @@ export class DecisionPipelineAgent {
    * `password` are provided per-account; the password is the agent-generated one
    * it's allowed to type.
    */
-  private facts(profile: BrandProfile, extra: { username?: string; email?: string; password: string }): Record<string, string> {
+  private facts(
+    profile: BrandProfile,
+    extra: { username?: string; email?: string; password: string; emailCode?: string },
+  ): Record<string, string> {
     const f: Record<string, string> = {};
     if (extra.username) f.username = extra.username;
     if (extra.email) f.email = extra.email;
+    if (extra.emailCode) f.emailCode = extra.emailCode;
     const brand = (profile.brandName ?? '').trim();
     const first = (profile.firstName ?? '').trim();
     f.displayName = brand || first;
@@ -320,6 +355,35 @@ export class DecisionPipelineAgent {
     };
   }
 
+  /**
+   * The node needs a code/link from the run's mailbox. The agent does not wait
+   * and does not hand this to the user: the orchestrator asks the mailbox agent.
+   */
+  private emailCodeNeeded(
+    request: EmailCodeRequest,
+    reason: string,
+    previousCodeRejected = false,
+  ): DecisionPipelineOutcome {
+    this.report(`needs the email ${request.kind} — asking the mailbox agent`);
+    return {
+      status: 'emailCodeNeeded',
+      request,
+      reason,
+      ...(previousCodeRejected ? { previousCodeRejected: true } : {}),
+    };
+  }
+
+  /** Visible page text ('' when the sandbox cannot provide it). */
+  private async pageText(sandbox: BrowserSandbox): Promise<string> {
+    const s = sandbox as Partial<Pick<BrowserSandbox, 'visibleText'>>;
+    if (typeof s.visibleText !== 'function') return '';
+    try {
+      return await s.visibleText.call(sandbox, 3_000);
+    } catch {
+      return '';
+    }
+  }
+
   /** Capture the environment; null when capture still fails after its internal retries. */
   private async analyse(sandbox: BrowserSandbox): Promise<EnvironmentSnapshot | null> {
     try {
@@ -341,9 +405,11 @@ export class DecisionPipelineAgent {
     env: EnvironmentSnapshot,
     rejected: ReadonlySet<string>,
     key: (type: BlockerType, ref: string, sig: string) => string,
+    skip?: ReadonlySet<BlockerType>,
   ): BlockerCandidate | undefined {
     const rank = (t: BlockerType) => HUMAN_STEP_ORDER.indexOf(t);
     return [...env.blockerCandidates]
+      .filter((c) => !skip?.has(c.type))
       .filter((c) => !rejected.has(key(c.type, c.evidenceRef, env.pageSignature)))
       .sort((a, b) => rank(a.type) - rank(b.type))[0];
   }
@@ -389,7 +455,7 @@ export class DecisionPipelineAgent {
     maxTurns = 8,
   ): Promise<DecisionPipelineOutcome> {
     const where = extra.serviceName ? ` on ${extra.serviceName}` : '';
-    const goal: 'login' | 'register' = extra.goal ?? 'register';
+    const goal: 'login' | 'register' | 'brand' = extra.goal ?? 'register';
     const nodeId = extra.nodeId ?? extra.serviceName ?? 'node';
 
     // No key: no analysis, no actions, no hand-off (Req 6).
@@ -400,7 +466,8 @@ export class DecisionPipelineAgent {
     }
     const llm = this.llm;
 
-    const facts = this.facts(profile, extra);
+    // Brand goal: only public profile facts. No password, no credentials.
+    const facts = goal === 'brand' && extra.brand ? buildBrandFacts(extra.brand) : this.facts(profile, extra);
 
     // Login with no usable credentials: ask for them instead of guessing.
     if (goal === 'login' && !((facts.username || facts.email) && extra.password)) {
@@ -411,6 +478,7 @@ export class DecisionPipelineAgent {
     }
 
     if (goal === 'login') this.say(`Signing in${where} with the login you gave me.`);
+    else if (goal === 'brand') this.say(`Updating the public profile${where}.`);
     else if (extra.resuming) this.say(`Thanks, picking up where we left off${where}.`);
     else this.say(`Starting the signup${where}. I'll fill in what I can and let you know if I need anything.`);
 
@@ -426,6 +494,25 @@ export class DecisionPipelineAgent {
     // Lives for this drive only; each granted label is performed at most once.
     const grant = extra.consentGrant;
     const consentApplied = new Set<string>();
+    // Standing permission (autoConsent): a consent action is allowed without a
+    // grant, except a create-account control while signing in.
+    const autoAllows = (action: FormActionCmd, consent: EnvironmentSnapshot['consent']): boolean => {
+      if (!extra.autoConsent || !consent) return false;
+      const item = consent.items.find((it) => it.ref === action.ref);
+      if (!item) return false;
+      return !(goal === 'login' && isCreateAccountControl(item.label));
+    };
+
+    // The page's code input is for the email code we already have (facts.emailCode).
+    let emailCodeStep = false;
+    // Some part of facts.emailCode was typed during this drive.
+    let emailCodeTyped = false;
+    const emailCode = facts.emailCode;
+    const maskValue = (v: string): string => {
+      if (containsPassword(v, extra.password)) return '[redacted]';
+      if (emailCode && v && emailCode.includes(v.replace(/\s/g, ''))) return maskCode(v);
+      return v;
+    };
 
     const logAdvance = async (from: ReturnType<typeof currentStep>, to: ReturnType<typeof currentStep>, cause: LadderAdvanceCause) => {
       await this.logSafe(this.logger.ladderAdvanced(nodeId, from, to, cause));
@@ -481,8 +568,32 @@ export class DecisionPipelineAgent {
       // (b) Rate limit: stop the node, no actions, no retry until the backoff ends.
       if (env.rateLimit) return this.stopForRateLimit(env.rateLimit, nodeId);
 
+      // (c0) A code input for a code that was sent to the run's mailbox is not
+      // the user's step: ask the mailbox agent (no code yet), or let the planner
+      // type the code it already has. SMS/phone codes stay with the user.
+      emailCodeStep = false;
+      const codeCandidate =
+        goal !== 'brand' && facts.email ? env.blockerCandidates.find((c) => c.type === 'code') : undefined;
+      // With a code from the mailbox in hand, the planner types it first.
+      if (codeCandidate && (facts.emailCode || isEmailCodeContext(await this.pageText(sandbox), facts.email))) {
+        if (!facts.emailCode) {
+          return this.emailCodeNeeded(
+            {
+              kind: 'code',
+              ...(extra.serviceName ? { service: extra.serviceName } : {}),
+              ...(facts.email ? { sentTo: facts.email } : {}),
+            },
+            'a code input for an email code is visible',
+          );
+        }
+        emailCodeStep = true;
+      }
+
       // (c) Other human steps (code, phone, device verification, payment).
-      const handedStep = await verifyPending(challengeFirst ? undefined : pending, env);
+      const nextStep = challengeFirst
+        ? undefined
+        : this.pendingHumanStep(env, rejected, rejectKey, emailCodeStep ? new Set<BlockerType>(['code']) : undefined);
+      const handedStep = await verifyPending(nextStep, env);
       if (handedStep) return handedStep;
 
       // DOB is filled deterministically (never by the LLM); re-analyse after.
@@ -506,6 +617,7 @@ export class DecisionPipelineAgent {
           facts,
           ladderStep: step,
           goal,
+          ...(extra.autoConsent ? { autoConsent: true } : {}),
           ...(turn === 0 && extra.hint ? { hint: extra.hint } : {}),
           ...(previousBlockerRejected ? { previousBlockerRejected } : {}),
         },
@@ -526,14 +638,21 @@ export class DecisionPipelineAgent {
       } else {
         out = plan;
         // Never persist the typed password: mask it in the logged copy only.
+        // The email code is masked as well (e.g. "12****").
         const logged: PlannerOutput = {
           ...out,
-          actions: out.actions.map((a) =>
-            a.value !== undefined && containsPassword(a.value, extra.password) ? { ...a, value: '[redacted]' } : a,
-          ),
+          actions: out.actions.map((a) => {
+            if (a.value === undefined) return a;
+            const masked = maskValue(a.value);
+            return masked === a.value ? a : { ...a, value: masked };
+          }),
         };
+        if (emailCode) {
+          if (logged.note) logged.note = logged.note.split(emailCode).join(maskCode(emailCode));
+          if (logged.say) logged.say = logged.say.split(emailCode).join(maskCode(emailCode));
+        }
         await this.logSafe(this.logger.plannerDecision(turn, nodeId, logged, step, env.url));
-        if (out.say) this.say(out.say);
+        if (logged.say) this.say(logged.say);
       }
 
       if (out.credentialsRequest) {
@@ -543,10 +662,48 @@ export class DecisionPipelineAgent {
         return { status: 'credentialsRequest', message };
       }
 
+      // The page says a code/link went to the mailbox: never wait for it here,
+      // never hand it to the user — the mailbox agent fetches it.
+      if (out.emailCodeRequest && goal !== 'brand') {
+        const r = out.emailCodeRequest;
+        const service = r.service ?? extra.serviceName;
+        const sentTo = r.sentTo ?? facts.email;
+        return this.emailCodeNeeded(
+          { kind: r.kind, ...(service ? { service } : {}), ...(sentTo ? { sentTo } : {}) },
+          out.note ?? `the page says an email ${r.kind} was sent`,
+          emailCodeTyped,
+        );
+      }
+
+      // Fallback: the planner is idling ("waiting for email verification") on a
+      // page that says a code was sent to the mailbox. Never wait: ask for it.
+      if (
+        goal !== 'brand' &&
+        facts.email &&
+        !facts.emailCode &&
+        !out.done &&
+        !out.blockerClaim &&
+        out.actions.every((a) => a.kind === 'scroll')
+      ) {
+        const idleText = `${out.note ?? ''} ${out.say ?? ''}`;
+        const text = await this.pageText(sandbox);
+        if ((EMAIL_SENT_TEXT.test(text) || WAITING_FOR_EMAIL.test(idleText)) && isEmailCodeContext(text, facts.email)) {
+          return this.emailCodeNeeded(
+            {
+              kind: EMAIL_LINK_TEXT.test(text) && !/code/i.test(text) ? 'link' : 'code',
+              ...(extra.serviceName ? { service: extra.serviceName } : {}),
+              sentTo: facts.email,
+            },
+            'the page says a code was sent to the email',
+          );
+        }
+      }
+
       // Planner blocker claim: verified right away, whatever the ladder state.
       // A claim must point at a known candidate; at most one Verification Pass
       // per turn, and a rejected element is not re-verified on this page state.
-      const claim = out.blockerClaim;
+      // A "code" claim on the email-code input we already have a code for is dropped.
+      const claim = out.blockerClaim?.type === 'code' && emailCodeStep ? undefined : out.blockerClaim;
       if (claim && !verifiedThisTurn && !rejected.has(rejectKey(claim.type, claim.evidenceRef, env.pageSignature))) {
         const candidate = env.blockerCandidates.find((c) => c.evidenceRef === claim.evidenceRef);
         if (candidate) {
@@ -567,8 +724,11 @@ export class DecisionPipelineAgent {
       // user, and at most once. Otherwise it is dropped and, after this turn's
       // other actions, the node pauses for the user's decision.
       const consent = env.consent;
+      // With autoConsent the user's standing permission covers every consent
+      // action (see `autoAllows`).
       const consentBlocked = actions.some(
-        (a) => isConsentAction(a, consent) && !grants(grant, a, consent, consentApplied),
+        (a) =>
+          isConsentAction(a, consent) && !grants(grant, a, consent, consentApplied) && !autoAllows(a, consent),
       );
       // Paused for consent: only the non-consent fill/select actions of this
       // turn are applied; no click, no scroll.
@@ -601,7 +761,9 @@ export class DecisionPipelineAgent {
         const consentItem = isConsentAction(action, consent)
           ? consent!.items.find((it) => it.ref === action.ref)
           : undefined;
-        if (consentItem && !grants(grant, action, consent, consentApplied)) continue;
+        const granted = consentItem ? grants(grant, action, consent, consentApplied) : false;
+        const autoAccepted = !!consentItem && !granted && autoAllows(action, consent);
+        if (consentItem && !granted && !autoAccepted) continue;
         // Form-submit guard: one submission at a time, no re-submit after an
         // undetermined result (Req 5.11, 5.12).
         const isSubmit = gate !== undefined && action.kind === 'click' && this.isSubmitClick(env, action);
@@ -618,16 +780,34 @@ export class DecisionPipelineAgent {
           if (res.ok) submitted = true;
           else gate.resolve('rejected'); // the click never reached the page
         }
-        if (consentItem && grant) consumeGrant(grant, consentItem.label, consentApplied);
+        if (consentItem && granted && grant) consumeGrant(grant, consentItem.label, consentApplied);
+        if (consentItem && autoAccepted && res.ok) {
+          await this.logSafe(
+            this.logger.consentAutoAccepted?.(nodeId, {
+              label: consentItem.label,
+              kind: consentItem.kind,
+              pageKey: consent!.pageKey,
+              url: env.url,
+              ...(consent!.notice ? { notice: consent!.notice } : {}),
+            }) ?? Promise.resolve(),
+          );
+          this.say(autoConsentChatText(extra.serviceName, consentItem.label, consentItem.kind));
+        }
         const what = consentItem
-          ? `"${truncate(consentItem.label)}" (you confirmed) `
+          ? `"${truncate(consentItem.label)}" (${autoAccepted ? 'accepted on your behalf' : 'you confirmed'}) `
           : action.value
-            ? `"${truncate(action.value)}" `
+            ? `"${truncate(maskValue(action.value))}" `
             : '';
         this.report(
           res.ok ? `${action.kind} ${what}→ ok` : `${action.kind} ${what}→ couldn't (${shortError(res.message)})`,
         );
         applied.push(action);
+        if (res.ok && action.kind === 'fill' && emailCode && action.value) {
+          const typed = action.value.replace(/\s/g, '');
+          const target = env.interactables.items.find((it) => it.ref === action.ref);
+          const codeField = !!target && (target.isOtp === true || /code|digit|otp|verif|confirm/i.test(target.label));
+          if (typed === emailCode || (codeField && emailCode.includes(typed))) emailCodeTyped = true;
+        }
         if (action.kind === 'click' && res.ok) clickedAdvance = true;
         if ((action.kind === 'fill' || action.kind === 'select') && res.ok) filledSomething = true;
       }
@@ -735,6 +915,49 @@ export function containsPassword(value: string, password: string | undefined): b
   if (!password) return false;
   if (value === password) return true;
   return password.length >= MIN_SUBSTRING_PASSWORD_LENGTH && value.includes(password);
+}
+
+/**
+ * Chat line for a consent step accepted under autoConsent, e.g.
+ * `Accepted X's Terms of Service on your behalf (Next).`
+ */
+export function autoConsentChatText(
+  serviceName: string | undefined,
+  label: string,
+  kind: 'button' | 'checkbox',
+): string {
+  const site = serviceName?.trim() ? `${serviceName.trim()}'s` : "the site's";
+  const what = kind === 'checkbox' ? 'ticked' : 'pressed';
+  return `Accepted ${site} Terms of Service on your behalf (${what} "${label.trim()}").`;
+}
+
+/** "We sent a code to …", "Enter the confirmation code we sent to …", "Check your email". */
+const EMAIL_SENT_TEXT =
+  /(sent|emailed|we.?ve sent|we have sent)[^.\n]{0,60}(code|link|e-?mail)|(confirmation|verification|security) code|check your (e-?mail|inbox)|verify your e-?mail/i;
+const EMAIL_LINK_TEXT = /(verification|confirmation|activation|magic) link|click the link|link (we|we've) sent/i;
+/** Planner note/say that only waits for the mail. */
+const WAITING_FOR_EMAIL = /wait(ing)? for (the |an? )?(e-?mail|verification|confirmation|code)/i;
+const PHONE_CODE_TEXT = /\b(sms|text message|texted|phone|mobile number|whatsapp)\b/i;
+const EMAIL_CODE_TEXT = /e-?mail|inbox|mailbox/i;
+
+/**
+ * Pure: does the page text say the code went to an EMAIL (the run's mailbox)
+ * rather than a phone? A mention of SMS/phone wins unless the address itself
+ * (or its local part) is on the page.
+ */
+export function isEmailCodeContext(pageText: string, email: string | undefined): boolean {
+  const text = pageText.toLowerCase();
+  const addr = (email ?? '').trim().toLowerCase();
+  const local = addr.split('@')[0] ?? '';
+  const mentionsAddress = !!addr && (text.includes(addr) || (local.length >= 3 && text.includes(local)));
+  if (mentionsAddress) return true;
+  if (PHONE_CODE_TEXT.test(text)) return false;
+  return EMAIL_CODE_TEXT.test(text);
+}
+
+/** Pure: the page says the code went to a phone (SMS / text / WhatsApp), not to `email`. */
+export function isPhoneCodeContext(pageText: string, email: string | undefined): boolean {
+  return PHONE_CODE_TEXT.test(pageText) && !isEmailCodeContext(pageText, email);
 }
 
 function truncate(s: string, n = 24): string {

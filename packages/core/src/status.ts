@@ -1,3 +1,4 @@
+import type { SessionStatusKind } from "./registration.js";
 import type {
   AccountStatus,
   ResultSource,
@@ -5,6 +6,26 @@ import type {
   StatusKind,
   StatusValue,
 } from "./types.js";
+
+/** Map a pipeline node's live status to the `registration` StatusValue. */
+export function nodeStatusToRegistration(status: SessionStatusKind): StatusValue {
+  switch (status) {
+    case "queued":
+    case "opening":
+      return "notStarted";
+    case "working":
+    case "waitingForAgent":
+    case "unverified":
+      return "inProgress";
+    case "needsHuman":
+    case "needsConfig":
+      return "needsHuman";
+    case "done":
+      return "done";
+    case "failed":
+      return "failed";
+  }
+}
 
 /** A fresh "notStarted" detail with the given source and timestamp. */
 export function initialStatusDetail(

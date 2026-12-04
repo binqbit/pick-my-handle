@@ -3,7 +3,8 @@ import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSy
 import { createRequire } from 'node:module';
 import { userInfo } from 'node:os';
 import { resolve } from 'node:path';
-import { chromium, type BrowserContext, type Page } from 'playwright';
+import { hostname as osHostname } from 'node:os';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
 import type { ServiceId } from '@pmh/core';
 import { DEFAULT_BROWSER_DRIVER, loadChromium } from '../drivers/browserDriver.js';
 import { verifyAuthAfter } from './authCheck.js';
@@ -13,7 +14,7 @@ import { detectEgressIp, didEgressChange, type DetectEgressOptions } from './egr
 import {
   isEnvironmentConfigured,
   isUsableRegion,
-  readBrowserEnvironment,
+  readBrowserEnvironmentDetailed,
   REGION_UNRESOLVED,
   type ProxySettings,
   type ResolveEgressRegion,
@@ -22,16 +23,29 @@ import {
 import {
   assertNotRoot,
   buildLaunchOptions,
+  buildSpawnArgs,
+  buildXvfbArgs,
   readChromeVersion,
   readPlaywrightVersion,
   readSpawnArgs,
   UNAVAILABLE,
 } from './launchConfig.js';
+import {
+  findSystemChrome,
+  pickFreePort,
+  readProcessArgs,
+  spawnChrome,
+  terminateChrome,
+  type SpawnedChrome,
+} from './chromeProcess.js';
+import { redactLaunchArgs, redactText } from './redactor.js';
 import { isPidAlive, LockHeldError, ProfileLockRegistry, type ProfileLockHandle } from './profileLock.js';
 import type { SandboxSnapshot, WorkspaceId } from './types.js';
 
 /** Chrome must be up (or have failed) within this time (Req 10.5). */
 export const LAUNCH_TIMEOUT_MS = 30_000;
+/** After Browser.close, how long Chrome may take to exit before it is killed. */
+const CHROME_CLOSE_GRACE_MS = 3000;
 
 /** Profile locks shared by every SandboxManager in this process. */
 const sharedProfileLocks = new ProfileLockRegistry();
@@ -202,6 +216,42 @@ export function readChromeProcess(userDataDir: string): { pid: number; args: str
 }
 
 /**
+ * Stop a Chrome left running on `userDataDir` by a previous Agent process
+ * (e.g. the Agent was killed and restarted by `tsx watch`). We hold the
+ * Profile_Lock at this point, so any browser process on this profile is an
+ * orphan: a live Chrome would make the new one hand its URL to the old
+ * instance and exit. Only processes whose SingletonLock names this host and
+ * that run with exactly this --user-data-dir are touched.
+ */
+export async function killOrphanChrome(workspaceId: string, userDataDir: string): Promise<void> {
+  let pid: number | null = null;
+  try {
+    const m = /^(.*)-(\d+)$/.exec(readlinkSync(`${userDataDir}/SingletonLock`));
+    if (m && m[1] === osHostname() && isPidAlive(m[1], Number(m[2]))) pid = Number(m[2]);
+  } catch {
+    /* no lock: nothing is running on this profile */
+  }
+  if (pid === null) return;
+  const proc = readChromeProcess(userDataDir);
+  if (!proc || proc.pid !== pid) return;
+  warn(`stopping orphan Chrome pid ${pid} of workspace "${workspaceId}" (left by a previous Agent run)`);
+  diagLog({ event: 'orphan-chrome-stopped', sessionId: workspaceId, workspaceId, pid });
+  const alive = () => isPidAlive(osHostname(), pid!);
+  for (const [sig, waitMs] of [['SIGTERM', 3000], ['SIGKILL', 2000]] as const) {
+    try {
+      process.kill(pid, sig);
+    } catch {
+      return;
+    }
+    const end = Date.now() + waitMs;
+    while (Date.now() < end) {
+      if (!alive()) return;
+      await sleep(50);
+    }
+  }
+}
+
+/**
  * Remove Chrome's Singleton{Lock,Cookie,Socket} files left by a crashed run.
  * The lock is a symlink "<host>-<pid>"; it is only removed when that pid is not
  * alive, so a live Chrome using the profile is never disturbed.
@@ -289,7 +339,7 @@ export async function startXvfb(
     let unavailable = false;
     let proc: ChildProcess;
     try {
-      proc = spawnFn(bin, [display, '-screen', '0', '1280x800x24', '-nolisten', 'tcp'], {
+      proc = spawnFn(bin, buildXvfbArgs(display), {
         stdio: ['ignore', 'ignore', 'pipe'],
         detached: false,
       });
@@ -376,6 +426,8 @@ export class SandboxManager {
   private readonly egressPolicies = new Map<string, ProxySettings | null>();
   /** Egress checks still running (awaited by `settleBackgroundChecks`). */
   private readonly backgroundChecks = new Set<Promise<void>>();
+  /** Chrome processes spawned by this manager, by their default context. */
+  private readonly spawned = new WeakMap<BrowserContext, SpawnedChrome>();
 
   constructor(private readonly opts: SandboxManagerOptions) {
     this.profileLocks = opts.profileLocks ?? sharedProfileLocks;
@@ -512,15 +564,27 @@ export class SandboxManager {
     const page = sandbox.getPage();
     if (!page || typeof (page as Partial<Page>).evaluate !== 'function') return;
     this.background(async () => {
-      const env = await readBrowserEnvironment(page, 5000);
+      const { env, error, attempts } = await readBrowserEnvironmentDetailed(page, 5000);
       if (!env) {
-        diagLog({ event: 'browser-environment', sessionId: workspaceId, workspaceId, status: UNAVAILABLE });
+        warn(`browser environment of workspace "${workspaceId}" unavailable: ${error ?? 'unknown'}`);
+        diagLog({
+          event: 'browser-environment',
+          sessionId: workspaceId,
+          workspaceId,
+          status: UNAVAILABLE,
+          error: error ?? 'unknown',
+          attempts,
+        });
         return;
       }
       diagLog({
         event: 'browser-environment',
         sessionId: workspaceId,
         workspaceId,
+        url: env.url ?? UNAVAILABLE,
+        webdriver: typeof env.webdriver === 'boolean' ? env.webdriver : UNAVAILABLE,
+        screen: env.screen ?? UNAVAILABLE,
+        outer: env.outer ?? UNAVAILABLE,
         userAgent: env.userAgent,
         clientHints: JSON.stringify(env.clientHints),
         platform: env.platform,
@@ -693,11 +757,48 @@ export class SandboxManager {
       void lock.release().catch(() => undefined);
     };
 
+    const failLaunch = (e: unknown): Error => {
+      const msg = errMsg(e);
+      const cause = /sandbox/i.test(msg) ? `Chrome sandbox failed to start (${msg})` : msg;
+      const where = xvfbMode
+        ? `display ${sel.kind === 'xvfb' ? sel.display : ''}`
+        : `Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}), headless launch`;
+      const message = `Cannot start sandbox browser for workspace "${lockKey}" (${where})${proxy ? ' with proxy' : ''}: ${cause}`;
+      // No Chrome came up, so no request was made without the proxy (Req 7.7).
+      if (proxy) this.emitSessionEvent({ kind: 'proxy-failed', workspaceId: lockKey, message });
+      return fail(message);
+    };
+
+    const executable = this.resolveChromeExecutable();
+    if (executable) {
+      let launched: { ctx: BrowserContext; chrome: SpawnedChrome; browser: Browser };
+      try {
+        launched = await this.spawnAndConnect(launcher, {
+          lockKey,
+          userDataDir,
+          executable,
+          sel,
+          proxy,
+          envOverrides,
+          driver,
+        });
+      } catch (e) {
+        releaseLock();
+        throw failLaunch(e);
+      }
+      return this.finishLaunch(launched.ctx, lockKey, userDataDir, driver, uid, user, workspace, egressChecked, releaseLock, {
+        chrome: launched.chrome,
+        browser: launched.browser,
+      });
+    }
+
     let context: BrowserContext | null = null;
     try {
       mkdirSync(userDataDir, { recursive: true });
       clearStaleProfileLocks(userDataDir);
 
+      // Fallback only when no real Chrome executable exists (e.g. tests with
+      // bundled Chromium): Playwright launches it with its own default flags.
       const useChannel = !this.opts.browserPath && !this.opts.allowBundledChromium && !this.opts.disableXvfb;
       const base = buildLaunchOptions(sel.kind, { allowBundledChromium: !useChannel });
       const launchOpts: Parameters<typeof chromium.launchPersistentContext>[1] = {
@@ -715,15 +816,7 @@ export class SandboxManager {
       );
       context = await launcher.launchPersistentContext(userDataDir, launchOpts);
     } catch (e) {
-      const msg = errMsg(e);
-      const cause = /sandbox/i.test(msg) ? `Chrome sandbox failed to start (${msg})` : msg;
-      const where = xvfbMode
-        ? `display ${sel.kind === 'xvfb' ? sel.display : ''}`
-        : `Xvfb unavailable (${sel.kind === 'headless' ? sel.reason : ''}), headless launch`;
-      const message = `Cannot start sandbox browser for workspace "${lockKey}" (${where})${proxy ? ' with proxy' : ''}: ${cause}`;
-      // No Chrome came up, so no request was made without the proxy (Req 7.7).
-      if (proxy) this.emitSessionEvent({ kind: 'proxy-failed', workspaceId: lockKey, message });
-      throw fail(message);
+      throw failLaunch(e);
     } finally {
       if (!context) releaseLock();
     }
@@ -747,6 +840,101 @@ export class SandboxManager {
     // Playwright exposes no browser process for persistent contexts; it emits
     // 'close' when the Chrome process exits (crash/SIGKILL included, measured
     // at ~40 ms), well inside the 5 s budget of Req 1.9.
+    return this.finishLaunch(ctx, lockKey, userDataDir, driver, uid, user, workspace, egressChecked, releaseLock, null);
+  }
+
+  /**
+   * Chrome executable for the spawn path: `browserPath`, else the system
+   * Google Chrome. Null (→ Playwright fallback) only when `allowBundledChromium`
+   * is set without a browserPath, or no Chrome is installed.
+   */
+  private resolveChromeExecutable(): string | null {
+    if (this.opts.browserPath) return this.opts.browserPath;
+    if (this.opts.allowBundledChromium) return null;
+    return findSystemChrome();
+  }
+
+  /**
+   * Spawn Chrome with only the Agent's Launch_Args and attach over CDP
+   * (Req 4.1-4.4). Within LAUNCH_TIMEOUT_MS overall; any failure kills the
+   * process (and waits for its exit) before rethrowing, so the caller can
+   * release the Profile_Lock on a free profile.
+   */
+  private async spawnAndConnect(
+    launcher: typeof chromium,
+    p: {
+      lockKey: string;
+      userDataDir: string;
+      executable: string;
+      sel: DisplaySelection;
+      proxy: ProxySettings | null;
+      envOverrides: { locale?: string; timezoneId?: string };
+      driver: string;
+    },
+  ): Promise<{ ctx: BrowserContext; chrome: SpawnedChrome; browser: Browser }> {
+    const started = Date.now();
+    const remaining = () => Math.max(1, LAUNCH_TIMEOUT_MS - (Date.now() - started));
+    if (p.proxy && (p.proxy.username || p.proxy.password)) {
+      // Chrome flags cannot carry proxy credentials, and answering auth
+      // challenges would need request interception (Req 9.2). Refuse (Req 7.7).
+      throw new Error('proxy credentials are not supported for the sandbox Chrome');
+    }
+    mkdirSync(p.userDataDir, { recursive: true });
+    await killOrphanChrome(p.lockKey, p.userDataDir);
+    clearStaleProfileLocks(p.userDataDir);
+
+    const debugPort = await pickFreePort();
+    const args = buildSpawnArgs(p.sel.kind, {
+      userDataDir: p.userDataDir,
+      debugPort,
+      proxy: p.proxy ? { server: p.proxy.server, ...(p.proxy.bypass ? { bypass: p.proxy.bypass } : {}) } : null,
+      lang: p.envOverrides.locale ?? null,
+    });
+    const env = buildBrowserEnv(p.sel.kind === 'xvfb' ? p.sel.display : undefined);
+    // Set only when configured (Req 8.4); otherwise Chrome's own values.
+    // Chrome on Linux takes its UI/Accept-Language from LANGUAGE (measured:
+    // --lang alone has no effect there), the timezone from TZ.
+    if (p.envOverrides.locale) env.LANGUAGE = p.envOverrides.locale;
+    if (p.envOverrides.timezoneId) env.TZ = p.envOverrides.timezoneId;
+    const shownArgs = redactLaunchArgs(args);
+    log(
+      `launching profile ${p.lockKey}: driver=${p.driver} spawn=${p.executable} headless=${p.sel.kind === 'headless'} chromiumSandbox=true userDataDir=${p.userDataDir} proxy=${p.proxy ? 'configured' : 'none'} locale=${p.envOverrides.locale ?? '(native)'} timezone=${p.envOverrides.timezoneId ?? '(native)'} args=${shownArgs.ok ? shownArgs.value.join(' ') : '[redaction failed]'}`,
+    );
+
+    const chrome = await spawnChrome({ executable: p.executable, args, env, timeoutMs: remaining() });
+    try {
+      const browser: Browser = await launcher.connectOverCDP(chrome.wsEndpoint, { timeout: remaining() });
+      const ctx = browser.contexts()[0];
+      if (!ctx) {
+        await browser.close().catch(() => undefined);
+        throw new Error('Chrome exposes no default browser context');
+      }
+      log(`profile ${p.lockKey}: Chrome pid=${chrome.pid ?? 'unknown'} attached over CDP (${redactText(chrome.wsEndpoint).value})`);
+      return { ctx, chrome, browser };
+    } catch (e) {
+      await terminateChrome(chrome, 0);
+      throw e;
+    }
+  }
+
+  /**
+   * Shared tail of a successful launch: lifecycle wiring for a spawned Chrome
+   * (lock release on process exit, close → terminate), route watch, Egress
+   * check and the session-start record.
+   */
+  private finishLaunch(
+    ctx: BrowserContext,
+    lockKey: string,
+    userDataDir: string,
+    driver: string,
+    uid: number | undefined,
+    user: string,
+    workspace: { trigger: EgressTrigger } | undefined,
+    egressChecked: boolean,
+    releaseLock: () => void,
+    spawned: { chrome: SpawnedChrome; browser: Browser } | null,
+  ): BrowserContext {
+    if (spawned) this.wireSpawnedChrome(ctx, spawned.browser, spawned.chrome, lockKey, releaseLock);
 
     this.watchRoutes(ctx, lockKey);
     // Egress_IP for the session (Req 7.2): asynchronous, never delays the launch.
@@ -770,6 +958,66 @@ export class SandboxManager {
     return ctx;
   }
 
+  /**
+   * Lifecycle of a Chrome spawned by the Agent (Req 1.9):
+   * - process exit (crash, kill, normal) → release the lock, drop the sandbox;
+   * - CDP 'disconnected' while the process lives → drop the sandbox and stop
+   *   the process (a Chrome nobody controls must not keep the profile); the
+   *   lock is released on its exit;
+   * - `ctx.close()` → Browser.close over CDP (graceful: cookies are flushed),
+   *   then SIGTERM/SIGKILL if the process is still alive after a grace period.
+   */
+  private wireSpawnedChrome(
+    ctx: BrowserContext,
+    browser: Browser,
+    chrome: SpawnedChrome,
+    lockKey: string,
+    releaseLock: () => void,
+  ): void {
+    this.spawned.set(ctx, chrome);
+    const drop = () => {
+      if (this.sandboxes.get(lockKey)?.getContext() === ctx) this.sandboxes.delete(lockKey);
+    };
+    void chrome.exited.then((e) => {
+      log(`Chrome of profile ${lockKey} (pid ${chrome.pid ?? 'unknown'}) exited (code=${e.code}, signal=${e.signal})`);
+      drop();
+      releaseLock();
+    });
+    const lost = () => {
+      drop();
+      if (!chrome.hasExited()) void terminateChrome(chrome, CHROME_CLOSE_GRACE_MS);
+    };
+    browser.on('disconnected', lost);
+    // The default context reports 'close' when the connection goes away.
+    if (typeof ctx.on === 'function') ctx.on('close', lost);
+
+    let closing: Promise<void> | null = null;
+    ctx.close = () => {
+      closing ??= (async () => {
+        if (!chrome.hasExited()) {
+          try {
+            const s = await browser.newBrowserCDPSession();
+            await s.send('Browser.close');
+          } catch {
+            /* connection already gone: fall through to the kill */
+          }
+          await terminateChrome(chrome, CHROME_CLOSE_GRACE_MS);
+        }
+        drop();
+        releaseLock();
+      })();
+      return closing;
+    };
+  }
+
+  /** Real process Launch_Args (with the executable) of a spawned Chrome, or null. */
+  private spawnedLaunchArgs(ctx: BrowserContext | null): { pid: number | null; args: string[] } | null {
+    const chrome = ctx ? this.spawned.get(ctx) : undefined;
+    if (!chrome) return null;
+    const real = chrome.pid !== null && !chrome.hasExited() ? readProcessArgs(chrome.pid) : null;
+    return { pid: chrome.pid, args: real ?? [chrome.proc.spawnfile, ...chrome.args] };
+  }
+
   /** Session-start record (Req 4.6-4.8, 10.6, 14.1) and the 0-routes entry (Req 9.6). */
   private logSessionStart(
     ctx: BrowserContext,
@@ -782,7 +1030,11 @@ export class SandboxManager {
   ): void {
     let spawn = readSpawnArgs(ctx);
     let pid: number | null = null;
-    if (spawn.value === UNAVAILABLE) {
+    const own = this.spawnedLaunchArgs(ctx);
+    if (own) {
+      spawn = { value: own.args };
+      pid = own.pid;
+    } else if (spawn.value === UNAVAILABLE) {
       const proc = readChromeProcess(userDataDir);
       if (proc) {
         spawn = { value: proc.args };
@@ -810,7 +1062,7 @@ export class SandboxManager {
         egressIp,
       }),
       driverVersion,
-      // Playwright adds --no-sandbox only when chromiumSandbox is false.
+      // Read from the real process args: the sandbox is off only with --no-sandbox.
       chromiumSandbox: args ? (args.includes('--no-sandbox') ? 'disabled' : 'enabled') : 'enabled (configured; process args unavailable)',
       uid: uid ?? UNAVAILABLE,
       user,
@@ -964,8 +1216,12 @@ export class SandboxManager {
         workspaceId,
         launchArgs: () => {
           const ctx = sandbox.getContext();
+          const own = this.spawnedLaunchArgs(ctx);
+          if (own) return own.args;
           const r = ctx ? readSpawnArgs(ctx) : null;
-          return r && r.value !== UNAVAILABLE ? (r.value as string[]) : null;
+          if (r && r.value !== UNAVAILABLE) return r.value as string[];
+          // Persistent contexts expose no process: read it from /proc.
+          return readChromeProcess(this.profileDir(workspaceId))?.args ?? null;
         },
         egressIp: () => this.egressIp(workspaceId),
       });

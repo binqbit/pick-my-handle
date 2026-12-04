@@ -14,6 +14,21 @@ import { resolveTlds, EXTRA_TLD_POOL, MAX_TLDS, MANDATORY_TLDS } from './checker
 import { ScreencastManager } from './sandbox/screencast.js';
 import { StreamWatchdog, STREAM_INTERRUPTED_REASON, textTooLongMessage } from './sandbox/streamWatchdog.js';
 import { submitUnknownEvent } from './pipeline/orchestrator.js';
+import { BRAND_RUN_TASK_ID, routeForTaskId } from './pipeline/brandSettings.js';
+
+/**
+ * Largest accepted `startBrandSetup` message: a 512 KiB avatar as base64
+ * (about 700 KB) plus the description, links and JSON overhead.
+ */
+export const BRAND_MESSAGE_MAX_BYTES = 1024 * 1024;
+
+/** Error text when a `startBrandSetup` message is too large, otherwise null. */
+export function brandMessageTooLarge(rawText: string): string | null {
+  const size = Buffer.byteLength(rawText, 'utf8');
+  return size > BRAND_MESSAGE_MAX_BYTES
+    ? `Brand setup message is too large (${size} bytes, max ${BRAND_MESSAGE_MAX_BYTES})`
+    : null;
+}
 
 function makeDriver(config: AgentConfig): AgentDriver {
   if (config.mode === 'debug') {
@@ -83,8 +98,8 @@ export async function handleConfirmSubmit(
   }
 }
 
-export function startAgentServer(config: AgentConfig): WebSocketServer {
-  const driver = makeDriver(config);
+export function startAgentServer(config: AgentConfig, driverOverride?: AgentDriver): WebSocketServer {
+  const driver = driverOverride ?? makeDriver(config);
   const reportStore = new ReportStore(config.dataDir);
   const suggester = new Suggester({
     openAiApiKey: config.openAiApiKey,
@@ -141,8 +156,31 @@ export function startAgentServer(config: AgentConfig): WebSocketServer {
     });
 
     socket.on('message', (raw) => {
-      const msg = parseCommand(raw.toString());
+      const text = raw.toString();
+      const msg = parseCommand(text);
       if (!msg) return;
+
+      // Brand setup: bounded message size (avatar included), then straight to the driver.
+      if (msg.type === 'startBrandSetup') {
+        const tooLarge = brandMessageTooLarge(text);
+        if (tooLarge) {
+          send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: tooLarge });
+          return;
+        }
+        void driver.handle(msg, send).catch((err: unknown) => {
+          send({ type: 'error', taskId: BRAND_RUN_TASK_ID, reason: err instanceof Error ? err.message : String(err) });
+        });
+        return;
+      }
+
+      // Brand run task ids (`brand:<viewKey>`) never reach the registration handlers.
+      if ((msg.type === 'userCompleted' || msg.type === 'abort') && routeForTaskId(msg.taskId) === 'brand') {
+        const brandMsg = { type: msg.type, taskId: msg.taskId };
+        void (driver.handleBrandTask?.(brandMsg, send) ?? Promise.resolve()).catch((err: unknown) => {
+          send({ type: 'error', taskId: msg.taskId, reason: err instanceof Error ? err.message : String(err) });
+        });
+        return;
+      }
 
       // Live sandbox view: stream the backend (headless) session to the UI and
       // proxy user input back — manual control INSIDE the app (no OS window).

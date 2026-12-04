@@ -102,13 +102,21 @@
     --e-glow: 0 0 28px -6px var(--glow-color, var(--stage-glow));
 
     /* ── Z-index map ────────────────────────────────────────────────────── */
+    /*
+     * Root-level layers, low to high. Use these tokens, never raw numbers.
+     * A z-index only competes inside its stacking context, so anything that
+     * must cover the page (overlay, popup) is portalled to <body>.
+     */
     --z-bg: -2;
     --z-fx: -1;
     --z-base: 0;
-    --z-sticky: 20;
-    --z-popover: 40;
-    --z-drawer: 60;
-    --z-modal: 80;
+    --z-sticky: 20; /* in-page sticky bars (attention banner) */
+    --z-header: 30; /* app header: its menus must clear in-page sticky bars */
+    --z-popover: 40; /* in-flow anchored panels (inside their parent's context) */
+    --z-overlay: 50; /* expanded live view */
+    --z-drawer: 60; /* agent chat: stays usable over the expanded live view */
+    --z-modal: 80; /* sheets and dialogs */
+    --z-popup: 90; /* portalled popups (date picker, tooltips): above the layer they open from */
     --z-toast: 100;
 
     /* ── Motion ─────────────────────────────────────────────────────────── */

@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Presence } from '../motion/primitives/Presence';
+import { useAnchoredPosition } from '../ui/useAnchoredPosition';
 import './DatePicker.css';
+
+/** Space between the field and the calendar. */
+const POP_GAP = 6;
 
 /**
  * A fully custom date picker styled to the app theme. The native
@@ -55,6 +60,11 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   // Direction of the last month change, for the grid slide (presentation only).
   const [slide, setSlide] = useState<'next' | 'prev' | 'none'>('none');
   const rootRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLButtonElement>(null);
+  // The calendar is portalled to <body> (fixed position) so a card's overflow,
+  // isolation or transform can't clip it or stack it under the next card.
+  const popRef = useRef<HTMLElement>(null);
+  useAnchoredPosition(open, fieldRef, popRef, 'bottom', 'start', POP_GAP);
 
   const setView = (next: Date) => {
     const delta = (next.getFullYear() - view.getFullYear()) * 12 + (next.getMonth() - view.getMonth());
@@ -66,7 +76,9 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      if (rootRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
     document.addEventListener('mousedown', onDoc);
@@ -102,6 +114,7 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
   return (
     <div className="pmh-datepicker" ref={rootRef}>
       <button
+        ref={fieldRef}
         type="button"
         className={`pmh-input pmh-dp-field ${open ? 'open' : ''}`}
         onClick={() => setOpen((o) => !o)}
@@ -112,7 +125,8 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
         <span className="pmh-dp-cal" aria-hidden="true">📅</span>
       </button>
 
-      <Presence show={open} className="pmh-dp-pop" role="dialog" aria-label="Choose date">
+      {createPortal(
+        <Presence show={open} ref={popRef} className="pmh-dp-pop" role="dialog" aria-label="Choose date">
           <div className="pmh-dp-head">
             <button
               type="button"
@@ -174,7 +188,9 @@ export function DatePicker({ value, onChange, placeholder = 'Select date', max, 
               ),
             )}
           </div>
-      </Presence>
+        </Presence>,
+        document.body,
+      )}
     </div>
   );
 }

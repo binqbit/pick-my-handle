@@ -180,8 +180,9 @@
   .pmh-dp-field.open { border-color: var(--pmh-pumpkin); box-shadow: 0 0 0 3px rgba(255,122,26,0.2); }
   .pmh-dp-cal { opacity: 0.85; }
 
+  /* Portalled to <body> and placed by useAnchoredPosition (top/left are set inline). */
   .pmh-dp-pop {
-    position: absolute; z-index: 40; top: calc(100% + 6px); left: 0;
+    position: fixed; z-index: var(--z-popup); top: 0; left: 0;
     width: 290px; max-width: 92vw;
     padding: 0.75rem;
     border-radius: var(--radius);
@@ -270,6 +271,14 @@
   .pmh-sv-notices { display: flex; flex-direction: column; gap: 0.25rem; padding: 0.25rem 0.5rem; }
   .pmh-sv-notice { display: flex; align-items: center; gap: 0.5rem; font-size: 0.76rem; padding: 0.3rem 0.5rem; border-radius: 6px; background: rgba(229, 72, 77, 0.12); color: var(--pmh-text, inherit); }
   .pmh-sv-notice[data-kind='stream-interrupted'], .pmh-sv-notice[data-kind='restored'] { background: rgba(245, 166, 35, 0.14); }
+  /* Text takes the free space; actions sit at the end of the row. */
+  .pmh-sv-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  /* A long page URL is cut with an ellipsis (full URL in the title) instead of widening the row. */
+  .pmh-sv-notice-detail {
+    display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    color: var(--pmh-muted);
+  }
+  .pmh-sv-notice-actions { display: flex; gap: 0.35rem; flex-shrink: 0; margin-left: auto; }
   .pmh-sv-zoom { display: inline-flex; align-items: center; gap: 0.25rem; }
   .pmh-sv-zlabel { font-size: 0.76rem; color: var(--pmh-muted); min-width: 40px; text-align: center; }
   .pmh-sv-scroll {
@@ -299,8 +308,9 @@
   @keyframes spin { to { transform: rotate(360deg); } }
 
   /* In-page expanded mode: a large centered overlay (not OS fullscreen). */
+  /* Portalled to <body> so no card transform / isolation can trap or clip it. */
   .pmh-sv-overlay {
-    position: fixed; inset: 0; z-index: 70;
+    position: fixed; inset: 0; z-index: var(--z-overlay);
     background: rgba(8, 4, 16, 0.82); backdrop-filter: blur(5px);
     display: grid; place-items: center; padding: 2vh 2vw;
     animation: pageIn 0.18s var(--ease);
@@ -332,7 +342,7 @@
     position: fixed;
     right: 22px;
     bottom: 22px;
-    z-index: 60;
+    z-index: var(--z-drawer);
     width: 58px;
     height: 58px;
     border-radius: 50%;
@@ -373,7 +383,7 @@
   .pmh-chat-scrim {
     position: fixed;
     inset: 0;
-    z-index: 54;
+    z-index: calc(var(--z-drawer) - 2);
     background: rgba(6, 3, 12, 0.5);
     backdrop-filter: blur(2px);
     opacity: 0;
@@ -388,7 +398,7 @@
     top: 14px;
     right: 14px;
     bottom: 14px;
-    z-index: 55;
+    z-index: calc(var(--z-drawer) - 1);
     width: 380px;
     max-width: calc(100vw - 28px);
     display: flex;
