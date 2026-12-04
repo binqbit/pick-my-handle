@@ -10,10 +10,14 @@ build/
 # env & secrets (never commit real credentials)
 .env
 .env.*
+**/.env
+**/.env.*
 !.env.example
+!**/.env.example
 
 # local agent runtime data (checkpoints, session state)
 .pmh/
+**/.pmh/
 *.local.json
 
 # playwright
